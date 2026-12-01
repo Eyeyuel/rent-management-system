@@ -4,6 +4,7 @@ import type { TenantRecord } from '@rent/shared-types';
 import { formatDisplayDate } from '@rent/shared-utils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChangeEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AppDialog, useToast } from '../../components/index.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
@@ -15,6 +16,7 @@ interface TenantDocumentsDialogProps {
 }
 
 export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialogProps) {
+  const { t } = useTranslation(['tenants', 'common']);
   const queryClient = useQueryClient();
   const { showToast } = useToast();
 
@@ -32,18 +34,18 @@ export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialog
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('Failed reading file'));
+        reader.onerror = () => reject(new Error(t('tenants:toasts.failedReadingFile')));
         reader.readAsDataURL(file);
       });
       await tenantsLeasesService.uploadDocument(tenant.id, {
         fileName: file.name,
         base64Data: dataUrl,
       });
-      showToast(`Uploaded ${file.name}`, 'success');
+      showToast(t('tenants:toasts.documentUploaded', { fileName: file.name }), 'success');
       await queryClient.invalidateQueries({ queryKey: queryKeys.tenantDocuments(tenant.id) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.tenants });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Upload failed', 'error');
+      showToast(err instanceof Error ? err.message : t('tenants:toasts.uploadFailed'), 'error');
     } finally {
       event.target.value = '';
     }
@@ -54,13 +56,13 @@ export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialog
   return (
     <AppDialog
       open={Boolean(tenant)}
-      title={`Attachments — ${tenant?.fullName ?? ''}`}
+      title={t('tenants:form.attachmentsTitle', { fullName: tenant?.fullName ?? '' })}
       onClose={onClose}
-      actions={<Button onClick={onClose}>Close</Button>}
+      actions={<Button onClick={onClose}>{t('common:actions.close')}</Button>}
     >
       <Stack spacing={2} sx={{ pt: 1 }}>
         <Button variant="outlined" component="label" startIcon={<AttachFileIcon />}>
-          Upload ID / Agreement Attachment
+          {t('tenants:form.uploadIdAgreement')}
           <input type="file" hidden onChange={(e) => void handleUploadAttachment(e)} />
         </Button>
         <List dense>
@@ -72,7 +74,7 @@ export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialog
                   size="small"
                   onClick={() => void openLocalPathViaDesktop(doc.storedPath, showToast)}
                 >
-                  Open
+                  {t('common:actions.open')}
                 </Button>
               }
             >
@@ -84,7 +86,7 @@ export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialog
           ))}
           {docs.length === 0 ? (
             <Typography variant="body2" color="text.secondary">
-              No attachments uploaded yet.
+              {t('tenants:form.noAttachments')}
             </Typography>
           ) : null}
         </List>

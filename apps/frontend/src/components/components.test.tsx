@@ -72,9 +72,9 @@ describe('Shared Reusable UI & Form Primitives', () => {
       </AppProviders>,
     );
 
-    expect(screen.getByText('VACANT').closest('.MuiChip-colorSuccess')).not.toBeNull();
-    expect(screen.getByText('TERMINATED').closest('.MuiChip-colorError')).not.toBeNull();
-    expect(screen.getByText('PARTIAL').closest('.MuiChip-colorInfo')).not.toBeNull();
+    expect(screen.getByText('Vacant').closest('.MuiChip-colorSuccess')).not.toBeNull();
+    expect(screen.getByText('Terminated').closest('.MuiChip-colorError')).not.toBeNull();
+    expect(screen.getByText('Partial').closest('.MuiChip-colorInfo')).not.toBeNull();
   });
 
   it('validates ConfirmReasonDialog with Zod schema before invoking onConfirm', async () => {

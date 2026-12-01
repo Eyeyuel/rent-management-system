@@ -180,7 +180,7 @@ describe('Phase 8 Domain UI Modules', () => {
     await waitFor(() => {
       expect(screen.getByText('Dawit Tesfaye')).toBeInTheDocument();
     });
-    expect(screen.getByText('PARTIAL')).toBeInTheDocument();
+    expect(screen.getByText('Partial')).toBeInTheDocument();
   });
 
   it('shows Backup, Users, and Audit tabs for ADMIN and hides Users/Backups for STAFF', async () => {

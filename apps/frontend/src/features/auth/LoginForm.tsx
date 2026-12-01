@@ -1,12 +1,14 @@
 import { Alert, Button, Stack } from '@mui/material';
 import { type LoginInput, loginSchema } from '@rent/shared-validation';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { FormTextField } from '../../components/index.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
 import { authService } from '../../services/auth.service.ts';
 import { useAppStore } from '../../stores/app-store.ts';
 
 export function LoginForm() {
+  const { t } = useTranslation('auth');
   const setAuthSession = useAppStore((state) => state.setAuthSession);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -27,7 +29,7 @@ export function LoginForm() {
       const response = await authService.login(values);
       setAuthSession(response.token, response.user);
     } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : 'Unable to sign in');
+      setSubmitError(error instanceof Error ? error.message : t('unableToSignIn'));
     }
   };
 
@@ -44,7 +46,7 @@ export function LoginForm() {
           name="username"
           control={control}
           id="login-username"
-          label="Username"
+          label={t('username')}
           required
           autoComplete="username"
           slotProps={{
@@ -60,7 +62,7 @@ export function LoginForm() {
           name="password"
           control={control}
           id="login-password"
-          label="Password"
+          label={t('password')}
           type="password"
           enablePasswordToggle
           required
@@ -68,7 +70,7 @@ export function LoginForm() {
         />
 
         <Button type="submit" variant="contained" size="large" disabled={isSubmitting}>
-          {isSubmitting ? 'Signing In...' : 'Sign In'}
+          {isSubmitting ? t('signingIn') : t('signIn')}
         </Button>
       </Stack>
     </form>

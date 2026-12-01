@@ -5,6 +5,7 @@ import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import { Alert, Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
 import type { ExcelInspectionResult } from '@rent/shared-types';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useToast } from '../../components/index.ts';
 import { reportsService } from '../../services/reports.service.ts';
 import { openLocalPathViaDesktop } from '../../utils/desktop-files.ts';
@@ -19,6 +20,7 @@ interface ExportResultSummary {
 }
 
 export function DocumentPocCard() {
+  const { t } = useTranslation('health');
   const { showToast } = useToast();
   const [busyExport, setBusyExport] = useState<'excel' | 'word' | 'pdf' | null>(null);
   const [lastExport, setLastExport] = useState<ExportResultSummary | null>(null);
@@ -52,9 +54,9 @@ export function DocumentPocCard() {
           mimeType: inspection.mimeType,
           inspection,
         });
-        showToast(`Generated Excel workbook: ${generated.fileName}`, 'success');
+        showToast(t('generatedExcelToast', { fileName: generated.fileName }), 'success');
       },
-      'Excel export failed',
+      t('excelExportFailed'),
     );
   }
 
@@ -70,9 +72,9 @@ export function DocumentPocCard() {
           sizeBytes: generated.sizeBytes,
           mimeType: generated.mimeType,
         });
-        showToast(`Generated Word document: ${generated.fileName}`, 'success');
+        showToast(t('generatedWordToast', { fileName: generated.fileName }), 'success');
       },
-      'Word export failed',
+      t('wordExportFailed'),
     );
   }
 
@@ -82,7 +84,7 @@ export function DocumentPocCard() {
       async () => {
         const payload = await reportsService.getSamplePdfHtml();
         if (!window.desktopApi?.exportPdfFromHtml) {
-          showToast('PDF printToPDF requires the Electron desktop shell.', 'info');
+          showToast(t('pdfDesktopRequiredToast'), 'info');
           return;
         }
         const saved = await window.desktopApi.exportPdfFromHtml({
@@ -91,7 +93,7 @@ export function DocumentPocCard() {
           promptSave: true,
         });
         if (!saved) {
-          showToast('PDF export cancelled.', 'info');
+          showToast(t('pdfCancelledToast'), 'info');
           return;
         }
         setLastExport({
@@ -101,9 +103,9 @@ export function DocumentPocCard() {
           sizeBytes: saved.sizeBytes,
           mimeType: 'application/pdf',
         });
-        showToast('Generated PDF statement via hidden print window.', 'success');
+        showToast(t('generatedPdfToast'), 'success');
       },
-      'PDF export failed',
+      t('pdfExportFailed'),
     );
   }
 
@@ -113,11 +115,10 @@ export function DocumentPocCard() {
         <Stack spacing={2}>
           <Box>
             <Typography variant="h3" component="h2" gutterBottom>
-              Document Generation &amp; Local Files PoC
+              {t('pocTitle')}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Verifies ExcelJS (.xlsx write &amp; read), docx (.docx write), hidden Electron
-              printToPDF(), file-type inspection, and local shell file opening.
+              {t('pocDesc')}
             </Typography>
           </Box>
 
@@ -133,7 +134,7 @@ export function DocumentPocCard() {
               onClick={() => void handleExportExcel()}
               disabled={busyExport !== null}
             >
-              {busyExport === 'excel' ? 'Generating Excel...' : 'Export Sample Excel'}
+              {busyExport === 'excel' ? t('generatingExcel') : t('exportSampleExcel')}
             </Button>
             <Button
               variant="contained"
@@ -142,7 +143,7 @@ export function DocumentPocCard() {
               onClick={() => void handleExportWord()}
               disabled={busyExport !== null}
             >
-              {busyExport === 'word' ? 'Generating Word...' : 'Export Sample Word'}
+              {busyExport === 'word' ? t('generatingWord') : t('exportSampleWord')}
             </Button>
             <Button
               variant="outlined"
@@ -150,7 +151,7 @@ export function DocumentPocCard() {
               onClick={() => void handleExportPdf()}
               disabled={busyExport !== null}
             >
-              {busyExport === 'pdf' ? 'Rendering PDF...' : 'Export Sample PDF'}
+              {busyExport === 'pdf' ? t('renderingPdf') : t('exportSamplePdf')}
             </Button>
             <Button
               variant="outlined"
@@ -160,7 +161,7 @@ export function DocumentPocCard() {
               }
               disabled={!lastExport || busyExport !== null}
             >
-              Open Last File
+              {t('openLastFile')}
             </Button>
           </Stack>
 
@@ -168,20 +169,25 @@ export function DocumentPocCard() {
             <Alert severity="success" variant="outlined">
               <Stack spacing={0.5}>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  Saved: {lastExport.fileName} ({lastExport.sizeBytes} bytes)
+                  {t('savedSummary', {
+                    fileName: lastExport.fileName,
+                    sizeBytes: lastExport.sizeBytes,
+                  })}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  Path: {lastExport.filePath}
+                  {t('pathSummary', { filePath: lastExport.filePath })}
                 </Typography>
                 {lastExport.mimeType ? (
                   <Typography variant="caption" color="text.secondary">
-                    Detected MIME: {lastExport.mimeType}
+                    {t('mimeSummary', { mimeType: lastExport.mimeType })}
                   </Typography>
                 ) : null}
                 {lastExport.inspection ? (
                   <Typography variant="caption" color="text.secondary">
-                    Excel Inspection: sheets [{lastExport.inspection.sheetNames.join(', ')}], rows:{' '}
-                    {lastExport.inspection.rowCount}
+                    {t('inspectionSummary', {
+                      sheets: lastExport.inspection.sheetNames.join(', '),
+                      rowCount: lastExport.inspection.rowCount,
+                    })}
                   </Typography>
                 ) : null}
               </Stack>

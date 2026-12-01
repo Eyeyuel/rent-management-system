@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { type BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { type BrowserWindow, type IpcMainInvokeEvent, dialog, ipcMain, shell } from 'electron';
 import type { BackendManager } from '../backend/backend-manager.js';
 import type { UserDataDirectories } from '../lifecycle/user-data.js';
 import { exportHtmlToPdfFile } from './pdf-printer.js';
@@ -13,6 +13,45 @@ interface SaveDialogInput {
 interface OpenDialogInput {
   title?: string;
   filters?: Array<{ name: string; extensions: string[] }>;
+}
+
+const BLOCKED_EXECUTABLE_EXTENSION_RE =
+  /\.(exe|dll|bat|cmd|ps1|sh|msi|vbs|vbe|js|jse|wsf|wsh|scr|com|appimage|hta)$/i;
+
+export function isBlockedExecutablePath(targetPath: string): boolean {
+  return BLOCKED_EXECUTABLE_EXTENSION_RE.test(targetPath.trim());
+}
+
+export function isTrustedIpcUrl(
+  senderUrl: string | undefined,
+  isPackaged: boolean,
+  devServerUrl = process.env.VITE_DEV_SERVER_URL,
+): boolean {
+  if (!senderUrl) {
+    return false;
+  }
+  if (senderUrl.startsWith('file://')) {
+    return true;
+  }
+  if (!isPackaged && devServerUrl) {
+    try {
+      return new URL(senderUrl).origin === new URL(devServerUrl).origin;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function assertTrustedSender(
+  event: IpcMainInvokeEvent,
+  isPackaged: boolean,
+  devServerUrl?: string,
+): void {
+  const senderUrl = event.senderFrame?.url ?? event.sender?.getURL();
+  if (!isTrustedIpcUrl(senderUrl, isPackaged, devServerUrl)) {
+    throw new Error('Untrusted IPC sender origin');
+  }
 }
 
 export function isWithinAllowedDirectories(targetPath: string, allowedRoots: string[]): boolean {
@@ -57,13 +96,25 @@ export function registerIpcHandlers(deps: {
   backendManager: BackendManager;
   userDataDirs: UserDataDirectories;
   getMainWindow: () => BrowserWindow | null;
+  isPackaged?: boolean;
+  devServerUrl?: string;
 }): void {
-  const { backendManager, userDataDirs, getMainWindow } = deps;
+  const {
+    backendManager,
+    userDataDirs,
+    getMainWindow,
+    isPackaged = false,
+    devServerUrl = process.env.VITE_DEV_SERVER_URL,
+  } = deps;
   const approvedDialogPaths = new Set<string>();
 
-  ipcMain.handle('desktop:get-config', () => backendManager.getConfig());
+  ipcMain.handle('desktop:get-config', (event) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
+    return backendManager.getConfig();
+  });
 
-  ipcMain.handle('desktop:select-save-path', async (_event, rawOptions: unknown) => {
+  ipcMain.handle('desktop:select-save-path', async (event, rawOptions: unknown) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
     const options =
       typeof rawOptions === 'object' && rawOptions !== null ? (rawOptions as SaveDialogInput) : {};
     const win = getMainWindow();
@@ -82,7 +133,8 @@ export function registerIpcHandlers(deps: {
     return null;
   });
 
-  ipcMain.handle('desktop:select-open-path', async (_event, rawOptions: unknown) => {
+  ipcMain.handle('desktop:select-open-path', async (event, rawOptions: unknown) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
     const options =
       typeof rawOptions === 'object' && rawOptions !== null ? (rawOptions as OpenDialogInput) : {};
     const win = getMainWindow();
@@ -101,7 +153,8 @@ export function registerIpcHandlers(deps: {
     return null;
   });
 
-  ipcMain.handle('desktop:select-directory', async (_event, rawOptions: unknown) => {
+  ipcMain.handle('desktop:select-directory', async (event, rawOptions: unknown) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
     const options =
       typeof rawOptions === 'object' && rawOptions !== null
         ? (rawOptions as { title?: unknown })
@@ -121,9 +174,13 @@ export function registerIpcHandlers(deps: {
     return null;
   });
 
-  ipcMain.handle('desktop:open-path', async (_event, rawTargetPath: unknown) => {
+  ipcMain.handle('desktop:open-path', async (event, rawTargetPath: unknown) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
     if (typeof rawTargetPath !== 'string' || !rawTargetPath.trim()) {
       throw new Error('Invalid path');
+    }
+    if (isBlockedExecutablePath(rawTargetPath)) {
+      throw new Error('Opening executable files is blocked for security');
     }
     const allowedRoots = [userDataDirs.exports, userDataDirs.documents, userDataDirs.backups];
     if (!isAllowedOpenPath(rawTargetPath, allowedRoots, approvedDialogPaths)) {
@@ -132,7 +189,8 @@ export function registerIpcHandlers(deps: {
     return shell.openPath(path.resolve(rawTargetPath));
   });
 
-  ipcMain.handle('desktop:export-pdf-from-html', async (_event, rawOptions: unknown) => {
+  ipcMain.handle('desktop:export-pdf-from-html', async (event, rawOptions: unknown) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
     const options =
       typeof rawOptions === 'object' && rawOptions !== null
         ? (rawOptions as { html?: unknown; fileName?: unknown; promptSave?: unknown })

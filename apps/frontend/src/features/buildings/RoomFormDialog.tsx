@@ -2,6 +2,7 @@ import { type BuildingRecord, ROOM_STATUSES, type RoomRecord } from '@rent/share
 import { fromCents } from '@rent/shared-utils';
 import { type CreateRoomInput, createRoomSchema } from '@rent/shared-validation';
 import { useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
 import { FormDialog, FormSelectField, FormTextField, useToast } from '../../components/index.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
@@ -26,6 +27,7 @@ export function RoomFormDialog({
   onClose,
   onSaved,
 }: RoomFormDialogProps) {
+  const { t } = useTranslation(['buildings', 'common']);
   const { showToast } = useToast();
   const {
     control,
@@ -71,7 +73,10 @@ export function RoomFormDialog({
     [buildings],
   );
 
-  const statusOptions = useMemo(() => ROOM_STATUSES.map((st) => ({ value: st, label: st })), []);
+  const statusOptions = useMemo(
+    () => ROOM_STATUSES.map((st) => ({ value: st, label: t(`common:status.${st}`) })),
+    [t],
+  );
 
   const onSubmit = async (values: CreateRoomInput) => {
     try {
@@ -83,23 +88,27 @@ export function RoomFormDialog({
           monthlyRate: values.monthlyRate,
           status: values.status,
         });
-        showToast('Room updated', 'success');
+        showToast(t('buildings:toasts.roomUpdated'), 'success');
       } else {
         await buildingsService.createRoom(values);
-        showToast('Room added', 'success');
+        showToast(t('buildings:toasts.roomAdded'), 'success');
       }
       onClose();
       await onSaved();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to save room', 'error');
+      showToast(err instanceof Error ? err.message : t('buildings:toasts.roomSaveError'), 'error');
     }
   };
 
   return (
     <FormDialog
       open={open}
-      title={editingRoom ? `Edit Room ${editingRoom.roomNumber}` : 'Add Room'}
-      submitLabel={editingRoom ? 'Save Changes' : 'Create Room'}
+      title={
+        editingRoom
+          ? t('buildings:form.editRoomTitle', { roomNumber: editingRoom.roomNumber })
+          : t('buildings:addRoom')
+      }
+      submitLabel={editingRoom ? t('buildings:form.saveChanges') : t('buildings:form.createRoom')}
       isSubmitting={isSubmitting}
       onClose={onClose}
       onSubmit={(event) => void handleSubmit(onSubmit)(event)}
@@ -108,22 +117,37 @@ export function RoomFormDialog({
         <FormSelectField
           name="buildingId"
           control={control}
-          label="Building"
+          label={t('buildings:form.selectBuilding')}
           options={buildingOptions}
           required
         />
       ) : null}
-      <FormTextField name="roomNumber" control={control} label="Room Number" required />
-      <FormTextField name="floor" control={control} label="Floor" type="number" />
-      <FormTextField name="roomType" control={control} label="Room Type" />
+      <FormTextField
+        name="roomNumber"
+        control={control}
+        label={t('buildings:form.roomNumber')}
+        required
+      />
+      <FormTextField
+        name="floor"
+        control={control}
+        label={t('buildings:form.floor')}
+        type="number"
+      />
+      <FormTextField name="roomType" control={control} label={t('buildings:form.roomType')} />
       <FormTextField
         name="monthlyRate"
         control={control}
-        label="Monthly Rate (ETB)"
+        label={t('buildings:form.monthlyRate')}
         type="number"
         required
       />
-      <FormSelectField name="status" control={control} label="Status" options={statusOptions} />
+      <FormSelectField
+        name="status"
+        control={control}
+        label={t('buildings:form.roomStatus')}
+        options={statusOptions}
+      />
     </FormDialog>
   );
 }

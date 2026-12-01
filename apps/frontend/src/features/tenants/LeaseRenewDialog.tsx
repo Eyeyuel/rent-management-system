@@ -1,6 +1,7 @@
 import type { LeaseRecord } from '@rent/shared-types';
 import { type RenewLeaseInput, renewLeaseSchema } from '@rent/shared-validation';
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
 import { FormDialog, FormTextField, useToast } from '../../components/index.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
@@ -15,6 +16,7 @@ interface LeaseRenewDialogProps {
 }
 
 export function LeaseRenewDialog({ lease, onClose, onRenewed }: LeaseRenewDialogProps) {
+  const { t } = useTranslation('tenants');
   const { showToast } = useToast();
   const {
     control,
@@ -43,19 +45,19 @@ export function LeaseRenewDialog({ lease, onClose, onRenewed }: LeaseRenewDialog
         newEndDate: values.newEndDate,
         newMonthlyRent: values.newMonthlyRent,
       });
-      showToast(`Renewed ${lease.leaseNumber}`, 'success');
+      showToast(t('toasts.leaseRenewed', { leaseNumber: lease.leaseNumber }), 'success');
       onClose();
       await onRenewed();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to renew lease', 'error');
+      showToast(err instanceof Error ? err.message : t('toasts.leaseRenewError'), 'error');
     }
   };
 
   return (
     <FormDialog
       open={Boolean(lease)}
-      title={`Renew Lease ${lease?.leaseNumber ?? ''}`}
-      submitLabel="Confirm Renewal"
+      title={t('form.renewTitle', { leaseNumber: lease?.leaseNumber ?? '' })}
+      submitLabel={t('form.confirmRenewal')}
       isSubmitting={isSubmitting}
       onClose={onClose}
       onSubmit={(event) => void handleSubmit(onSubmit)(event)}
@@ -63,14 +65,14 @@ export function LeaseRenewDialog({ lease, onClose, onRenewed }: LeaseRenewDialog
       <FormTextField
         name="newEndDate"
         control={control}
-        label="New End Date"
+        label={t('form.newEndDate')}
         type="date"
         required
       />
       <FormTextField
         name="newMonthlyRent"
         control={control}
-        label="Updated Monthly Rent (ETB)"
+        label={t('form.updatedMonthlyRent')}
         type="number"
       />
     </FormDialog>

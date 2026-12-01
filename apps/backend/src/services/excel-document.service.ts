@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { BRAND_THEME_COLORS } from '@rent/shared-config';
 import type {
+  AppLanguage,
   ExcelInspectionResult,
   GeneratedDocumentResult,
   ReportsOverview,
@@ -11,6 +12,7 @@ import { fromCents } from '@rent/shared-utils';
 import type { ReportKind } from '@rent/shared-validation';
 import ExcelJS from 'exceljs';
 import { fileTypeFromBuffer } from 'file-type';
+import { getBackendTranslations } from '../common/i18n/backend-i18n.js';
 import { resolveExportsDir, type SampleReportData } from './report-document.types.js';
 
 const XLSX_FALLBACK_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -23,13 +25,18 @@ interface DomainSheetSpec {
   currencyCols: number[];
 }
 
-function buildDomainSheetSpec(kind: ReportKind, overview: ReportsOverview): DomainSheetSpec {
+function buildDomainSheetSpec(
+  kind: ReportKind,
+  overview: ReportsOverview,
+  locale: AppLanguage,
+): DomainSheetSpec {
+  const dict = getBackendTranslations(locale);
   switch (kind) {
     case 'collection-summary':
       return {
-        title: `Rent Collection (${overview.month})`,
+        title: dict.reports.collectionTitle(overview.month),
         filePrefix: `rent-collection-${overview.month}`,
-        headers: ['Code', 'Building', 'Billed', 'Collected', 'Outstanding', 'Collection %'],
+        headers: [...dict.reports.collectionHeaders],
         rows: overview.collectionSummary.map((r) => [
           r.buildingCode,
           r.buildingName,
@@ -42,18 +49,9 @@ function buildDomainSheetSpec(kind: ReportKind, overview: ReportsOverview): Doma
       };
     case 'overdue-balances':
       return {
-        title: 'Overdue Balances',
+        title: dict.reports.overdueTitle,
         filePrefix: `overdue-balances-${overview.month}`,
-        headers: [
-          'Lease #',
-          'Building',
-          'Room',
-          'Tenant',
-          'Phone',
-          'Periods',
-          'Earliest Due',
-          'Overdue',
-        ],
+        headers: [...dict.reports.overdueExcelHeaders],
         rows: overview.overdueBalances.map((r) => [
           r.leaseNumber,
           r.buildingName,
@@ -68,19 +66,9 @@ function buildDomainSheetSpec(kind: ReportKind, overview: ReportsOverview): Doma
       };
     case 'building-occupancy':
       return {
-        title: 'Building Occupancy',
+        title: dict.reports.occupancyTitle,
         filePrefix: `building-occupancy-${overview.month}`,
-        headers: [
-          'Code',
-          'Building',
-          'Total',
-          'Occupied',
-          'Vacant',
-          'Maint.',
-          'Occupancy %',
-          'Potential Rent',
-          'Active Rent',
-        ],
+        headers: [...dict.reports.occupancyExcelHeaders],
         rows: overview.occupancy.map((r) => [
           r.buildingCode,
           r.buildingName,
@@ -96,9 +84,9 @@ function buildDomainSheetSpec(kind: ReportKind, overview: ReportsOverview): Doma
       };
     case 'expense-statement':
       return {
-        title: `Expenses (${overview.month})`,
+        title: dict.reports.expenseTitle(overview.month),
         filePrefix: `expense-statement-${overview.month}`,
-        headers: ['Category', 'Entries', 'Total Amount'],
+        headers: [...dict.reports.expenseHeaders],
         rows: overview.expenseSummary.map((r) => [
           r.category,
           r.expenseCount,
@@ -108,18 +96,9 @@ function buildDomainSheetSpec(kind: ReportKind, overview: ReportsOverview): Doma
       };
     case 'tenant-roster':
       return {
-        title: 'Active Tenant Roster',
+        title: dict.reports.rosterTitle,
         filePrefix: `tenant-roster-${overview.month}`,
-        headers: [
-          'Tenant',
-          'Phone',
-          'Building',
-          'Room',
-          'Lease #',
-          'Monthly Rent',
-          'Balance',
-          'End Date',
-        ],
+        headers: [...dict.reports.rosterExcelHeaders],
         rows: overview.tenantRoster.map((r) => [
           r.fullName,
           r.phone,
@@ -166,17 +145,22 @@ export class ExcelDocumentService {
   /**
    * Renders a formatted .xlsx report into the exports directory.
    */
-  async generateSampleWorkbook(data: SampleReportData): Promise<GeneratedDocumentResult> {
+  async generateSampleWorkbook(
+    data: SampleReportData,
+    locale: AppLanguage = 'en',
+  ): Promise<GeneratedDocumentResult> {
+    const dict = getBackendTranslations(locale);
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Rent Management System';
+    workbook.creator = dict.appName;
     workbook.created = new Date(data.generatedAt);
 
-    const sheet = workbook.addWorksheet('System Summary');
+    const sheet = workbook.addWorksheet(dict.sample.sheetName.slice(0, 31));
+    const [hCategory, hDescription, hUnits, hAmount] = dict.sample.headers;
     sheet.columns = [
-      { header: 'Category', key: 'category', width: 22 },
-      { header: 'Description', key: 'description', width: 38 },
-      { header: 'Units', key: 'units', width: 12 },
-      { header: 'Amount (ETB)', key: 'amount', width: 18 },
+      { header: hCategory, key: 'category', width: 22 },
+      { header: hDescription, key: 'description', width: 38 },
+      { header: hUnits, key: 'units', width: 12 },
+      { header: hAmount, key: 'amount', width: 18 },
     ];
 
     const headerRow = sheet.getRow(1);
@@ -198,8 +182,8 @@ export class ExcelDocumentService {
 
     const lastDataRow = 1 + data.items.length;
     const totalRow = sheet.addRow({
-      category: 'TOTAL',
-      description: `Generated by ${data.generatedBy}`,
+      category: dict.totalLabel,
+      description: dict.sample.generatedBySummary(data.generatedBy),
       units: { formula: `SUM(C2:C${lastDataRow})` },
       amount: { formula: `SUM(D2:D${lastDataRow})` },
     });
@@ -213,13 +197,15 @@ export class ExcelDocumentService {
   async generateDomainReportWorkbook(
     kind: ReportKind,
     overview: ReportsOverview,
+    locale: AppLanguage = 'en',
   ): Promise<GeneratedDocumentResult> {
-    const spec = buildDomainSheetSpec(kind, overview);
+    const dict = getBackendTranslations(locale);
+    const spec = buildDomainSheetSpec(kind, overview, locale);
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Rent Management System';
+    workbook.creator = dict.appName;
     workbook.created = new Date(overview.generatedAt);
 
-    const sheet = workbook.addWorksheet(spec.title.slice(0, 31));
+    const sheet = workbook.addWorksheet(spec.title.replace(/[*?:\\/[\]]/g, '').slice(0, 31));
     sheet.addRow(spec.headers);
 
     const headerRow = sheet.getRow(1);
@@ -238,7 +224,7 @@ export class ExcelDocumentService {
       const lastRow = 1 + spec.rows.length;
       const totalCells: Array<string | { formula: string }> = spec.headers.map((_, idx) => {
         const colNum = idx + 1;
-        if (idx === 0) return 'TOTAL';
+        if (idx === 0) return dict.totalLabel;
         if (spec.currencyCols.includes(colNum)) {
           const letter = sheet.getColumn(colNum).letter;
           return { formula: `SUM(${letter}2:${letter}${lastRow})` };

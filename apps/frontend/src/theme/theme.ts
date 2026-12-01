@@ -1,4 +1,6 @@
+import { amET, enUS, type Localization } from '@mui/material/locale';
 import { createTheme, type PaletteMode, type Shadows, type Theme } from '@mui/material/styles';
+import type { AppLanguage } from '@rent/shared-types';
 import {
   getDataDisplayCustomizations,
   getFeedbackCustomizations,
@@ -75,9 +77,73 @@ function buildModePalette(paletteTokens: ModeColorTokens, mode: PaletteMode) {
   };
 }
 
+const tiER: Localization = {
+  components: {
+    MuiBreadcrumbs: {
+      defaultProps: {
+        expandText: 'መንገዲ ኣርኢ',
+      },
+    },
+    MuiTablePagination: {
+      defaultProps: {
+        getItemAriaLabel: (type) => {
+          if (type === 'first') return 'ናብ ቀዳማይ ገጽ ኪድ';
+          if (type === 'last') return 'ናብ መወዳእታ ገጽ ኪድ';
+          if (type === 'next') return 'ናብ ዝቕጽል ገጽ ኪድ';
+          return 'ናብ ዝሓለፈ ገጽ ኪድ';
+        },
+        labelRowsPerPage: 'መስመራት ኣብ ሓደ ገጽ:',
+        labelDisplayedRows: ({ from, to, count }) =>
+          `${from}-${to} ካብ ${count !== -1 ? count : `ልዕሊ ${to}`}`,
+      },
+    },
+    MuiRating: {
+      defaultProps: {
+        getLabelText: (value) => `${value} ኮኾ${value !== 1 ? 'ባት' : 'ብ'}`,
+        emptyLabelText: 'ባዶ',
+      },
+    },
+    MuiAutocomplete: {
+      defaultProps: {
+        clearText: 'ኣጽሪ',
+        closeText: 'ዕጾ',
+        loadingText: 'ይጽዕን ኣሎ…',
+        noOptionsText: 'ምርጫታት የለዉን',
+        openText: 'ክፈት',
+      },
+    },
+    MuiAlert: {
+      defaultProps: {
+        closeText: 'ዕጾ',
+      },
+    },
+    MuiPagination: {
+      defaultProps: {
+        'aria-label': 'ዳህሳስ ገጽ',
+        getItemAriaLabel: (type, page, selected) => {
+          if (type === 'page') {
+            return `${selected ? '' : 'ናብ '}ገጽ ${page}${selected ? '' : ' ኪድ'}`;
+          }
+          if (type === 'first') return 'ናብ ቀዳማይ ገጽ ኪድ';
+          if (type === 'last') return 'ናብ መወዳእታ ገጽ ኪድ';
+          if (type === 'next') return 'ናብ ዝቕጽል ገጽ ኪድ';
+          return 'ናብ ዝሓለፈ ገጽ ኪድ';
+        },
+      },
+    },
+  },
+};
+
+const MUI_LOCALE_BY_LANGUAGE: Record<AppLanguage, Localization> = {
+  en: enUS,
+  am: amET,
+  ti: tiER,
+};
+
 export function createAppTheme(
   mode: PaletteMode = 'light',
   presetId: ThemePresetId = DEFAULT_THEME_PRESET,
+  language: AppLanguage = 'en',
 ): Theme {
   const preset = THEME_PRESETS[presetId] ?? THEME_PRESETS[DEFAULT_THEME_PRESET];
   const baseShadow = mode === 'dark' ? preset.dark.baseShadow : preset.light.baseShadow;
@@ -85,95 +151,98 @@ export function createAppTheme(
   const customShadows = [...defaultTheme.shadows] as Shadows;
   customShadows[1] = baseShadow;
 
-  return createTheme({
-    cssVariables: {
-      colorSchemeSelector: 'data-color-scheme',
+  return createTheme(
+    {
+      cssVariables: {
+        colorSchemeSelector: 'data-color-scheme',
+      },
+      defaultColorScheme: mode,
+      colorSchemes: {
+        light: {
+          palette: buildModePalette(preset.light, 'light'),
+        },
+        dark: {
+          palette: buildModePalette(preset.dark, 'dark'),
+        },
+      },
+      shape: {
+        borderRadius: LAYOUT_TOKENS.radiusMd,
+      },
+      shadows: customShadows,
+      typography: {
+        fontFamily: LAYOUT_TOKENS.fontSans,
+        h1: {
+          fontSize: '1.5rem',
+          fontWeight: 600,
+          lineHeight: 1.35,
+          letterSpacing: '-0.015em',
+        },
+        h2: {
+          fontSize: '1.25rem',
+          fontWeight: 600,
+          lineHeight: 1.35,
+          letterSpacing: '-0.01em',
+        },
+        h3: {
+          fontSize: '1.125rem',
+          fontWeight: 600,
+          lineHeight: 1.4,
+        },
+        h4: {
+          fontSize: '1.5rem',
+          fontWeight: 600,
+          lineHeight: 1.5,
+        },
+        h5: {
+          fontSize: '1.25rem',
+          fontWeight: 600,
+          lineHeight: 1.334,
+        },
+        h6: {
+          fontSize: '1.125rem',
+          fontWeight: 600,
+          lineHeight: 1.6,
+        },
+        subtitle1: {
+          fontSize: '1.125rem',
+          fontWeight: 500,
+          lineHeight: 1.5,
+        },
+        subtitle2: {
+          fontSize: '0.875rem',
+          fontWeight: 500,
+          lineHeight: 1.57,
+        },
+        body1: {
+          fontSize: '0.875rem',
+          fontWeight: 400,
+          lineHeight: 1.5,
+        },
+        body2: {
+          fontSize: '0.875rem',
+          fontWeight: 400,
+          lineHeight: 1.43,
+        },
+        caption: {
+          fontSize: '0.75rem',
+          fontWeight: 400,
+          lineHeight: 1.66,
+        },
+        button: {
+          fontSize: '0.8125rem',
+          fontWeight: 500,
+          lineHeight: 1.75,
+          textTransform: 'none',
+        },
+      },
+      components: {
+        ...getInputsCustomizations(preset),
+        ...getDataDisplayCustomizations(preset),
+        ...getFeedbackCustomizations(preset),
+        ...getNavigationCustomizations(preset),
+        ...getSurfacesCustomizations(preset),
+      },
     },
-    defaultColorScheme: mode,
-    colorSchemes: {
-      light: {
-        palette: buildModePalette(preset.light, 'light'),
-      },
-      dark: {
-        palette: buildModePalette(preset.dark, 'dark'),
-      },
-    },
-    shape: {
-      borderRadius: LAYOUT_TOKENS.radiusMd,
-    },
-    shadows: customShadows,
-    typography: {
-      fontFamily: LAYOUT_TOKENS.fontSans,
-      h1: {
-        fontSize: '1.5rem',
-        fontWeight: 600,
-        lineHeight: 1.35,
-        letterSpacing: '-0.015em',
-      },
-      h2: {
-        fontSize: '1.25rem',
-        fontWeight: 600,
-        lineHeight: 1.35,
-        letterSpacing: '-0.01em',
-      },
-      h3: {
-        fontSize: '1.125rem',
-        fontWeight: 600,
-        lineHeight: 1.4,
-      },
-      h4: {
-        fontSize: '1.5rem',
-        fontWeight: 600,
-        lineHeight: 1.5,
-      },
-      h5: {
-        fontSize: '1.25rem',
-        fontWeight: 600,
-        lineHeight: 1.334,
-      },
-      h6: {
-        fontSize: '1.125rem',
-        fontWeight: 600,
-        lineHeight: 1.6,
-      },
-      subtitle1: {
-        fontSize: '1.125rem',
-        fontWeight: 500,
-        lineHeight: 1.5,
-      },
-      subtitle2: {
-        fontSize: '0.875rem',
-        fontWeight: 500,
-        lineHeight: 1.57,
-      },
-      body1: {
-        fontSize: '0.875rem',
-        fontWeight: 400,
-        lineHeight: 1.5,
-      },
-      body2: {
-        fontSize: '0.875rem',
-        fontWeight: 400,
-        lineHeight: 1.43,
-      },
-      caption: {
-        fontSize: '0.75rem',
-        fontWeight: 400,
-        lineHeight: 1.66,
-      },
-      button: {
-        fontSize: '0.8125rem',
-        fontWeight: 500,
-        lineHeight: 1.75,
-        textTransform: 'none',
-      },
-    },
-    components: {
-      ...getInputsCustomizations(preset),
-      ...getDataDisplayCustomizations(preset),
-      ...getFeedbackCustomizations(preset),
-      ...getNavigationCustomizations(preset),
-      ...getSurfacesCustomizations(preset),
-    },
-  });
+    MUI_LOCALE_BY_LANGUAGE[language],
+  );
 }

@@ -34,6 +34,9 @@ function resolveFrontendTarget(options: MainWindowOptions): {
   };
 }
 
+export const PACKAGED_CONTENT_SECURITY_POLICY =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src http://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-ancestors 'none';";
+
 export function createMainWindow(options: MainWindowOptions): BrowserWindow {
   const preloadPath = path.join(__dirname, '../preload/index.cjs');
   const { kind, target, allowedOrigin } = resolveFrontendTarget(options);
@@ -52,6 +55,21 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
       preload: preloadPath,
     },
   });
+
+  if (options.isPackaged) {
+    win.webContents.session.webRequest.onHeadersReceived((details, callback) => {
+      if (details.url.startsWith('file://')) {
+        callback({
+          responseHeaders: {
+            ...details.responseHeaders,
+            'Content-Security-Policy': [PACKAGED_CONTENT_SECURITY_POLICY],
+          },
+        });
+        return;
+      }
+      callback({ responseHeaders: details.responseHeaders });
+    });
+  }
 
   win.once('ready-to-show', () => {
     win.show();

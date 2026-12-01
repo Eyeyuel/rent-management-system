@@ -5,20 +5,24 @@ import { Alert, Button, MenuItem, Stack, Tab, Tabs, TextField } from '@mui/mater
 import type { ReportKind } from '@rent/shared-validation';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DataTable, ErrorState, LoadingState, PageHeader, useToast } from '../components/index.ts';
 import {
+  buildCollectionReportColumns,
+  buildExpenseReportColumns,
+  buildOccupancyReportColumns,
   buildOverdueReportColumns,
-  COLLECTION_REPORT_COLUMNS,
-  EXPENSE_REPORT_COLUMNS,
-  OCCUPANCY_REPORT_COLUMNS,
-  TENANT_ROSTER_COLUMNS,
+  buildTenantRosterColumns,
 } from '../features/reports/report-columns.tsx';
+import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
 import { queryKeys } from '../services/query-keys.ts';
 import { reportsService } from '../services/reports.service.ts';
 import { openLocalPathViaDesktop, printPdfViaDesktop } from '../utils/desktop-files.ts';
 
 export function ReportsPage() {
+  const { t } = useTranslation(['reports', 'common']);
+  const formatMoney = useFormatMoney();
   const { showToast } = useToast();
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [buildingId, setBuildingId] = useState('');
@@ -49,9 +53,9 @@ export function ReportsPage() {
         buildingId: buildingId || undefined,
       });
       setLastFile({ fileName: res.fileName, filePath: res.filePath });
-      showToast(`Exported Excel: ${res.fileName}`, 'success');
+      showToast(t('reports:toasts.exportedExcel', { fileName: res.fileName }), 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Excel export failed', 'error');
+      showToast(err instanceof Error ? err.message : t('reports:toasts.exportExcelError'), 'error');
     } finally {
       setBusy(null);
     }
@@ -70,7 +74,7 @@ export function ReportsPage() {
         setLastFile({ fileName: payload.defaultFileName, filePath: saved.filePath });
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'PDF export failed', 'error');
+      showToast(err instanceof Error ? err.message : t('reports:toasts.exportPdfError'), 'error');
     } finally {
       setBusy(null);
     }
@@ -81,27 +85,45 @@ export function ReportsPage() {
       try {
         const res = await reportsService.exportOverdueNoticeWord(leaseId);
         setLastFile({ fileName: res.fileName, filePath: res.filePath });
-        showToast(`Generated Word overdue notice: ${res.fileName}`, 'success');
+        showToast(t('reports:toasts.generatedWordNotice', { fileName: res.fileName }), 'success');
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Word notice export failed', 'error');
+        showToast(
+          err instanceof Error ? err.message : t('reports:toasts.exportWordNoticeError'),
+          'error',
+        );
       }
     },
-    [showToast],
+    [showToast, t],
   );
 
-  const overdueCols = useMemo(
-    () => buildOverdueReportColumns((leaseId) => void handleOverdueWordNotice(leaseId)),
-    [handleOverdueWordNotice],
+  const collectionCols = useMemo(
+    () => buildCollectionReportColumns(t, formatMoney),
+    [formatMoney, t],
   );
+  const overdueCols = useMemo(
+    () =>
+      buildOverdueReportColumns((leaseId) => void handleOverdueWordNotice(leaseId), t, formatMoney),
+    [formatMoney, handleOverdueWordNotice, t],
+  );
+  const occupancyCols = useMemo(
+    () => buildOccupancyReportColumns(t, formatMoney),
+    [formatMoney, t],
+  );
+  const expenseCols = useMemo(() => buildExpenseReportColumns(t, formatMoney), [formatMoney, t]);
+  const rosterCols = useMemo(() => buildTenantRosterColumns(t, formatMoney), [formatMoney, t]);
 
   if (overviewQuery.isLoading) {
-    return <LoadingState message="Calculating management and accounting reports..." />;
+    return <LoadingState message={t('reports:loading')} />;
   }
   if (overviewQuery.isError) {
     return (
       <ErrorState
-        title="Unable to generate reports"
-        message={overviewQuery.error instanceof Error ? overviewQuery.error.message : 'Error'}
+        title={t('reports:loadError')}
+        message={
+          overviewQuery.error instanceof Error
+            ? overviewQuery.error.message
+            : t('common:states.somethingWentWrong')
+        }
         onRetry={() => void overviewQuery.refetch()}
       />
     );
@@ -113,14 +135,14 @@ export function ReportsPage() {
   return (
     <Stack spacing={3}>
       <PageHeader
-        title="Reports & Exports"
-        subtitle="Accountant summaries, overdue statements, building occupancy, Excel workbooks, PDF prints, and Word notices."
+        title={t('reports:title')}
+        subtitle={t('reports:subtitle')}
         actions={
           <>
             <TextField
               size="small"
               type="month"
-              label="Month"
+              label={t('reports:month')}
               value={month}
               onChange={(e) => setMonth(e.target.value)}
               slotProps={{ inputLabel: { shrink: true } }}
@@ -128,12 +150,12 @@ export function ReportsPage() {
             <TextField
               select
               size="small"
-              label="Building"
+              label={t('reports:building')}
               value={buildingId}
               onChange={(e) => setBuildingId(e.target.value)}
               sx={{ minWidth: 160 }}
             >
-              <MenuItem value="">All Buildings</MenuItem>
+              <MenuItem value="">{t('reports:allBuildings')}</MenuItem>
               {buildings.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.code} — {b.name}
@@ -146,7 +168,7 @@ export function ReportsPage() {
               onClick={() => void handleExportExcel()}
               disabled={busy !== null}
             >
-              Export Excel (.xlsx)
+              {t('reports:exportExcel')}
             </Button>
             <Button
               variant="outlined"
@@ -154,7 +176,7 @@ export function ReportsPage() {
               onClick={() => void handleExportPdf()}
               disabled={busy !== null}
             >
-              Print PDF
+              {t('reports:printPdf')}
             </Button>
             {lastFile ? (
               <Button
@@ -162,7 +184,7 @@ export function ReportsPage() {
                 startIcon={<FolderOpenOutlinedIcon />}
                 onClick={() => void openLocalPathViaDesktop(lastFile.filePath, showToast)}
               >
-                Open Last File
+                {t('reports:openLastFile')}
               </Button>
             ) : null}
           </>
@@ -171,7 +193,10 @@ export function ReportsPage() {
 
       {lastFile ? (
         <Alert severity="success" variant="outlined">
-          Last generated file: {lastFile.fileName} ({lastFile.filePath})
+          {t('reports:lastGeneratedAlert', {
+            fileName: lastFile.fileName,
+            filePath: lastFile.filePath,
+          })}
         </Alert>
       ) : null}
 
@@ -181,24 +206,24 @@ export function ReportsPage() {
         variant="scrollable"
         scrollButtons="auto"
       >
-        <Tab value="collection-summary" label="Rent Collection" />
-        <Tab value="overdue-balances" label="Overdue Balances" />
-        <Tab value="building-occupancy" label="Building Occupancy" />
-        <Tab value="expense-statement" label="Expense Statement" />
-        <Tab value="tenant-roster" label="Tenant Roster" />
+        <Tab value="collection-summary" label={t('reports:tabs.collectionSummary')} />
+        <Tab value="overdue-balances" label={t('reports:tabs.overdueBalances')} />
+        <Tab value="building-occupancy" label={t('reports:tabs.buildingOccupancy')} />
+        <Tab value="expense-statement" label={t('reports:tabs.expenseStatement')} />
+        <Tab value="tenant-roster" label={t('reports:tabs.tenantRoster')} />
       </Tabs>
 
       {overview ? (
         kind === 'collection-summary' ? (
-          <DataTable data={overview.collectionSummary} columns={COLLECTION_REPORT_COLUMNS} />
+          <DataTable data={overview.collectionSummary} columns={collectionCols} />
         ) : kind === 'overdue-balances' ? (
           <DataTable data={overview.overdueBalances} columns={overdueCols} />
         ) : kind === 'building-occupancy' ? (
-          <DataTable data={overview.occupancy} columns={OCCUPANCY_REPORT_COLUMNS} />
+          <DataTable data={overview.occupancy} columns={occupancyCols} />
         ) : kind === 'expense-statement' ? (
-          <DataTable data={overview.expenseSummary} columns={EXPENSE_REPORT_COLUMNS} />
+          <DataTable data={overview.expenseSummary} columns={expenseCols} />
         ) : (
-          <DataTable data={overview.tenantRoster} columns={TENANT_ROSTER_COLUMNS} />
+          <DataTable data={overview.tenantRoster} columns={rosterCols} />
         )
       ) : null}
     </Stack>

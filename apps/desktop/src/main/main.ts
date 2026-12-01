@@ -1,5 +1,5 @@
 import { APP_CONFIG } from '@rent/shared-config';
-import { app, type BrowserWindow, dialog } from 'electron';
+import { app, type BrowserWindow, dialog, session } from 'electron';
 import { BackendManager } from './backend/backend-manager.js';
 import { registerIpcHandlers } from './ipc/register-ipc.js';
 import { setupSingleInstanceLock } from './lifecycle/single-instance.js';
@@ -37,6 +37,11 @@ if (hasSingleInstanceLock) {
   });
 
   void app.whenReady().then(async () => {
+    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+      callback(false);
+    });
+    session.defaultSession.setPermissionCheckHandler(() => false);
+
     const userDataDirs = ensureUserDataDirectories(app.getPath('userData'));
     backendManager = new BackendManager({
       userDataDirs,
@@ -56,6 +61,7 @@ if (hasSingleInstanceLock) {
       backendManager,
       userDataDirs,
       getMainWindow: () => mainWindow,
+      isPackaged: app.isPackaged,
     });
 
     mainWindow = createMainWindow({

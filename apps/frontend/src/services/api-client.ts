@@ -45,12 +45,13 @@ export class ApiClientError extends Error {
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { apiBaseUrl, apiToken } = await resolveBackendConfig();
-  const sessionToken = useAppStore.getState().sessionToken;
+  const { sessionToken, language } = useAppStore.getState();
 
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body) {
     headers.set('Content-Type', 'application/json');
   }
+  headers.set(API_HEADERS.locale, language);
   if (apiToken) {
     headers.set(API_HEADERS.appToken, apiToken);
   }

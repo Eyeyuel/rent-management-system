@@ -1,6 +1,7 @@
 import type { BuildingRecord } from '@rent/shared-types';
 import { type CreateExpenseInput, createExpenseSchema } from '@rent/shared-validation';
 import { useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
 import { FormDialog, FormSelectField, FormTextField, useToast } from '../../components/index.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
@@ -21,6 +22,7 @@ export function RecordExpenseDialog({
   onClose,
   onSaved,
 }: RecordExpenseDialogProps) {
+  const { t } = useTranslation('finance');
   const { showToast } = useToast();
   const {
     control,
@@ -33,7 +35,7 @@ export function RecordExpenseDialog({
       title: '',
       category: 'Maintenance',
       amount: '',
-      expenseDate: new Date().toISOString().slice(0, 10),
+      expenseDate: '',
       vendor: '',
     },
   });
@@ -45,7 +47,7 @@ export function RecordExpenseDialog({
       title: '',
       category: 'Maintenance',
       amount: '',
-      expenseDate: new Date().toISOString().slice(0, 10),
+      expenseDate: '',
       vendor: '',
     });
   }, [open, reset]);
@@ -65,19 +67,19 @@ export function RecordExpenseDialog({
         expenseDate: values.expenseDate,
         vendor: values.vendor || undefined,
       });
-      showToast('Expense recorded', 'success');
+      showToast(t('toasts.expenseSaved'), 'success');
       onClose();
       await onSaved();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to record expense', 'error');
+      showToast(err instanceof Error ? err.message : t('toasts.expenseError'), 'error');
     }
   };
 
   return (
     <FormDialog
       open={open}
-      title="Record Operating Expense"
-      submitLabel="Save Expense"
+      title={t('form.recordOperatingExpenseTitle')}
+      submitLabel={t('form.saveExpense')}
       isSubmitting={isSubmitting}
       onClose={onClose}
       onSubmit={(event) => void handleSubmit(onSubmit)(event)}
@@ -85,21 +87,27 @@ export function RecordExpenseDialog({
       <FormSelectField
         name="buildingId"
         control={control}
-        label="Building (Optional)"
+        label={t('form.buildingOptional')}
         options={buildingOptions}
-        emptyOptionLabel="General / Portfolio-wide"
+        emptyOptionLabel={t('form.generalPortfolioWide')}
       />
-      <FormTextField name="title" control={control} label="Title" required />
-      <FormTextField name="category" control={control} label="Category" required />
-      <FormTextField name="amount" control={control} label="Amount (ETB)" type="number" required />
+      <FormTextField name="title" control={control} label={t('form.expenseTitle')} required />
+      <FormTextField name="category" control={control} label={t('form.expenseCategory')} required />
+      <FormTextField
+        name="amount"
+        control={control}
+        label={t('form.amount')}
+        type="number"
+        required
+      />
       <FormTextField
         name="expenseDate"
         control={control}
-        label="Expense Date"
+        label={t('form.expenseDate')}
         type="date"
         required
       />
-      <FormTextField name="vendor" control={control} label="Vendor / Payee" />
+      <FormTextField name="vendor" control={control} label={t('form.vendorName')} />
     </FormDialog>
   );
 }

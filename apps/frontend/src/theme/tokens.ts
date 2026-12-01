@@ -80,6 +80,7 @@ export const LAYOUT_TOKENS = {
   drawerWidth: 240,
   fontSans: [
     'Inter',
+    '"Noto Sans Ethiopic"',
     '"Segoe UI"',
     '-apple-system',
     'BlinkMacSystemFont',

@@ -1,6 +1,7 @@
 import type { UserRecord } from '@rent/shared-types';
 import { type ResetUserPasswordInput, resetUserPasswordSchema } from '@rent/shared-validation';
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { FormDialog, FormTextField, useToast } from '../../components/index.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
 import { usersService } from '../../services/users-audit.service.ts';
@@ -12,6 +13,7 @@ interface ResetPasswordDialogProps {
 }
 
 export function ResetPasswordDialog({ user, onClose, onResetSaved }: ResetPasswordDialogProps) {
+  const { t } = useTranslation('settings');
   const { showToast } = useToast();
   const {
     control,
@@ -33,21 +35,24 @@ export function ResetPasswordDialog({ user, onClose, onResetSaved }: ResetPasswo
     try {
       const res = await usersService.resetPassword(user.id, values);
       showToast(
-        `Reset password for ${user.username} (${res.revokedSessions} session(s) revoked)`,
+        t('users.resetToast', {
+          username: user.username,
+          count: res.revokedSessions,
+        }),
         'success',
       );
       onClose();
       await onResetSaved();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to reset password', 'error');
+      showToast(err instanceof Error ? err.message : t('users.resetError'), 'error');
     }
   };
 
   return (
     <FormDialog
       open={Boolean(user)}
-      title={`Reset Password — ${user?.username ?? ''}`}
-      submitLabel="Save Password"
+      title={t('users.resetTitle', { username: user?.username ?? '' })}
+      submitLabel={t('users.resetSubmit')}
       isSubmitting={isSubmitting}
       onClose={onClose}
       onSubmit={(event) => void handleSubmit(onSubmit)(event)}
@@ -55,10 +60,10 @@ export function ResetPasswordDialog({ user, onClose, onResetSaved }: ResetPasswo
       <FormTextField
         name="newPassword"
         control={control}
-        label="New Password"
+        label={t('users.newPassword')}
         type="password"
         enablePasswordToggle
-        helperText="Minimum 8 characters (revokes existing sessions)"
+        helperText={t('users.newPasswordHelper')}
         required
       />
     </FormDialog>

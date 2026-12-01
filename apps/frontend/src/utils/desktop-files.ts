@@ -1,4 +1,5 @@
 import type { PdfTemplatePayload } from '@rent/shared-types';
+import { i18n } from '../i18n/index.ts';
 
 type ToastFn = (message: string, severity?: 'success' | 'info' | 'warning' | 'error') => void;
 
@@ -7,7 +8,7 @@ export async function printPdfViaDesktop(
   showToast: ToastFn,
 ): Promise<{ filePath: string; sizeBytes: number } | null> {
   if (!window.desktopApi?.exportPdfFromHtml) {
-    showToast('PDF printToPDF requires the Electron desktop shell.', 'info');
+    showToast(i18n.t('health:pdfDesktopRequiredToast'), 'info');
     return null;
   }
 
@@ -17,10 +18,10 @@ export async function printPdfViaDesktop(
     promptSave: true,
   });
   if (!saved) {
-    showToast('PDF export cancelled.', 'info');
+    showToast(i18n.t('health:pdfCancelledToast'), 'info');
     return null;
   }
-  showToast(`Saved PDF: ${payload.defaultFileName}`, 'success');
+  showToast(i18n.t('health:savedPdfToast', { fileName: payload.defaultFileName }), 'success');
   return saved;
 }
 
@@ -29,16 +30,16 @@ export async function openLocalPathViaDesktop(
   showToast: ToastFn,
 ): Promise<void> {
   if (!window.desktopApi?.openPath) {
-    showToast('Opening local files requires the Electron desktop shell.', 'info');
+    showToast(i18n.t('health:openFilesDesktopRequired'), 'info');
     return;
   }
 
   try {
     const openError = await window.desktopApi.openPath(targetPath);
     if (openError) {
-      showToast(`Unable to open file: ${openError}`, 'error');
+      showToast(i18n.t('health:unableToOpenFileWithReason', { reason: openError }), 'error');
     }
   } catch (err) {
-    showToast(err instanceof Error ? err.message : 'Unable to open file', 'error');
+    showToast(err instanceof Error ? err.message : i18n.t('health:unableToOpenFile'), 'error');
   }
 }

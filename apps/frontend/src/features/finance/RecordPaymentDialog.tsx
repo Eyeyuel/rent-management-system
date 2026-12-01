@@ -1,6 +1,7 @@
 import { type LeaseRecord, PAYMENT_METHODS } from '@rent/shared-types';
 import { type RecordPaymentInput, recordPaymentSchema } from '@rent/shared-validation';
 import { useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
 import { FormDialog, FormSelectField, FormTextField, useToast } from '../../components/index.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
@@ -29,6 +30,7 @@ export function RecordPaymentDialog({
   onClose,
   onSaved,
 }: RecordPaymentDialogProps) {
+  const { t } = useTranslation(['finance', 'common']);
   const { showToast } = useToast();
   const {
     control,
@@ -61,12 +63,19 @@ export function RecordPaymentDialog({
     () =>
       leases.map((l) => ({
         value: l.id,
-        label: `${l.leaseNumber} — ${l.tenantName} (Room ${l.roomNumber})`,
+        label: t('finance:form.leaseOptionLabel', {
+          leaseNumber: l.leaseNumber,
+          tenantName: l.tenantName,
+          roomNumber: l.roomNumber,
+        }),
       })),
-    [leases],
+    [leases, t],
   );
 
-  const methodOptions = useMemo(() => PAYMENT_METHODS.map((m) => ({ value: m, label: m })), []);
+  const methodOptions = useMemo(
+    () => PAYMENT_METHODS.map((m) => ({ value: m, label: t(`common:status.${m}`) })),
+    [t],
+  );
 
   const onSubmit = async (values: RecordPaymentInput) => {
     try {
@@ -77,19 +86,19 @@ export function RecordPaymentDialog({
         paymentMethod: values.paymentMethod,
         referenceNumber: values.referenceNumber || undefined,
       });
-      showToast('Payment appended to ledger', 'success');
+      showToast(t('finance:toasts.paymentSaved'), 'success');
       onClose();
       await onSaved();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to record payment', 'error');
+      showToast(err instanceof Error ? err.message : t('finance:toasts.paymentError'), 'error');
     }
   };
 
   return (
     <FormDialog
       open={open}
-      title="Record Rent Payment"
-      submitLabel="Post Payment"
+      title={t('finance:form.recordRentPaymentTitle')}
+      submitLabel={t('finance:form.postPayment')}
       isSubmitting={isSubmitting}
       onClose={onClose}
       onSubmit={(event) => void handleSubmit(onSubmit)(event)}
@@ -97,18 +106,28 @@ export function RecordPaymentDialog({
       <FormSelectField
         name="leaseId"
         control={control}
-        label="Lease"
+        label={t('finance:form.lease')}
         options={leaseOptions}
         required
       />
-      <FormTextField name="amount" control={control} label="Amount (ETB)" type="number" required />
+      <FormTextField
+        name="amount"
+        control={control}
+        label={t('finance:form.amount')}
+        type="number"
+        required
+      />
       <FormSelectField
         name="paymentMethod"
         control={control}
-        label="Payment Method"
+        label={t('finance:form.paymentMethod')}
         options={methodOptions}
       />
-      <FormTextField name="referenceNumber" control={control} label="Reference / Bank Slip #" />
+      <FormTextField
+        name="referenceNumber"
+        control={control}
+        label={t('finance:form.referenceBankSlip')}
+      />
     </FormDialog>
   );
 }

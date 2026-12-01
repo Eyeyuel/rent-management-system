@@ -165,7 +165,12 @@ describe('SQLite + Prisma + Local Auth (e2e)', () => {
     const auditActions = (await prisma.auditLog.findMany({ orderBy: { createdAt: 'asc' } })).map(
       (entry) => entry.action,
     );
-    expect(auditActions).toEqual(['AUTH_SETUP_ADMIN', 'AUTH_LOGIN', 'AUTH_LOGOUT']);
+    expect(auditActions).toEqual([
+      'AUTH_SETUP_ADMIN',
+      'AUTH_LOGIN_FAILED',
+      'AUTH_LOGIN',
+      'AUTH_LOGOUT',
+    ]);
   });
 
   it('creates a pre-migration backup when running deploy on an existing database', async () => {

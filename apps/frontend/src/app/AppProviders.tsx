@@ -2,9 +2,11 @@ import { CssBaseline, ThemeProvider, useColorScheme } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'motion/react';
 import { type ReactNode, useEffect, useMemo } from 'react';
+import { I18nextProvider } from 'react-i18next';
 import { HashRouter } from 'react-router-dom';
 import { ToastProvider } from '../components/index.ts';
 import { useResolvedColorMode } from '../hooks/useResolvedColorMode.ts';
+import { i18n } from '../i18n/index.ts';
 import { type ThemePreference, useAppStore } from '../stores/app-store.ts';
 import { createAppTheme, DEFAULT_THEME_PRESET, THEME_PRESETS } from '../theme/theme.ts';
 
@@ -39,8 +41,19 @@ export function AppProviders({
   const mode = useResolvedColorMode();
   const themePreference = useAppStore((state) => state.themePreference);
   const themePreset = useAppStore((state) => state.themePreset);
-  const theme = useMemo(() => createAppTheme(mode, themePreset), [mode, themePreset]);
+  const language = useAppStore((state) => state.language);
+  const theme = useMemo(
+    () => createAppTheme(mode, themePreset, language),
+    [mode, themePreset, language],
+  );
   const client = useMemo(() => queryClient ?? createQueryClient(), [queryClient]);
+
+  useEffect(() => {
+    void i18n.changeLanguage(language);
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language;
+    }
+  }, [language]);
 
   useEffect(() => {
     if (typeof document === 'undefined') {
@@ -54,21 +67,23 @@ export function AppProviders({
   }, [mode, themePreset]);
 
   return (
-    <MotionConfig reducedMotion="user">
-      <ThemeProvider
-        theme={theme}
-        defaultMode={themePreference}
-        storageManager={null}
-        disableTransitionOnChange
-      >
-        <ColorSchemeSync preference={themePreference} />
-        <CssBaseline />
-        <QueryClientProvider client={client}>
-          <ToastProvider>
-            <HashRouter>{children}</HashRouter>
-          </ToastProvider>
-        </QueryClientProvider>
-      </ThemeProvider>
-    </MotionConfig>
+    <I18nextProvider i18n={i18n}>
+      <MotionConfig reducedMotion="user">
+        <ThemeProvider
+          theme={theme}
+          defaultMode={themePreference}
+          storageManager={null}
+          disableTransitionOnChange
+        >
+          <ColorSchemeSync preference={themePreference} />
+          <CssBaseline />
+          <QueryClientProvider client={client}>
+            <ToastProvider>
+              <HashRouter>{children}</HashRouter>
+            </ToastProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      </MotionConfig>
+    </I18nextProvider>
   );
 }

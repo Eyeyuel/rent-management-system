@@ -1,6 +1,7 @@
 import type { BuildingRecord } from '@rent/shared-types';
 import { type CreateBuildingInput, createBuildingSchema } from '@rent/shared-validation';
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
 import { FormDialog, FormTextField, useToast } from '../../components/index.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
@@ -21,6 +22,7 @@ export function BuildingFormDialog({
   onClose,
   onSaved,
 }: BuildingFormDialogProps) {
+  const { t } = useTranslation('buildings');
   const { showToast } = useToast();
   const {
     control,
@@ -59,37 +61,46 @@ export function BuildingFormDialog({
           address: values.address,
           totalFloors: values.totalFloors,
         });
-        showToast('Building updated', 'success');
+        showToast(t('toasts.buildingUpdated'), 'success');
       } else {
         await buildingsService.createBuilding(values);
-        showToast('Building added', 'success');
+        showToast(t('toasts.buildingAdded'), 'success');
       }
       onClose();
       await onSaved();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to save building', 'error');
+      showToast(err instanceof Error ? err.message : t('toasts.buildingSaveError'), 'error');
     }
   };
 
   return (
     <FormDialog
       open={open}
-      title={editingBuilding ? `Edit ${editingBuilding.name}` : 'Add Building'}
-      submitLabel={editingBuilding ? 'Save Changes' : 'Save Building'}
+      title={
+        editingBuilding
+          ? t('form.editBuildingTitle', { name: editingBuilding.name })
+          : t('addBuilding')
+      }
+      submitLabel={editingBuilding ? t('form.saveChanges') : t('form.saveBuilding')}
       isSubmitting={isSubmitting}
       onClose={onClose}
       onSubmit={(event) => void handleSubmit(onSubmit)(event)}
     >
-      <FormTextField name="name" control={control} label="Building Name" required />
+      <FormTextField name="name" control={control} label={t('form.buildingName')} required />
       <FormTextField
         name="code"
         control={control}
-        label="Building Code"
-        helperText="Short unique identifier (e.g. BLD-A)"
+        label={t('form.buildingCode')}
+        helperText={t('form.codeHelper')}
         required
       />
-      <FormTextField name="address" control={control} label="Address" required />
-      <FormTextField name="totalFloors" control={control} label="Total Floors" type="number" />
+      <FormTextField name="address" control={control} label={t('form.address')} required />
+      <FormTextField
+        name="totalFloors"
+        control={control}
+        label={t('form.totalFloors')}
+        type="number"
+      />
     </FormDialog>
   );
 }

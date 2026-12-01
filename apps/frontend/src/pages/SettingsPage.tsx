@@ -1,5 +1,6 @@
 import { Stack, Tab, Tabs } from '@mui/material';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { PageHeader } from '../components/index.ts';
 import { AppearanceTab } from '../features/settings/AppearanceTab.tsx';
 import { AuditLogsTab } from '../features/settings/AuditLogsTab.tsx';
@@ -12,6 +13,7 @@ import { useAppStore } from '../stores/app-store.ts';
 type SettingsTabKey = 'backup' | 'users' | 'audit' | 'notifications' | 'appearance';
 
 export function SettingsPage() {
+  const { t } = useTranslation('settings');
   const currentUser = useAppStore((s) => s.currentUser);
   const isAdmin = hasRole(currentUser?.role, ['ADMIN']);
   const canAudit = hasRole(currentUser?.role, ['ADMIN', 'ACCOUNTANT']);
@@ -22,10 +24,7 @@ export function SettingsPage() {
 
   return (
     <Stack spacing={3}>
-      <PageHeader
-        title="Backups, Users & Settings"
-        subtitle="Hot SQLite VACUUM INTO backups & restore, staff role access control, immutable audit log, offline notifications, and UI appearance."
-      />
+      <PageHeader title={t('title')} subtitle={t('subtitle')} />
 
       <Tabs
         value={tab}
@@ -33,11 +32,11 @@ export function SettingsPage() {
         variant="scrollable"
         scrollButtons="auto"
       >
-        {isAdmin ? <Tab value="backup" label="Backups & Restore" /> : null}
-        {isAdmin ? <Tab value="users" label="Users & Roles" /> : null}
-        {canAudit ? <Tab value="audit" label="Audit History" /> : null}
-        <Tab value="notifications" label="Notifications Boundary" />
-        <Tab value="appearance" label="Appearance" />
+        {isAdmin ? <Tab value="backup" label={t('tabs.backup')} /> : null}
+        {isAdmin ? <Tab value="users" label={t('tabs.users')} /> : null}
+        {canAudit ? <Tab value="audit" label={t('tabs.audit')} /> : null}
+        <Tab value="notifications" label={t('tabs.notifications')} />
+        <Tab value="appearance" label={t('tabs.appearance')} />
       </Tabs>
 
       {tab === 'backup' && isAdmin ? <BackupsTab /> : null}

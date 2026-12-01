@@ -30,44 +30,47 @@ import {
 } from '@mui/material';
 import { APP_CONFIG } from '@rent/shared-config';
 import type { ReactNode } from 'react';
+import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router-dom';
+import { LanguageSwitcher } from '../components/LanguageSwitcher.tsx';
 import { authService } from '../services/auth.service.ts';
 import { type ThemePreference, useAppStore } from '../stores/app-store.ts';
 import { LAYOUT_TOKENS } from '../theme/tokens.ts';
 
 const DRAWER_WIDTH = LAYOUT_TOKENS.drawerWidth;
 
-interface NavItem {
-  label: string;
+interface NavItemConfig {
+  labelKey: 'systemStatus' | 'buildings' | 'tenants' | 'finance' | 'reports' | 'settings';
   to: string;
   icon: ReactNode;
   upcoming?: boolean;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { label: 'System Status', to: '/', icon: <MonitorHeartIcon fontSize="small" /> },
+const NAV_ITEM_CONFIGS: NavItemConfig[] = [
+  { labelKey: 'systemStatus', to: '/', icon: <MonitorHeartIcon fontSize="small" /> },
   {
-    label: 'Buildings & Rooms',
+    labelKey: 'buildings',
     to: '/buildings',
     icon: <ApartmentIcon fontSize="small" />,
   },
   {
-    label: 'Tenants & Leases',
+    labelKey: 'tenants',
     to: '/tenants',
     icon: <PeopleIcon fontSize="small" />,
   },
   {
-    label: 'Payments & Ledger',
+    labelKey: 'finance',
     to: '/payments',
     icon: <ReceiptLongIcon fontSize="small" />,
   },
   {
-    label: 'Reports & Exports',
+    labelKey: 'reports',
     to: '/reports',
     icon: <AssessmentIcon fontSize="small" />,
   },
   {
-    label: 'Backups & Settings',
+    labelKey: 'settings',
     to: '/settings',
     icon: <BackupIcon fontSize="small" />,
   },
@@ -79,10 +82,10 @@ const NEXT_THEME_PREFERENCE: Record<ThemePreference, ThemePreference> = {
   dark: 'system',
 };
 
-const THEME_LABEL: Record<ThemePreference, string> = {
-  system: 'Theme: System (click to switch to Light)',
-  light: 'Theme: Light (click to switch to Dark)',
-  dark: 'Theme: Dark (click to switch to System)',
+const THEME_LABEL_KEY: Record<ThemePreference, 'themeSystem' | 'themeLight' | 'themeDark'> = {
+  system: 'themeSystem',
+  light: 'themeLight',
+  dark: 'themeDark',
 };
 
 function ThemeIcon({ preference }: { preference: ThemePreference }) {
@@ -96,6 +99,7 @@ function ThemeIcon({ preference }: { preference: ThemePreference }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { t } = useTranslation(['nav', 'common']);
   const location = useLocation();
   const themePreference = useAppStore((state) => state.themePreference);
   const setThemePreference = useAppStore((state) => state.setThemePreference);
@@ -103,6 +107,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   const setMobileNavOpen = useAppStore((state) => state.setMobileNavOpen);
   const currentUser = useAppStore((state) => state.currentUser);
   const clearAuthSession = useAppStore((state) => state.clearAuthSession);
+
+  const navItems = useMemo(
+    () =>
+      NAV_ITEM_CONFIGS.map((item) => ({
+        ...item,
+        label: t(`nav:${item.labelKey}`),
+      })),
+    [t],
+  );
+
+  const themeLabel = t(`nav:${THEME_LABEL_KEY[themePreference]}`);
 
   const handleLogout = async () => {
     try {
@@ -115,7 +130,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   const activeNavTitle =
-    NAV_ITEMS.find((item) => item.to === location.pathname)?.label ?? APP_CONFIG.name;
+    navItems.find((item) => item.to === location.pathname)?.label ?? APP_CONFIG.name;
 
   const userInitial = (currentUser?.fullName || currentUser?.username || 'A')
     .slice(0, 1)
@@ -152,13 +167,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             {APP_CONFIG.name}
           </Typography>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }} noWrap>
-            Offline Property Suite
+            {t('nav:offlineSuite')}
           </Typography>
         </Box>
       </Stack>
-      <Box component="nav" aria-label="Primary" sx={{ flex: 1, overflowY: 'auto' }}>
+      <Box component="nav" aria-label={t('nav:primaryNav')} sx={{ flex: 1, overflowY: 'auto' }}>
         <List dense>
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const selected = location.pathname === item.to;
             return (
               <ListItem key={item.to} disablePadding sx={{ display: 'block' }}>
@@ -171,7 +186,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 >
                   <ListItemIcon>{item.icon}</ListItemIcon>
                   <ListItemText primary={item.label} />
-                  {item.upcoming ? <Chip label="Soon" size="small" variant="outlined" /> : null}
+                  {item.upcoming ? (
+                    <Chip label={t('nav:soon')} size="small" variant="outlined" />
+                  ) : null}
                 </ListItemButton>
               </ListItem>
             );
@@ -206,11 +223,15 @@ export function AppShell({ children }: { children: ReactNode }) {
               {currentUser.fullName}
             </Typography>
             <Typography variant="caption" color="text.secondary" noWrap>
-              {currentUser.role}
+              {t(`common:status.${currentUser.role}`, currentUser.role)}
             </Typography>
           </Box>
-          <Tooltip title="Sign Out">
-            <IconButton size="small" aria-label="Sign Out" onClick={() => void handleLogout()}>
+          <Tooltip title={t('nav:signOut')}>
+            <IconButton
+              size="small"
+              aria-label={t('nav:signOut')}
+              onClick={() => void handleLogout()}
+            >
               <LogoutIcon fontSize="small" />
             </IconButton>
           </Tooltip>
@@ -228,7 +249,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           document.getElementById('main-content')?.focus();
         }}
       >
-        Skip to main content
+        {t('nav:skipToContent')}
       </button>
 
       <AppBar
@@ -242,7 +263,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <IconButton
             color="inherit"
             size="small"
-            aria-label="Open menu"
+            aria-label={t('nav:openMenu')}
             aria-expanded={mobileNavOpen}
             edge="start"
             onClick={() => setMobileNavOpen(!mobileNavOpen)}
@@ -251,7 +272,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <MenuIcon fontSize="small" />
           </IconButton>
           <Breadcrumbs
-            aria-label="breadcrumb"
+            aria-label={t('nav:breadcrumbAria')}
             separator={<NavigateNextRoundedIcon fontSize="small" />}
             sx={{ flexGrow: 1, minWidth: 0 }}
           >
@@ -260,7 +281,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               color="text.secondary"
               sx={{ display: { xs: 'none', sm: 'block' } }}
             >
-              Dashboard
+              {t('nav:dashboard')}
             </Typography>
             <Typography variant="body1" sx={{ color: 'text.primary', fontWeight: 600 }} noWrap>
               {activeNavTitle}
@@ -269,16 +290,17 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             {currentUser ? (
               <Chip
-                label={currentUser.role}
+                label={t(`common:status.${currentUser.role}`, currentUser.role)}
                 size="small"
                 sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
               />
             ) : null}
-            <Tooltip title={THEME_LABEL[themePreference]}>
+            <LanguageSwitcher compact />
+            <Tooltip title={themeLabel}>
               <IconButton
                 color="inherit"
                 size="small"
-                aria-label={THEME_LABEL[themePreference]}
+                aria-label={themeLabel}
                 onClick={() => setThemePreference(NEXT_THEME_PREFERENCE[themePreference])}
               >
                 <ThemeIcon preference={themePreference} />

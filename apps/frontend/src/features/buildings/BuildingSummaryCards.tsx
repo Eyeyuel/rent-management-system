@@ -2,6 +2,7 @@ import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { Box, Card, CardContent, Chip, Grid, IconButton, Stack, Typography } from '@mui/material';
 import type { BuildingRecord } from '@rent/shared-types';
+import { useTranslation } from 'react-i18next';
 
 interface BuildingSummaryCardsProps {
   buildings: BuildingRecord[];
@@ -22,6 +23,8 @@ export function BuildingSummaryCards({
   onEditBuilding,
   onArchiveBuilding,
 }: BuildingSummaryCardsProps) {
+  const { t } = useTranslation('buildings');
+
   return (
     <Grid container spacing={2}>
       {buildings.map((building) => {
@@ -49,14 +52,14 @@ export function BuildingSummaryCards({
                       {building.name}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      {building.address} • {building.totalFloors} floors
+                      {building.address} • {t('summary.floors', { count: building.totalFloors })}
                     </Typography>
                   </Box>
                   <Stack direction="row" spacing={0.5}>
                     {canManage ? (
                       <IconButton
                         size="small"
-                        aria-label={`Edit ${building.name}`}
+                        aria-label={t('summary.editAria', { name: building.name })}
                         onClick={(event) => {
                           event.stopPropagation();
                           onEditBuilding(building);
@@ -68,7 +71,7 @@ export function BuildingSummaryCards({
                     {canArchive ? (
                       <IconButton
                         size="small"
-                        aria-label={`Archive ${building.name}`}
+                        aria-label={t('summary.archiveAria', { name: building.name })}
                         onClick={(event) => {
                           event.stopPropagation();
                           onArchiveBuilding(building);
@@ -80,13 +83,21 @@ export function BuildingSummaryCards({
                   </Stack>
                 </Stack>
                 <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: 'wrap' }} useFlexGap>
-                  <Chip size="small" label={`${building.roomCount} Rooms`} variant="outlined" />
                   <Chip
                     size="small"
-                    label={`${building.occupiedRoomCount} Occupied`}
+                    label={t('summary.roomsBadge', { count: building.roomCount })}
+                    variant="outlined"
+                  />
+                  <Chip
+                    size="small"
+                    label={t('summary.occupiedBadge', { count: building.occupiedRoomCount })}
                     color="primary"
                   />
-                  <Chip size="small" label={`${building.vacantRoomCount} Vacant`} color="success" />
+                  <Chip
+                    size="small"
+                    label={t('summary.vacantBadge', { count: building.vacantRoomCount })}
+                    color="success"
+                  />
                 </Stack>
               </CardContent>
             </Card>

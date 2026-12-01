@@ -18,12 +18,14 @@ import {
 } from '@rent/shared-validation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { FormSelectField, FormTextField, useToast } from '../../components/index.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
 import { notificationsService } from '../../services/backups-notifications.service.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 
 export function NotificationsTab() {
+  const { t } = useTranslation(['settings', 'common']);
   const queryClient = useQueryClient();
   const { showToast } = useToast();
 
@@ -40,8 +42,8 @@ export function NotificationsTab() {
     defaultValues: {
       channel: 'SMS',
       recipient: '+251900000000',
-      subject: 'Rent Reminder',
-      message: 'Sample offline reminder message',
+      subject: t('settings:notifications.defaultSubject'),
+      message: t('settings:notifications.defaultMessage'),
     },
   });
 
@@ -53,24 +55,28 @@ export function NotificationsTab() {
   const onSubmit = async (values: SendNotificationPreviewInput) => {
     try {
       await notificationsService.sendPreview(values);
-      showToast('Queued via offline adapter (SKIPPED_OFFLINE)', 'info');
+      showToast(t('settings:notifications.queuedToast'), 'info');
       await queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to queue notification', 'error');
+      showToast(
+        err instanceof Error ? err.message : t('settings:notifications.queueError'),
+        'error',
+      );
     }
   };
 
   return (
     <Stack spacing={2.5}>
       <Alert severity="info" icon={<NotificationsOffOutlinedIcon />} variant="outlined">
-        Offline-First Boundary Active ({notificationsQuery.data?.adapterMode ?? 'offline-noop'}).
-        Core workflows run 100% offline; future SMS/email gateways plug into NOTIFICATION_ADAPTER.
+        {t('settings:notifications.offlineBoundaryAlert', {
+          adapterMode: notificationsQuery.data?.adapterMode ?? 'offline-noop',
+        })}
       </Alert>
       <Card variant="outlined">
         <CardContent>
           <Stack spacing={2}>
             <Typography variant="h3" component="h2">
-              Test Notification Boundary Dispatch
+              {t('settings:notifications.dispatchTitle')}
             </Typography>
             <form noValidate onSubmit={(event) => void handleSubmit(onSubmit)(event)}>
               <Stack
@@ -82,7 +88,7 @@ export function NotificationsTab() {
                   name="channel"
                   control={control}
                   size="small"
-                  label="Channel"
+                  label={t('settings:notifications.channel')}
                   options={channelOptions}
                   fullWidth={false}
                   sx={{ minWidth: 140 }}
@@ -91,25 +97,25 @@ export function NotificationsTab() {
                   name="recipient"
                   control={control}
                   size="small"
-                  label="Recipient"
+                  label={t('settings:notifications.recipient')}
                   fullWidth={false}
                 />
                 <FormTextField
                   name="subject"
                   control={control}
                   size="small"
-                  label="Subject"
+                  label={t('settings:notifications.subject')}
                   fullWidth={false}
                 />
                 <FormTextField
                   name="message"
                   control={control}
                   size="small"
-                  label="Message"
+                  label={t('settings:notifications.message')}
                   sx={{ flexGrow: 1 }}
                 />
                 <Button type="submit" variant="outlined" disabled={isSubmitting}>
-                  Queue
+                  {t('settings:notifications.queue')}
                 </Button>
               </Stack>
             </form>
@@ -117,7 +123,7 @@ export function NotificationsTab() {
               {(notificationsQuery.data?.items ?? []).map((item) => (
                 <ListItem key={item.id}>
                   <ListItemText
-                    primary={`[${item.channel}] ${item.subject} -> ${item.recipient} (${item.status})`}
+                    primary={`[${item.channel}] ${item.subject} -> ${item.recipient} (${t(`common:status.${item.status}`, item.status)})`}
                     secondary={`${item.message} • ${formatDisplayDate(item.createdAt, 'yyyy-MM-dd HH:mm')}`}
                   />
                 </ListItem>

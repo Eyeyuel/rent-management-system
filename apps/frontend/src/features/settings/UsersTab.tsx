@@ -4,6 +4,7 @@ import { USER_ROLES, type UserRecord, type UserRole } from '@rent/shared-types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LegacyColumnDef } from '@tanstack/react-table/legacy';
 import { useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DataTable, LoadingState, StatusChip, useToast } from '../../components/index.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 import { usersService } from '../../services/users-audit.service.ts';
@@ -11,6 +12,7 @@ import { ResetPasswordDialog } from './ResetPasswordDialog.tsx';
 import { UserFormDialog } from './UserFormDialog.tsx';
 
 export function UsersTab() {
+  const { t } = useTranslation(['settings', 'common']);
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [userDialogOpen, setUserDialogOpen] = useState(false);
@@ -34,35 +36,55 @@ export function UsersTab() {
     async (user: UserRecord) => {
       try {
         await usersService.updateUser(user.id, { isActive: !user.isActive });
-        showToast(`${user.username} ${!user.isActive ? 'activated' : 'disabled'}`, 'success');
+        showToast(
+          t('settings:users.statusToggleToast', {
+            username: user.username,
+            state: !user.isActive
+              ? t('settings:users.activatedVerb')
+              : t('settings:users.disabledVerb'),
+          }),
+          'success',
+        );
         await queryClient.invalidateQueries({ queryKey: queryKeys.users });
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Unable to update user', 'error');
+        showToast(
+          err instanceof Error ? err.message : t('settings:users.updateUserError'),
+          'error',
+        );
       }
     },
-    [queryClient, showToast],
+    [queryClient, showToast, t],
   );
 
   const handleChangeUserRole = useCallback(
     async (user: UserRecord, nextRole: UserRole) => {
       try {
         await usersService.updateUser(user.id, { role: nextRole });
-        showToast(`Updated ${user.username} role to ${nextRole}`, 'success');
+        showToast(
+          t('settings:users.updatedRoleToast', {
+            username: user.username,
+            role: t(`common:status.${nextRole}`),
+          }),
+          'success',
+        );
         await refreshUsersAndAudit();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Unable to update role', 'error');
+        showToast(
+          err instanceof Error ? err.message : t('settings:users.updateRoleError'),
+          'error',
+        );
       }
     },
-    [refreshUsersAndAudit, showToast],
+    [refreshUsersAndAudit, showToast, t],
   );
 
   const userColumns = useMemo<Array<LegacyColumnDef<UserRecord, unknown>>>(
     () => [
-      { accessorKey: 'username', header: 'Username' },
-      { accessorKey: 'fullName', header: 'Full Name' },
+      { accessorKey: 'username', header: t('settings:users.columns.username') },
+      { accessorKey: 'fullName', header: t('settings:users.columns.fullName') },
       {
         accessorKey: 'role',
-        header: 'Role',
+        header: t('settings:users.columns.role'),
         cell: (info) => {
           const user = info.row.original;
           return (
@@ -75,67 +97,70 @@ export function UsersTab() {
             >
               {USER_ROLES.map((r) => (
                 <MenuItem key={r} value={r}>
-                  {r}
+                  {t(`common:status.${r}`)}
                 </MenuItem>
               ))}
             </TextField>
           );
         },
       },
-      { accessorKey: 'activeSessionCount', header: 'Active Sessions' },
+      { accessorKey: 'activeSessionCount', header: t('settings:users.columns.activeSessions') },
       {
         accessorKey: 'isActive',
-        header: 'Status',
+        header: t('settings:users.columns.status'),
         cell: (i) => <StatusChip status={i.getValue<boolean>() ? 'Active' : 'Disabled'} />,
       },
       {
         id: 'actions',
-        header: 'Actions',
+        header: t('settings:users.columns.actions'),
         enableSorting: false,
         cell: (info) => {
           const user = info.row.original;
           return (
             <Stack direction="row" spacing={1}>
               <Button size="small" onClick={() => void handleToggleUserActive(user)}>
-                {user.isActive ? 'Disable' : 'Activate'}
+                {user.isActive ? t('settings:users.disable') : t('settings:users.activate')}
               </Button>
               <Button size="small" onClick={() => setResetTarget(user)}>
-                Reset Password
+                {t('settings:users.resetPassword')}
               </Button>
               <Button
                 size="small"
                 color="warning"
                 onClick={() =>
                   void usersService.revokeSessions(user.id).then(() => {
-                    showToast(`Revoked sessions for ${user.username}`, 'info');
+                    showToast(
+                      t('settings:users.revokedSessionsToast', { username: user.username }),
+                      'info',
+                    );
                     return queryClient.invalidateQueries({ queryKey: queryKeys.users });
                   })
                 }
               >
-                Revoke Sessions
+                {t('settings:users.revokeSessions')}
               </Button>
             </Stack>
           );
         },
       },
     ],
-    [handleChangeUserRole, handleToggleUserActive, queryClient, showToast],
+    [handleChangeUserRole, handleToggleUserActive, queryClient, showToast, t],
   );
 
   return (
     <Stack spacing={2}>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => setUserDialogOpen(true)}>
-          Add Staff User
+          {t('settings:users.addUser')}
         </Button>
       </Box>
       {usersQuery.isLoading ? (
-        <LoadingState message="Loading staff users..." />
+        <LoadingState message={t('settings:users.loadingUsers')} />
       ) : (
         <DataTable
           data={usersQuery.data ?? []}
           columns={userColumns}
-          searchPlaceholder="Search users..."
+          searchPlaceholder={t('settings:users.searchUsers')}
         />
       )}
 

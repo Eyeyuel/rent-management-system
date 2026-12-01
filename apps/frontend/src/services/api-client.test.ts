@@ -8,10 +8,11 @@ describe('apiRequest', () => {
     vi.restoreAllMocks();
     resetApiClientCache();
     useAppStore.getState().setSessionToken(null);
+    useAppStore.getState().setLanguage('en');
     delete window.desktopApi;
   });
 
-  it('reads desktopApi config and sends x-app-token and Bearer headers', async () => {
+  it('reads desktopApi config and sends x-app-token, x-app-locale, and Bearer headers', async () => {
     window.desktopApi = {
       getBackendConfig: vi.fn().mockResolvedValue({
         apiBaseUrl: 'http://127.0.0.1:43210',
@@ -24,6 +25,7 @@ describe('apiRequest', () => {
       exportPdfFromHtml: vi.fn(),
     };
     useAppStore.getState().setSessionToken('user-session-jwt');
+    useAppStore.getState().setLanguage('am');
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ status: 'ok' }), {
@@ -39,6 +41,7 @@ describe('apiRequest', () => {
     expect(url).toBe('http://127.0.0.1:43210/health');
     const headers = init?.headers as Headers;
     expect(headers.get(API_HEADERS.appToken)).toBe('launch-secret');
+    expect(headers.get(API_HEADERS.locale)).toBe('am');
     expect(headers.get('Authorization')).toBe('Bearer user-session-jwt');
   });
 

@@ -1,5 +1,6 @@
 import { Button, Stack, type Breakpoint, type ButtonProps } from '@mui/material';
 import type { FormEventHandler, ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AppDialog } from '../AppDialog.tsx';
 
 interface FormDialogProps {
@@ -28,6 +29,8 @@ export function FormDialog({
   onSubmit,
   children,
 }: FormDialogProps) {
+  const { t } = useTranslation('common');
+
   return (
     <AppDialog open={open} title={title} maxWidth={maxWidth} onClose={onClose}>
       <form noValidate onSubmit={onSubmit}>
@@ -35,7 +38,7 @@ export function FormDialog({
           {children}
           <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', pt: 1 }}>
             <Button onClick={onClose} disabled={isSubmitting}>
-              Cancel
+              {t('actions.cancel')}
             </Button>
             <Button type="submit" variant="contained" color={submitColor} disabled={isSubmitting}>
               {submitLabel}

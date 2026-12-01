@@ -1,5 +1,7 @@
 import { MenuItem, TextField, type TextFieldProps } from '@mui/material';
 import { type Control, Controller, type FieldPath, type FieldValues } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
+import { translateValidationMessage } from '../../i18n/translate-validation.ts';
 
 export interface SelectOption {
   value: string;
@@ -38,6 +40,8 @@ export function FormSelectField<
   onValueChange,
   ...textFieldProps
 }: FormSelectFieldProps<TFieldValues, TName, TTransformedValues>) {
+  const { t: tValidation } = useTranslation('validation');
+
   return (
     <Controller
       name={name}
@@ -53,7 +57,9 @@ export function FormSelectField<
             onValueChange?.(event.target.value);
           }}
           error={Boolean(fieldState.error)}
-          helperText={fieldState.error?.message ?? helperText}
+          helperText={
+            translateValidationMessage(tValidation, fieldState.error?.message) ?? helperText
+          }
           fullWidth={textFieldProps.fullWidth ?? true}
         >
           {emptyOptionLabel !== undefined ? <MenuItem value="">{emptyOptionLabel}</MenuItem> : null}

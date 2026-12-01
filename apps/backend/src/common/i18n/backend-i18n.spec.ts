@@ -1,0 +1,126 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { ReportsOverview } from '@rent/shared-types';
+import ExcelJS from 'exceljs';
+import { fileTypeFromBuffer } from 'file-type';
+import { resetBackendConfigForTests } from '../../config/env.js';
+import type { LeaseNoticeData } from '../../modules/reports/report-data.service.js';
+import { ExcelDocumentService } from '../../services/excel-document.service.js';
+import { PdfTemplateService } from '../../services/pdf-template.service.js';
+import { WordDocumentService } from '../../services/word-document.service.js';
+import { parseAppLanguage } from './backend-i18n.js';
+
+describe('Backend i18n & Document Generators', () => {
+  let tempRoot: string;
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rent-i18n-unit-'));
+    resetBackendConfigForTests();
+    process.env.USER_DATA_PATH = tempRoot;
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+    resetBackendConfigForTests();
+    if (tempRoot) {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('normalizes x-app-locale header values safely', () => {
+    expect(parseAppLanguage(undefined)).toBe('en');
+    expect(parseAppLanguage('am')).toBe('am');
+    expect(parseAppLanguage('AM-ET')).toBe('am');
+    expect(parseAppLanguage(['ti'])).toBe('ti');
+    expect(parseAppLanguage('fr')).toBe('en');
+  });
+
+  it('builds localized PDF HTML, Excel workbook, and Word lease/overdue documents', async () => {
+    const pdfService = new PdfTemplateService();
+    const excelService = new ExcelDocumentService();
+    const wordService = new WordDocumentService();
+
+    const overview: ReportsOverview = {
+      month: '2026-12',
+      generatedAt: '2026-12-01T10:00:00.000Z',
+      collectionSummary: [
+        {
+          buildingId: 'b1',
+          buildingCode: 'BLD-A',
+          buildingName: 'Sunrise Tower',
+          billedCents: 1500000,
+          collectedCents: 1200000,
+          outstandingCents: 300000,
+          collectionRatePercent: 80,
+        },
+      ],
+      overdueBalances: [],
+      occupancy: [],
+      expenseSummary: [],
+      tenantRoster: [],
+    };
+
+    const tiPdf = pdfService.buildDomainReportHtml('collection-summary', overview, 'Admin', 'ti');
+    expect(tiPdf.html).toContain('<html lang="ti">');
+    expect(tiPdf.html).toContain('Noto Sans Ethiopic');
+    expect(tiPdf.html).toContain('ጽማቕ ኣከባብ ክራይ — 2026-12');
+
+    const amExcel = await excelService.generateDomainReportWorkbook(
+      'collection-summary',
+      overview,
+      'am',
+    );
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(amExcel.filePath);
+    expect(workbook.worksheets[0]?.name).toContain('የኪራይ አሰባሰብ');
+
+    const leaseData: LeaseNoticeData = {
+      leaseId: 'lease-1',
+      leaseNumber: 'LSE-001',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      monthlyRentCents: 1500000,
+      depositCents: 3000000,
+      billingDay: 5,
+      tenantName: 'Abebe Bikila',
+      tenantPhone: '+251911223344',
+      tenantEmail: null,
+      tenantIdNumber: 'ET-12345',
+      buildingName: 'Sunrise Tower',
+      buildingAddress: 'Bole Road',
+      roomNumber: '204',
+      floor: 2,
+      roomType: 'Office',
+      totalChargedCents: 1500000,
+      totalPaidCents: 500000,
+      balanceCents: 1000000,
+      overdueCharges: [
+        {
+          periodMonth: '2026-12',
+          dueDate: '2026-12-05',
+          amountCents: 1500000,
+          paidCents: 500000,
+          outstandingCents: 1000000,
+        },
+      ],
+      generatedAt: '2026-12-01T10:00:00.000Z',
+      generatedBy: 'Admin',
+    };
+
+    const amAgreement = await wordService.generateLeaseAgreement(leaseData, 'am');
+    const agreementBytes = fs.readFileSync(amAgreement.filePath);
+    const agreementMime = await fileTypeFromBuffer(new Uint8Array(agreementBytes));
+    expect(agreementMime?.mime).toBe(
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+
+    const tiNotice = await wordService.generateOverdueNotice(leaseData, 'ti');
+    const noticeBytes = fs.readFileSync(tiNotice.filePath);
+    const noticeMime = await fileTypeFromBuffer(new Uint8Array(noticeBytes));
+    expect(noticeMime?.mime).toBe(
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+  });
+});

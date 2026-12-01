@@ -1,9 +1,10 @@
 import type { RoomRecord, TenantRecord } from '@rent/shared-types';
-import { formatCents } from '@rent/shared-utils';
 import { type CreateLeaseInput, createLeaseSchema } from '@rent/shared-validation';
 import { useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
 import { FormDialog, FormSelectField, FormTextField, useToast } from '../../components/index.ts';
+import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
 import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
 
@@ -30,6 +31,8 @@ export function LeaseFormDialog({
   onClose,
   onSaved,
 }: LeaseFormDialogProps) {
+  const { t } = useTranslation('tenants');
+  const formatMoney = useFormatMoney();
   const { showToast } = useToast();
   const { start, end } = defaultStartAndEnd();
 
@@ -70,32 +73,36 @@ export function LeaseFormDialog({
     () =>
       vacantRooms.map((r) => ({
         value: r.id,
-        label: `${r.buildingCode} — Room ${r.roomNumber} (${formatCents(r.monthlyRateCents)})`,
+        label: t('form.roomOptionLabel', {
+          buildingCode: r.buildingCode,
+          roomNumber: r.roomNumber,
+          rate: formatMoney(r.monthlyRateCents),
+        }),
       })),
-    [vacantRooms],
+    [formatMoney, t, vacantRooms],
   );
 
   const tenantOptions = useMemo(
-    () => tenants.map((t) => ({ value: t.id, label: `${t.fullName} (${t.phone})` })),
+    () => tenants.map((item) => ({ value: item.id, label: `${item.fullName} (${item.phone})` })),
     [tenants],
   );
 
   const onSubmit = async (values: CreateLeaseInput) => {
     try {
       await tenantsLeasesService.createLease(values);
-      showToast('Lease created and room marked OCCUPIED', 'success');
+      showToast(t('toasts.leaseCreated'), 'success');
       onClose();
       await onSaved();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to create lease', 'error');
+      showToast(err instanceof Error ? err.message : t('toasts.leaseCreateError'), 'error');
     }
   };
 
   return (
     <FormDialog
       open={open}
-      title="Create Rental Lease"
-      submitLabel="Create Lease"
+      title={t('form.createRentalLease')}
+      submitLabel={t('form.createLease')}
       isSubmitting={isSubmitting}
       onClose={onClose}
       onSubmit={(event) => void handleSubmit(onSubmit)(event)}
@@ -103,7 +110,7 @@ export function LeaseFormDialog({
       <FormSelectField
         name="roomId"
         control={control}
-        label="Vacant Room"
+        label={t('form.vacantRoom')}
         options={roomOptions}
         onValueChange={(id) => {
           const room = vacantRooms.find((r) => r.id === id);
@@ -116,26 +123,43 @@ export function LeaseFormDialog({
       <FormSelectField
         name="tenantId"
         control={control}
-        label="Tenant"
+        label={t('form.tenant')}
         options={tenantOptions}
         required
       />
-      <FormTextField name="startDate" control={control} label="Start Date" type="date" required />
-      <FormTextField name="endDate" control={control} label="End Date" type="date" required />
+      <FormTextField
+        name="startDate"
+        control={control}
+        label={t('form.startDate')}
+        type="date"
+        required
+      />
+      <FormTextField
+        name="endDate"
+        control={control}
+        label={t('form.endDate')}
+        type="date"
+        required
+      />
       <FormTextField
         name="monthlyRent"
         control={control}
-        label="Monthly Rent (ETB)"
+        label={t('form.monthlyRent')}
         type="number"
         required
       />
       <FormTextField
         name="deposit"
         control={control}
-        label="Security Deposit (ETB)"
+        label={t('form.securityDeposit')}
         type="number"
       />
-      <FormTextField name="billingDay" control={control} label="Billing Day (1-28)" type="number" />
+      <FormTextField
+        name="billingDay"
+        control={control}
+        label={t('form.billingDayRange')}
+        type="number"
+      />
     </FormDialog>
   );
 }

@@ -7,11 +7,12 @@ import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
 import { Button, IconButton, Stack, Tab, Tabs, Tooltip } from '@mui/material';
 import type { LeaseRecord, LeaseStatus, TenantRecord } from '@rent/shared-types';
-import { formatCents, formatDisplayDate } from '@rent/shared-utils';
+import { formatDisplayDate } from '@rent/shared-utils';
 import { terminateLeaseSchema } from '@rent/shared-validation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LegacyColumnDef } from '@tanstack/react-table/legacy';
 import { useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ConfirmReasonDialog,
   DataTable,
@@ -25,6 +26,7 @@ import { LeaseFormDialog } from '../features/tenants/LeaseFormDialog.tsx';
 import { LeaseRenewDialog } from '../features/tenants/LeaseRenewDialog.tsx';
 import { TenantDocumentsDialog } from '../features/tenants/TenantDocumentsDialog.tsx';
 import { TenantFormDialog } from '../features/tenants/TenantFormDialog.tsx';
+import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
 import { invalidateLeasingGraph, queryKeys } from '../services/query-keys.ts';
 import { reportsService } from '../services/reports.service.ts';
@@ -34,6 +36,8 @@ import { useAppStore } from '../stores/app-store.ts';
 import { openLocalPathViaDesktop } from '../utils/desktop-files.ts';
 
 export function TenantsLeasesPage() {
+  const { t } = useTranslation(['tenants', 'common']);
+  const formatMoney = useFormatMoney();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const userRole = useAppStore((s) => s.currentUser?.role);
@@ -68,43 +72,53 @@ export function TenantsLeasesPage() {
     async (tenant: TenantRecord) => {
       try {
         await tenantsLeasesService.archiveTenant(tenant.id);
-        showToast(`Archived tenant ${tenant.fullName}`, 'success');
+        showToast(t('tenants:toasts.archivedTenant', { fullName: tenant.fullName }), 'success');
         await refreshLeasing();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Unable to archive tenant', 'error');
+        showToast(
+          err instanceof Error ? err.message : t('tenants:toasts.archiveTenantError'),
+          'error',
+        );
       }
     },
-    [refreshLeasing, showToast],
+    [refreshLeasing, showToast, t],
   );
 
   const handleWordAgreement = useCallback(
     async (lease: LeaseRecord) => {
       try {
         const doc = await reportsService.exportLeaseAgreementWord(lease.id);
-        showToast(`Saved Word agreement: ${doc.fileName}`, 'success');
+        showToast(t('tenants:toasts.savedWordAgreement', { fileName: doc.fileName }), 'success');
         await openLocalPathViaDesktop(doc.filePath, showToast);
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Failed to export agreement', 'error');
+        showToast(
+          err instanceof Error ? err.message : t('tenants:toasts.exportAgreementError'),
+          'error',
+        );
       }
     },
-    [showToast],
+    [showToast, t],
   );
 
   const tenantColumns = useMemo<Array<LegacyColumnDef<TenantRecord, unknown>>>(
     () => [
-      { accessorKey: 'fullName', header: 'Tenant Name' },
-      { accessorKey: 'phone', header: 'Phone' },
-      { accessorKey: 'email', header: 'Email', cell: (i) => i.getValue<string | null>() ?? '—' },
+      { accessorKey: 'fullName', header: t('tenants:columns.tenantName') },
+      { accessorKey: 'phone', header: t('tenants:columns.phone') },
+      {
+        accessorKey: 'email',
+        header: t('tenants:columns.email'),
+        cell: (i) => i.getValue<string | null>() ?? t('common:labels.notAvailable'),
+      },
       {
         accessorKey: 'idNumber',
-        header: 'ID / Passport',
-        cell: (i) => i.getValue<string | null>() ?? '—',
+        header: t('tenants:columns.idNumber'),
+        cell: (i) => i.getValue<string | null>() ?? t('common:labels.notAvailable'),
       },
-      { accessorKey: 'activeLeaseCount', header: 'Active Leases' },
-      { accessorKey: 'documentCount', header: 'Attachments' },
+      { accessorKey: 'activeLeaseCount', header: t('tenants:columns.activeLeases') },
+      { accessorKey: 'documentCount', header: t('tenants:columns.attachments') },
       {
         id: 'actions',
-        header: 'Actions',
+        header: t('tenants:columns.actions'),
         enableSorting: false,
         cell: (info) => {
           const tenant = info.row.original;
@@ -115,9 +129,9 @@ export function TenantsLeasesPage() {
                 startIcon={<AttachFileIcon />}
                 onClick={() => setDocsTenant(tenant)}
               >
-                Files ({tenant.documentCount})
+                {t('tenants:columns.filesButton', { count: tenant.documentCount })}
               </Button>
-              <Tooltip title="Edit tenant">
+              <Tooltip title={t('tenants:tooltips.editTenant')}>
                 <IconButton
                   size="small"
                   onClick={() => {
@@ -129,7 +143,7 @@ export function TenantsLeasesPage() {
                 </IconButton>
               </Tooltip>
               {canTerminate ? (
-                <Tooltip title="Archive tenant">
+                <Tooltip title={t('tenants:tooltips.archiveTenant')}>
                   <IconButton size="small" onClick={() => void handleArchiveTenant(tenant)}>
                     <ArchiveOutlinedIcon fontSize="small" />
                   </IconButton>
@@ -140,57 +154,57 @@ export function TenantsLeasesPage() {
         },
       },
     ],
-    [canTerminate, handleArchiveTenant],
+    [canTerminate, handleArchiveTenant, t],
   );
 
   const leaseColumns = useMemo<Array<LegacyColumnDef<LeaseRecord, unknown>>>(
     () => [
-      { accessorKey: 'leaseNumber', header: 'Lease #' },
-      { accessorKey: 'buildingName', header: 'Building' },
-      { accessorKey: 'roomNumber', header: 'Room' },
-      { accessorKey: 'tenantName', header: 'Tenant' },
+      { accessorKey: 'leaseNumber', header: t('tenants:columns.leaseNumber') },
+      { accessorKey: 'buildingName', header: t('tenants:columns.building') },
+      { accessorKey: 'roomNumber', header: t('tenants:columns.room') },
+      { accessorKey: 'tenantName', header: t('tenants:columns.tenant') },
       {
         accessorKey: 'endDate',
-        header: 'Ends',
+        header: t('tenants:columns.ends'),
         cell: (i) => formatDisplayDate(i.getValue<string>()),
       },
       {
         accessorKey: 'monthlyRentCents',
-        header: 'Monthly Rent',
-        cell: (i) => formatCents(i.getValue<number>()),
+        header: t('tenants:columns.monthlyRent'),
+        cell: (i) => formatMoney(i.getValue<number>()),
       },
       {
         accessorKey: 'balanceCents',
-        header: 'Balance',
-        cell: (i) => formatCents(i.getValue<number>()),
+        header: t('tenants:columns.balance'),
+        cell: (i) => formatMoney(i.getValue<number>()),
       },
       {
         accessorKey: 'status',
-        header: 'Status',
+        header: t('tenants:columns.status'),
         cell: (i) => <StatusChip status={i.getValue<LeaseStatus>()} />,
       },
       {
         id: 'actions',
-        header: 'Actions',
+        header: t('tenants:columns.actions'),
         enableSorting: false,
         cell: (info) => {
           const lease = info.row.original;
           return (
             <Stack direction="row" spacing={0.5}>
-              <Tooltip title="Export Word Lease Agreement">
+              <Tooltip title={t('tenants:tooltips.exportWordAgreement')}>
                 <IconButton size="small" onClick={() => void handleWordAgreement(lease)}>
                   <DescriptionOutlinedIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
               {lease.status === 'ACTIVE' ? (
                 <>
-                  <Tooltip title="Renew lease">
+                  <Tooltip title={t('tenants:tooltips.renewLease')}>
                     <IconButton size="small" onClick={() => setRenewTarget(lease)}>
                       <EventRepeatIcon fontSize="small" />
                     </IconButton>
                   </Tooltip>
                   {canTerminate ? (
-                    <Tooltip title="Terminate lease">
+                    <Tooltip title={t('tenants:tooltips.terminateLease')}>
                       <IconButton
                         size="small"
                         color="error"
@@ -207,17 +221,21 @@ export function TenantsLeasesPage() {
         },
       },
     ],
-    [canTerminate, handleWordAgreement],
+    [canTerminate, formatMoney, handleWordAgreement, t],
   );
 
   if (tenantsQuery.isLoading || leasesQuery.isLoading) {
-    return <LoadingState message="Loading tenants and rental leases..." />;
+    return <LoadingState message={t('tenants:loading')} />;
   }
   if (tenantsQuery.isError) {
     return (
       <ErrorState
-        title="Failed loading tenants"
-        message={tenantsQuery.error instanceof Error ? tenantsQuery.error.message : 'Error'}
+        title={t('tenants:loadError')}
+        message={
+          tenantsQuery.error instanceof Error
+            ? tenantsQuery.error.message
+            : t('common:states.somethingWentWrong')
+        }
         onRetry={() => void tenantsQuery.refetch()}
       />
     );
@@ -230,8 +248,8 @@ export function TenantsLeasesPage() {
   return (
     <Stack spacing={3}>
       <PageHeader
-        title="Tenants & Leases"
-        subtitle="Manage tenant profiles, local document attachments, active contracts, renewals, and Word agreements."
+        title={t('tenants:title')}
+        subtitle={t('tenants:subtitle')}
         actions={
           <>
             <Button
@@ -242,7 +260,7 @@ export function TenantsLeasesPage() {
                 setTenantDialogOpen(true);
               }}
             >
-              New Tenant
+              {t('tenants:newTenant')}
             </Button>
             <Button
               variant="contained"
@@ -250,32 +268,32 @@ export function TenantsLeasesPage() {
               disabled={vacantRooms.length === 0 || tenants.length === 0}
               onClick={() => setLeaseDialogOpen(true)}
             >
-              New Lease
+              {t('tenants:newLease')}
             </Button>
           </>
         }
       />
 
       <Tabs value={tab} onChange={(_e, next: 'tenants' | 'leases') => setTab(next)}>
-        <Tab value="tenants" label={`Tenants (${tenants.length})`} />
-        <Tab value="leases" label={`Leases (${leases.length})`} />
+        <Tab value="tenants" label={t('tenants:tabs.tenants', { count: tenants.length })} />
+        <Tab value="leases" label={t('tenants:tabs.leases', { count: leases.length })} />
       </Tabs>
 
       {tab === 'tenants' ? (
         <DataTable
           data={tenants}
           columns={tenantColumns}
-          searchPlaceholder="Search tenants by name, phone, or ID..."
-          emptyTitle="No tenants registered"
-          emptyDescription="Register a tenant profile before creating a rental lease."
+          searchPlaceholder={t('tenants:searchTenants')}
+          emptyTitle={t('tenants:noTenantsTitle')}
+          emptyDescription={t('tenants:noTenantsDesc')}
         />
       ) : (
         <DataTable
           data={leases}
           columns={leaseColumns}
-          searchPlaceholder="Search leases by code, tenant, or room..."
-          emptyTitle="No leases yet"
-          emptyDescription="Select a tenant and a vacant room to activate the first rental lease."
+          searchPlaceholder={t('tenants:searchLeases')}
+          emptyTitle={t('tenants:noLeasesTitle')}
+          emptyDescription={t('tenants:noLeasesDesc')}
         />
       )}
 
@@ -307,21 +325,29 @@ export function TenantsLeasesPage() {
 
       <ConfirmReasonDialog
         open={Boolean(terminateTarget)}
-        title={`Terminate Lease ${terminateTarget?.leaseNumber ?? ''}`}
-        description={`Terminating sets the lease to TERMINATED and returns Room ${terminateTarget?.roomNumber ?? ''} to VACANT while preserving all historical financial entries.`}
-        confirmLabel="Terminate Lease"
-        reasonLabel="Termination Reason"
+        title={t('tenants:terminate.title', { leaseNumber: terminateTarget?.leaseNumber ?? '' })}
+        description={t('tenants:terminate.description', {
+          roomNumber: terminateTarget?.roomNumber ?? '',
+        })}
+        confirmLabel={t('tenants:terminate.confirmLabel')}
+        reasonLabel={t('tenants:terminate.reasonLabel')}
         schema={terminateLeaseSchema}
         onClose={() => setTerminateTarget(null)}
         onConfirm={async ({ reason }) => {
           if (!terminateTarget) return;
           try {
             await tenantsLeasesService.terminateLease(terminateTarget.id, { reason });
-            showToast(`Terminated ${terminateTarget.leaseNumber} and freed room`, 'success');
+            showToast(
+              t('tenants:toasts.terminatedLease', { leaseNumber: terminateTarget.leaseNumber }),
+              'success',
+            );
             setTerminateTarget(null);
             await refreshLeasing();
           } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Unable to terminate lease', 'error');
+            showToast(
+              err instanceof Error ? err.message : t('tenants:toasts.terminateLeaseError'),
+              'error',
+            );
           }
         }}
       />

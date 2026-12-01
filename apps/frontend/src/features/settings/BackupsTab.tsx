@@ -15,12 +15,14 @@ import type { BackupFileEntry } from '@rent/shared-types';
 import { formatDisplayDate } from '@rent/shared-utils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { LoadingState, useToast } from '../../components/index.ts';
 import { backupsService } from '../../services/backups-notifications.service.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 import { openLocalPathViaDesktop } from '../../utils/desktop-files.ts';
 
 export function BackupsTab() {
+  const { t } = useTranslation('settings');
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -36,24 +38,27 @@ export function BackupsTab() {
       let targetDir: string | undefined;
       if (chooseExternalFolder) {
         if (!window.desktopApi?.selectDirectory) {
-          showToast('External folder selection requires the Electron desktop shell.', 'info');
+          showToast(t('backups.folderDesktopRequired'), 'info');
           return;
         }
         const selected = await window.desktopApi.selectDirectory({
-          title: 'Select USB / External Backup Folder',
+          title: t('backups.selectExternalFolder'),
         });
         if (!selected) return;
         targetDir = selected;
       }
 
       const result = await backupsService.createBackup(targetDir);
-      showToast(`Backup created: ${result.fileName} (${result.sizeBytes} bytes)`, 'success');
+      showToast(
+        t('backups.createdToast', { fileName: result.fileName, sizeBytes: result.sizeBytes }),
+        'success',
+      );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.backups }),
         queryClient.invalidateQueries({ queryKey: queryKeys.auditLogs }),
       ]);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Backup failed', 'error');
+      showToast(err instanceof Error ? err.message : t('backups.backupFailed'), 'error');
     } finally {
       setBusy(false);
     }
@@ -63,12 +68,12 @@ export function BackupsTab() {
     let targetPath = sourcePath;
     if (!targetPath) {
       if (!window.desktopApi?.selectOpenPath) {
-        showToast('File selection requires the Electron desktop shell.', 'info');
+        showToast(t('backups.fileDesktopRequired'), 'info');
         return;
       }
       const picked = await window.desktopApi.selectOpenPath({
-        title: 'Select SQLite Backup File (.db)',
-        filters: [{ name: 'SQLite Database', extensions: ['db'] }],
+        title: t('backups.selectDbFile'),
+        filters: [{ name: t('backups.sqliteDatabaseFilter'), extensions: ['db'] }],
       });
       if (!picked) return;
       targetPath = picked;
@@ -78,12 +83,15 @@ export function BackupsTab() {
     try {
       const res = await backupsService.restoreBackup(targetPath);
       showToast(
-        `Database restored (${res.integrityCheck}). Safety snapshot saved to ${res.safetySnapshotPath}`,
+        t('backups.restoredToast', {
+          integrityCheck: res.integrityCheck,
+          path: res.safetySnapshotPath,
+        }),
         'success',
       );
       await queryClient.invalidateQueries();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Restore failed', 'error');
+      showToast(err instanceof Error ? err.message : t('backups.restoreFailed'), 'error');
     } finally {
       setBusy(false);
     }
@@ -95,12 +103,10 @@ export function BackupsTab() {
         <CardContent>
           <Stack spacing={2}>
             <Typography variant="h3" component="h2">
-              SQLite WAL-Safe Hot Backup &amp; Restore
+              {t('backups.cardTitle')}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Uses SQLite VACUUM INTO to create a consistent single-file snapshot without stopping
-              active readers, and automatically creates a pre-restore safety snapshot before
-              restoring.
+              {t('backups.cardDescription')}
             </Typography>
             <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap' }} useFlexGap>
               <Button
@@ -109,7 +115,7 @@ export function BackupsTab() {
                 onClick={() => void handleCreateBackup(false)}
                 disabled={busy}
               >
-                Create Local Backup
+                {t('backups.createLocalBackup')}
               </Button>
               <Button
                 variant="outlined"
@@ -117,7 +123,7 @@ export function BackupsTab() {
                 onClick={() => void handleCreateBackup(true)}
                 disabled={busy}
               >
-                Export Backup to Folder / USB
+                {t('backups.exportToUsb')}
               </Button>
               <Button
                 variant="outlined"
@@ -126,7 +132,7 @@ export function BackupsTab() {
                 onClick={() => void handleRestoreBackup()}
                 disabled={busy}
               >
-                Restore from .db File...
+                {t('backups.restoreFromDbFile')}
               </Button>
             </Stack>
           </Stack>
@@ -134,12 +140,12 @@ export function BackupsTab() {
       </Card>
 
       {backupsQuery.isLoading ? (
-        <LoadingState message="Listing local backups..." />
+        <LoadingState message={t('backups.listingBackups')} />
       ) : (
         <Card variant="outlined">
           <CardContent>
             <Typography variant="h3" component="h2" gutterBottom>
-              Local Backups Directory ({backupsQuery.data?.length ?? 0})
+              {t('backups.directoryTitle', { count: backupsQuery.data?.length ?? 0 })}
             </Typography>
             <List dense>
               {(backupsQuery.data ?? []).map((entry: BackupFileEntry) => (
@@ -151,7 +157,7 @@ export function BackupsTab() {
                         size="small"
                         onClick={() => void openLocalPathViaDesktop(entry.filePath, showToast)}
                       >
-                        Locate
+                        {t('backups.locate')}
                       </Button>
                       <Button
                         size="small"
@@ -159,14 +165,17 @@ export function BackupsTab() {
                         onClick={() => void handleRestoreBackup(entry.filePath)}
                         disabled={busy}
                       >
-                        Restore
+                        {t('backups.restore')}
                       </Button>
                     </Stack>
                   }
                 >
                   <ListItemText
                     primary={entry.fileName}
-                    secondary={`${entry.sizeBytes} bytes • ${formatDisplayDate(entry.modifiedAt, 'yyyy-MM-dd HH:mm:ss')}`}
+                    secondary={t('backups.entrySecondary', {
+                      sizeBytes: entry.sizeBytes,
+                      date: formatDisplayDate(entry.modifiedAt, 'yyyy-MM-dd HH:mm:ss'),
+                    })}
                   />
                 </ListItem>
               ))}

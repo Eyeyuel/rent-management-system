@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import type {
+  AppLanguage,
   AuthUserSummary,
   ExpenseRecord,
   FinanceOverview,
@@ -19,6 +20,7 @@ import {
   voidExpenseSchema,
 } from '@rent/shared-validation';
 import { createZodDto } from 'nestjs-zod';
+import { RequestLocale } from '../../common/i18n/request-locale.decorator.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { FinanceService } from './finance.service.js';
@@ -89,8 +91,11 @@ export class FinanceController {
   }
 
   @Get('payments/:id/receipt-html')
-  getReceiptHtml(@Param('id') id: string): Promise<PdfTemplatePayload> {
-    return this.financeService.getReceiptHtml(id);
+  getReceiptHtml(
+    @Param('id') id: string,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<PdfTemplatePayload> {
+    return this.financeService.getReceiptHtml(id, locale);
   }
 
   @Get('expenses')

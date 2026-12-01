@@ -9,6 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import type {
+  AppLanguage,
   AuthUserSummary,
   ExcelInspectionResult,
   GeneratedDocumentResult,
@@ -22,6 +23,7 @@ import {
 } from '@rent/shared-validation';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { RequestLocale } from '../../common/i18n/request-locale.decorator.js';
 import { ExcelDocumentService } from '../../services/excel-document.service.js';
 import { PdfTemplateService } from '../../services/pdf-template.service.js';
 import { WordDocumentService } from '../../services/word-document.service.js';
@@ -53,9 +55,12 @@ export class ReportsController {
 
   @Post('export-excel')
   @HttpCode(HttpStatus.OK)
-  async exportDomainExcel(@Body() body: ExportDomainReportDto): Promise<GeneratedDocumentResult> {
+  async exportDomainExcel(
+    @Body() body: ExportDomainReportDto,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<GeneratedDocumentResult> {
     const overview = await this.reportDataService.getReportsOverview(body);
-    return this.excelDocumentService.generateDomainReportWorkbook(body.kind, overview);
+    return this.excelDocumentService.generateDomainReportWorkbook(body.kind, overview, locale);
   }
 
   @Post('export-pdf-html')
@@ -63,12 +68,14 @@ export class ReportsController {
   async exportDomainPdfHtml(
     @Body() body: ExportDomainReportDto,
     @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
   ): Promise<PdfTemplatePayload> {
     const overview = await this.reportDataService.getReportsOverview(body);
     return this.pdfTemplateService.buildDomainReportHtml(
       body.kind,
       overview,
       user.fullName || user.username,
+      locale,
     );
   }
 
@@ -77,12 +84,13 @@ export class ReportsController {
   async exportLeaseAgreementWord(
     @Body() body: LeaseDocumentDto,
     @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
   ): Promise<GeneratedDocumentResult> {
     const data = await this.reportDataService.getLeaseNoticeData(
       body.leaseId,
       user.fullName || user.username,
     );
-    return this.wordDocumentService.generateLeaseAgreement(data);
+    return this.wordDocumentService.generateLeaseAgreement(data, locale);
   }
 
   @Post('overdue-notice-word')
@@ -90,21 +98,23 @@ export class ReportsController {
   async exportOverdueNoticeWord(
     @Body() body: LeaseDocumentDto,
     @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
   ): Promise<GeneratedDocumentResult> {
     const data = await this.reportDataService.getLeaseNoticeData(
       body.leaseId,
       user.fullName || user.username,
     );
-    return this.wordDocumentService.generateOverdueNotice(data);
+    return this.wordDocumentService.generateOverdueNotice(data, locale);
   }
 
   @Post('sample-excel')
   @HttpCode(HttpStatus.OK)
   async generateSampleExcel(
     @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
   ): Promise<GeneratedDocumentResult> {
     const data = await this.reportDataService.getSampleReportData(user.fullName || user.username);
-    return this.excelDocumentService.generateSampleWorkbook(data);
+    return this.excelDocumentService.generateSampleWorkbook(data, locale);
   }
 
   @Post('sample-excel-inspect')
@@ -121,15 +131,21 @@ export class ReportsController {
 
   @Post('sample-word')
   @HttpCode(HttpStatus.OK)
-  async generateSampleWord(@CurrentUser() user: AuthUserSummary): Promise<GeneratedDocumentResult> {
+  async generateSampleWord(
+    @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<GeneratedDocumentResult> {
     const data = await this.reportDataService.getSampleReportData(user.fullName || user.username);
-    return this.wordDocumentService.generateSampleDocument(data);
+    return this.wordDocumentService.generateSampleDocument(data, locale);
   }
 
   @Post('sample-pdf-html')
   @HttpCode(HttpStatus.OK)
-  async generateSamplePdfHtml(@CurrentUser() user: AuthUserSummary): Promise<PdfTemplatePayload> {
+  async generateSamplePdfHtml(
+    @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<PdfTemplatePayload> {
     const data = await this.reportDataService.getSampleReportData(user.fullName || user.username);
-    return this.pdfTemplateService.buildSampleReportHtml(data);
+    return this.pdfTemplateService.buildSampleReportHtml(data, locale);
   }
 }

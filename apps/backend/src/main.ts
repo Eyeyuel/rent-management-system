@@ -1,9 +1,11 @@
 import type { AddressInfo } from 'node:net';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { API_HEADERS } from '@rent/shared-config';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import { getBackendConfig } from './config/env.js';
+import { configureBackendSecurity } from './config/security-middleware.js';
 
 const ALLOWED_DEV_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173']);
 
@@ -19,10 +21,11 @@ function isAllowedOrigin(origin: string | undefined): boolean {
 
 async function bootstrap(): Promise<void> {
   const config = getBackendConfig();
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
   });
 
+  configureBackendSecurity(app);
   const logger = app.get(Logger);
   app.useLogger(logger);
   app.enableShutdownHooks();
@@ -38,7 +41,7 @@ async function bootstrap(): Promise<void> {
       }
       callback(new Error(`Origin not allowed by CORS: ${origin}`));
     },
-    allowedHeaders: ['Content-Type', 'Authorization', API_HEADERS.appToken],
+    allowedHeaders: ['Content-Type', 'Authorization', API_HEADERS.appToken, API_HEADERS.locale],
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 

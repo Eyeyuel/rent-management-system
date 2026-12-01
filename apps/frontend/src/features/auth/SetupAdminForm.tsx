@@ -1,12 +1,14 @@
 import { Alert, Button, Stack } from '@mui/material';
 import { type SetupAdminInput, setupAdminSchema } from '@rent/shared-validation';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { FormTextField } from '../../components/index.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
 import { authService } from '../../services/auth.service.ts';
 import { useAppStore } from '../../stores/app-store.ts';
 
 export function SetupAdminForm({ onCompleted }: { onCompleted?: () => void }) {
+  const { t } = useTranslation('auth');
   const setAuthSession = useAppStore((state) => state.setAuthSession);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -29,9 +31,7 @@ export function SetupAdminForm({ onCompleted }: { onCompleted?: () => void }) {
       setAuthSession(response.token, response.user);
       onCompleted?.();
     } catch (error) {
-      setSubmitError(
-        error instanceof Error ? error.message : 'Unable to create administrator account',
-      );
+      setSubmitError(error instanceof Error ? error.message : t('unableToCreateAdmin'));
     }
   };
 
@@ -48,7 +48,7 @@ export function SetupAdminForm({ onCompleted }: { onCompleted?: () => void }) {
           name="fullName"
           control={control}
           id="setup-fullname"
-          label="Full Name"
+          label={t('fullName')}
           required
           autoComplete="name"
         />
@@ -57,10 +57,10 @@ export function SetupAdminForm({ onCompleted }: { onCompleted?: () => void }) {
           name="username"
           control={control}
           id="setup-username"
-          label="Admin Username"
+          label={t('adminUsername')}
           required
           autoComplete="username"
-          helperText="Letters, numbers, ., _, and - (min 3 chars)"
+          helperText={t('usernameHelper')}
           slotProps={{
             htmlInput: {
               autoCorrect: 'off',
@@ -74,16 +74,16 @@ export function SetupAdminForm({ onCompleted }: { onCompleted?: () => void }) {
           name="password"
           control={control}
           id="setup-password"
-          label="Password"
+          label={t('password')}
           type="password"
           enablePasswordToggle
           required
           autoComplete="new-password"
-          helperText="Minimum 8 characters"
+          helperText={t('passwordHelper')}
         />
 
         <Button type="submit" variant="contained" size="large" disabled={isSubmitting}>
-          {isSubmitting ? 'Creating Account...' : 'Create Admin Account'}
+          {isSubmitting ? t('creatingAccount') : t('createAdminAccount')}
         </Button>
       </Stack>
     </form>

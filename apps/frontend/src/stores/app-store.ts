@@ -1,4 +1,5 @@
-import type { AuthUserSummary } from '@rent/shared-types';
+import { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES } from '@rent/shared-config';
+import type { AppLanguage, AuthUserSummary } from '@rent/shared-types';
 import { create } from 'zustand';
 import { DEFAULT_THEME_PRESET, THEME_PRESETS, type ThemePresetId } from '../theme/tokens.ts';
 
@@ -6,6 +7,37 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 
 const COLOR_SCHEME_STORAGE_KEY = 'rent.color-scheme';
 const THEME_PRESET_STORAGE_KEY = 'rent.theme-preset';
+const LANGUAGE_STORAGE_KEY = 'rent.language';
+
+const VALID_LANGUAGE_CODES = new Set<string>(SUPPORTED_LANGUAGES.map((entry) => entry.code));
+
+export function readInitialLanguage(): AppLanguage {
+  try {
+    const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    if (saved && VALID_LANGUAGE_CODES.has(saved)) {
+      return saved as AppLanguage;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return DEFAULT_LANGUAGE;
+}
+
+function syncDocumentLanguage(language: AppLanguage): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = language;
+  }
+
+  try {
+    if (language === DEFAULT_LANGUAGE) {
+      localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+    } else {
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 function readInitialThemePreference(): ThemePreference {
   try {
@@ -65,11 +97,13 @@ function syncThemePresetStorage(preset: ThemePresetId): void {
 interface AppState {
   themePreference: ThemePreference;
   themePreset: ThemePresetId;
+  language: AppLanguage;
   mobileNavOpen: boolean;
   sessionToken: string | null;
   currentUser: AuthUserSummary | null;
   setThemePreference: (preference: ThemePreference) => void;
   setThemePreset: (preset: ThemePresetId) => void;
+  setLanguage: (language: AppLanguage) => void;
   setMobileNavOpen: (open: boolean) => void;
   setSessionToken: (token: string | null) => void;
   setAuthSession: (token: string, user: AuthUserSummary) => void;
@@ -79,6 +113,7 @@ interface AppState {
 export const useAppStore = create<AppState>((set) => ({
   themePreference: readInitialThemePreference(),
   themePreset: readInitialThemePreset(),
+  language: readInitialLanguage(),
   mobileNavOpen: false,
   sessionToken: null,
   currentUser: null,
@@ -89,6 +124,10 @@ export const useAppStore = create<AppState>((set) => ({
   setThemePreset: (preset) => {
     syncThemePresetStorage(preset);
     set({ themePreset: preset });
+  },
+  setLanguage: (language) => {
+    syncDocumentLanguage(language);
+    set({ language });
   },
   setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
   setSessionToken: (token) => set({ sessionToken: token }),

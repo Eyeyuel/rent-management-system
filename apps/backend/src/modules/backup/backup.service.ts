@@ -70,7 +70,7 @@ export class BackupService {
   }
 
   async createBackup(targetDirectory: string | undefined, actorId: string): Promise<BackupResult> {
-    this.resolveLiveDbPath();
+    const { dbPath } = this.resolveLiveDbPath();
     const targetDir = targetDirectory?.trim()
       ? path.resolve(targetDirectory.trim())
       : this.resolveBackupsDir();
@@ -79,7 +79,10 @@ export class BackupService {
     const createdAt = new Date().toISOString();
     const stamp = createdAt.replaceAll(/[:.]/g, '-');
     const fileName = `rent-backup-${stamp}.db`;
-    const filePath = path.join(targetDir, fileName);
+    const filePath = path.resolve(targetDir, fileName);
+    if (filePath === dbPath) {
+      throw new BadRequestException('Backup destination cannot overwrite the live database file');
+    }
 
     const normalizedForSqlite = filePath.replaceAll('\\', '/');
     await this.prisma.$executeRawUnsafe(
@@ -132,6 +135,15 @@ export class BackupService {
       integrityCheck = String(rows[0]?.integrity_check ?? '').toLowerCase();
       if (integrityCheck !== 'ok') {
         throw new BadRequestException(`Backup failed SQLite integrity check: ${integrityCheck}`);
+      }
+
+      const tables = await probeClient.$queryRawUnsafe<Array<{ name?: string }>>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('User', 'SystemSetting');",
+      );
+      if (tables.length === 0) {
+        throw new BadRequestException(
+          'Selected SQLite file does not contain Rent Management System tables',
+        );
       }
     } finally {
       await probeClient.$disconnect();

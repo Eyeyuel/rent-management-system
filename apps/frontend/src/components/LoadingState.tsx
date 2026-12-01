@@ -1,10 +1,14 @@
 import { Box, CircularProgress, Typography } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 
 interface LoadingStateProps {
   message?: string;
 }
 
-export function LoadingState({ message = 'Loading...' }: LoadingStateProps) {
+export function LoadingState({ message }: LoadingStateProps) {
+  const { t } = useTranslation('common');
+  const resolvedMessage = message ?? t('states.loading');
+
   return (
     <Box
       role="status"
@@ -20,7 +24,7 @@ export function LoadingState({ message = 'Loading...' }: LoadingStateProps) {
     >
       <CircularProgress size={32} />
       <Typography variant="body2" color="text.secondary">
-        {message}
+        {resolvedMessage}
       </Typography>
     </Box>
   );

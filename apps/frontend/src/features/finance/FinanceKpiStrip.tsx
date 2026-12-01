@@ -1,36 +1,40 @@
 import { Grid } from '@mui/material';
 import type { FinanceOverview } from '@rent/shared-types';
-import { formatCents } from '@rent/shared-utils';
+import { useTranslation } from 'react-i18next';
 import { StatCard } from '../../components/index.ts';
+import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 
 interface FinanceKpiStripProps {
   overview: FinanceOverview;
 }
 
 export function FinanceKpiStrip({ overview }: FinanceKpiStripProps) {
+  const { t } = useTranslation('finance');
+  const formatMoney = useFormatMoney();
+
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-        <StatCard label="Total Billed" value={formatCents(overview.totalBilledCents)} />
+        <StatCard label={t('kpi.totalBilled')} value={formatMoney(overview.totalBilledCents)} />
       </Grid>
       <Grid size={{ xs: 12, sm: 6, md: 3 }}>
         <StatCard
-          label="Net Collected"
-          value={formatCents(overview.totalCollectedCents)}
+          label={t('kpi.netCollected')}
+          value={formatMoney(overview.totalCollectedCents)}
           tone="success"
         />
       </Grid>
       <Grid size={{ xs: 12, sm: 6, md: 3 }}>
         <StatCard
-          label="Outstanding Balance"
-          value={formatCents(overview.totalOutstandingCents)}
+          label={t('kpi.outstandingBalance')}
+          value={formatMoney(overview.totalOutstandingCents)}
           tone="warning"
         />
       </Grid>
       <Grid size={{ xs: 12, sm: 6, md: 3 }}>
         <StatCard
-          label="Expenses / Net Operating"
-          value={formatCents(overview.netOperatingCents)}
+          label={t('kpi.expensesNetOperating')}
+          value={formatMoney(overview.netOperatingCents)}
           tone="primary"
         />
       </Grid>

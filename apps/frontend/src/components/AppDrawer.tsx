@@ -1,6 +1,7 @@
 import CloseIcon from '@mui/icons-material/Close';
 import { Box, Divider, Drawer, IconButton, Typography } from '@mui/material';
 import { type ReactNode, useId } from 'react';
+import { useTranslation } from 'react-i18next';
 
 interface AppDrawerProps {
   open: boolean;
@@ -11,6 +12,7 @@ interface AppDrawerProps {
 }
 
 export function AppDrawer({ open, title, onClose, children, width = 420 }: AppDrawerProps) {
+  const { t } = useTranslation('common');
   const titleId = useId();
 
   return (
@@ -37,7 +39,7 @@ export function AppDrawer({ open, title, onClose, children, width = 420 }: AppDr
         <Typography id={titleId} variant="h3" component="h2">
           {title}
         </Typography>
-        <IconButton aria-label="Close panel" onClick={onClose} size="small">
+        <IconButton aria-label={t('actions.closePanel')} onClick={onClose} size="small">
           <CloseIcon fontSize="small" />
         </IconButton>
       </Box>

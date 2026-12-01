@@ -1,3 +1,6 @@
+export const APP_LANGUAGES = ['en', 'am', 'ti'] as const;
+export type AppLanguage = (typeof APP_LANGUAGES)[number];
+
 export const USER_ROLES = ['ADMIN', 'ACCOUNTANT', 'STAFF'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 

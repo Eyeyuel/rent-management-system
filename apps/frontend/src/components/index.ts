@@ -7,6 +7,7 @@ export { ErrorState } from './ErrorState.tsx';
 export { FormDialog } from './form/FormDialog.tsx';
 export { FormSelectField, type SelectOption } from './form/FormSelectField.tsx';
 export { FormTextField } from './form/FormTextField.tsx';
+export { LanguageSwitcher } from './LanguageSwitcher.tsx';
 export { LoadingState } from './LoadingState.tsx';
 export { PageHeader } from './PageHeader.tsx';
 export { StatCard } from './StatCard.tsx';

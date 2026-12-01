@@ -3,6 +3,8 @@ import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { IconButton, InputAdornment, TextField, type TextFieldProps } from '@mui/material';
 import { useState } from 'react';
 import { type Control, Controller, type FieldPath, type FieldValues } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
+import { translateValidationMessage } from '../../i18n/translate-validation.ts';
 
 interface FormTextFieldProps<
   TFieldValues extends FieldValues,
@@ -31,6 +33,8 @@ export function FormTextField<
   slotProps,
   ...textFieldProps
 }: FormTextFieldProps<TFieldValues, TName, TTransformedValues>) {
+  const { t: tCommon } = useTranslation('common');
+  const { t: tValidation } = useTranslation('validation');
   const [showPassword, setShowPassword] = useState(false);
 
   const isPasswordToggle = type === 'password' && enablePasswordToggle;
@@ -48,7 +52,9 @@ export function FormTextField<
           type={resolvedType}
           value={field.value ?? ''}
           error={Boolean(fieldState.error)}
-          helperText={fieldState.error?.message ?? helperText}
+          helperText={
+            translateValidationMessage(tValidation, fieldState.error?.message) ?? helperText
+          }
           fullWidth={textFieldProps.fullWidth ?? true}
           slotProps={{
             ...slotProps,
@@ -68,7 +74,11 @@ export function FormTextField<
                       <InputAdornment position="end">
                         <IconButton
                           type="button"
-                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          aria-label={
+                            showPassword
+                              ? tCommon('actions.hidePassword')
+                              : tCommon('actions.showPassword')
+                          }
                           aria-pressed={showPassword}
                           onClick={() => setShowPassword((prev) => !prev)}
                           edge="end"

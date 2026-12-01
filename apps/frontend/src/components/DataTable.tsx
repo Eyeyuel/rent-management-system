@@ -23,6 +23,7 @@ import {
   useLegacyTable,
 } from '@tanstack/react-table/legacy';
 import { type ReactNode, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { EmptyState } from './EmptyState.tsx';
 
 interface DataTableProps<TData extends object> {
@@ -38,14 +39,18 @@ interface DataTableProps<TData extends object> {
 export function DataTable<TData extends object>({
   data,
   columns,
-  searchPlaceholder = 'Search table...',
-  emptyTitle = 'No records found',
-  emptyDescription = 'Adjust your filters or add a new record.',
+  searchPlaceholder,
+  emptyTitle,
+  emptyDescription,
   toolbarExtra,
   initialPageSize = 10,
 }: DataTableProps<TData>) {
+  const { t } = useTranslation('common');
   const [globalFilter, setGlobalFilter] = useState('');
   const [sorting, setSorting] = useState<Array<{ id: string; desc: boolean }>>([]);
+  const resolvedSearchPlaceholder = searchPlaceholder ?? t('states.searchPlaceholder');
+  const resolvedEmptyTitle = emptyTitle ?? t('states.noRecordsFound');
+  const resolvedEmptyDescription = emptyDescription ?? t('states.noRecordsDescription');
 
   const table = useLegacyTable({
     data,
@@ -84,7 +89,7 @@ export function DataTable<TData extends object>({
           size="small"
           value={globalFilter}
           onChange={(e) => setGlobalFilter(e.target.value)}
-          placeholder={searchPlaceholder}
+          placeholder={resolvedSearchPlaceholder}
           slotProps={{
             input: {
               startAdornment: (
@@ -100,7 +105,7 @@ export function DataTable<TData extends object>({
       </Stack>
 
       {rows.length === 0 ? (
-        <EmptyState title={emptyTitle} description={emptyDescription} />
+        <EmptyState title={resolvedEmptyTitle} description={resolvedEmptyDescription} />
       ) : (
         <Paper variant="outlined" sx={{ overflow: 'clip', bgcolor: 'background.default' }}>
           <TableContainer>

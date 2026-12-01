@@ -1,4 +1,10 @@
 import { Chip, type ChipProps } from '@mui/material';
+import { useTranslation } from 'react-i18next';
+import { commonEn } from '../i18n/locales/en/common.ts';
+
+type KnownStatusKey = keyof typeof commonEn.status;
+
+const KNOWN_STATUS_KEYS = new Set<string>(Object.keys(commonEn.status));
 
 const STATUS_COLOR_MAP: Record<string, ChipProps['color']> = {
   VACANT: 'success',
@@ -32,11 +38,16 @@ interface StatusChipProps extends Omit<ChipProps, 'label'> {
  * Shared domain status badge with centralized semantic palette mapping.
  */
 export function StatusChip({ status, label, color, size = 'small', ...props }: StatusChipProps) {
+  const { t } = useTranslation('common');
+  const translatedLabel = KNOWN_STATUS_KEYS.has(status)
+    ? t(`status.${status as KnownStatusKey}`)
+    : status;
+
   return (
     <Chip
       size={size}
       color={color ?? STATUS_COLOR_MAP[status] ?? 'default'}
-      label={label ?? status}
+      label={label ?? translatedLabel}
       {...props}
     />
   );

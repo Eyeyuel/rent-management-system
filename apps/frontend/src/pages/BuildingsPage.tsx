@@ -8,10 +8,10 @@ import {
   type RoomRecord,
   type RoomStatus,
 } from '@rent/shared-types';
-import { formatCents } from '@rent/shared-utils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LegacyColumnDef } from '@tanstack/react-table/legacy';
 import { useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   DataTable,
   ErrorState,
@@ -23,12 +23,15 @@ import {
 import { BuildingFormDialog } from '../features/buildings/BuildingFormDialog.tsx';
 import { BuildingSummaryCards } from '../features/buildings/BuildingSummaryCards.tsx';
 import { RoomFormDialog } from '../features/buildings/RoomFormDialog.tsx';
+import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
 import { invalidatePropertyGraph, queryKeys } from '../services/query-keys.ts';
 import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
 
 export function BuildingsPage() {
+  const { t } = useTranslation(['buildings', 'common']);
+  const formatMoney = useFormatMoney();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const userRole = useAppStore((s) => s.currentUser?.role);
@@ -63,13 +66,16 @@ export function BuildingsPage() {
   const handleArchiveBuilding = async (building: BuildingRecord) => {
     try {
       await buildingsService.archiveBuilding(building.id);
-      showToast(`Archived ${building.name}`, 'success');
+      showToast(t('buildings:toasts.archivedBuilding', { name: building.name }), 'success');
       if (selectedBuildingId === building.id) {
         setSelectedBuildingId('');
       }
       await refreshProperties();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to archive building', 'error');
+      showToast(
+        err instanceof Error ? err.message : t('buildings:toasts.archiveBuildingError'),
+        'error',
+      );
     }
   };
 
@@ -77,47 +83,50 @@ export function BuildingsPage() {
     async (room: RoomRecord) => {
       try {
         await buildingsService.archiveRoom(room.id);
-        showToast(`Archived room ${room.roomNumber}`, 'success');
+        showToast(t('buildings:toasts.archivedRoom', { roomNumber: room.roomNumber }), 'success');
         await refreshProperties();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Unable to archive room', 'error');
+        showToast(
+          err instanceof Error ? err.message : t('buildings:toasts.archiveRoomError'),
+          'error',
+        );
       }
     },
-    [refreshProperties, showToast],
+    [refreshProperties, showToast, t],
   );
 
   const roomColumns = useMemo<Array<LegacyColumnDef<RoomRecord, unknown>>>(
     () => [
-      { accessorKey: 'buildingCode', header: 'Building' },
-      { accessorKey: 'roomNumber', header: 'Room #' },
-      { accessorKey: 'floor', header: 'Floor' },
-      { accessorKey: 'roomType', header: 'Type' },
+      { accessorKey: 'buildingCode', header: t('buildings:columns.building') },
+      { accessorKey: 'roomNumber', header: t('buildings:columns.roomNumber') },
+      { accessorKey: 'floor', header: t('buildings:columns.floor') },
+      { accessorKey: 'roomType', header: t('buildings:columns.type') },
       {
         accessorKey: 'monthlyRateCents',
-        header: 'Monthly Rate',
-        cell: (info) => formatCents(info.getValue<number>()),
+        header: t('buildings:columns.monthlyRate'),
+        cell: (info) => formatMoney(info.getValue<number>()),
       },
       {
         accessorKey: 'status',
-        header: 'Status',
+        header: t('buildings:columns.status'),
         cell: (info) => <StatusChip status={info.getValue<RoomStatus>()} />,
       },
       {
         accessorKey: 'activeTenantName',
-        header: 'Current Tenant',
-        cell: (info) => info.getValue<string | null>() ?? '—',
+        header: t('buildings:columns.currentTenant'),
+        cell: (info) => info.getValue<string | null>() ?? t('common:labels.notAvailable'),
       },
       ...(canManage
         ? [
             {
               id: 'actions',
-              header: 'Actions',
+              header: t('buildings:columns.actions'),
               enableSorting: false,
               cell: (info) => {
                 const room = info.row.original;
                 return (
                   <Stack direction="row" spacing={0.5}>
-                    <Tooltip title="Edit room">
+                    <Tooltip title={t('buildings:tooltips.editRoom')}>
                       <IconButton
                         size="small"
                         onClick={() => {
@@ -129,7 +138,7 @@ export function BuildingsPage() {
                       </IconButton>
                     </Tooltip>
                     {canArchive ? (
-                      <Tooltip title="Archive room">
+                      <Tooltip title={t('buildings:tooltips.archiveRoom')}>
                         <IconButton size="small" onClick={() => void handleArchiveRoom(room)}>
                           <ArchiveOutlinedIcon fontSize="small" />
                         </IconButton>
@@ -142,17 +151,21 @@ export function BuildingsPage() {
           ]
         : []),
     ],
-    [canManage, canArchive, handleArchiveRoom],
+    [canManage, canArchive, formatMoney, handleArchiveRoom, t],
   );
 
   if (buildingsQuery.isLoading || roomsQuery.isLoading) {
-    return <LoadingState message="Loading buildings and rooms..." />;
+    return <LoadingState message={t('buildings:loading')} />;
   }
   if (buildingsQuery.isError) {
     return (
       <ErrorState
-        title="Unable to load buildings"
-        message={buildingsQuery.error instanceof Error ? buildingsQuery.error.message : 'Error'}
+        title={t('buildings:loadError')}
+        message={
+          buildingsQuery.error instanceof Error
+            ? buildingsQuery.error.message
+            : t('common:states.somethingWentWrong')
+        }
         onRetry={() => void buildingsQuery.refetch()}
       />
     );
@@ -164,8 +177,8 @@ export function BuildingsPage() {
   return (
     <Stack spacing={3}>
       <PageHeader
-        title="Buildings & Rooms"
-        subtitle="Manage properties, floors, unit rates, and occupancy status across buildings."
+        title={t('buildings:title')}
+        subtitle={t('buildings:subtitle')}
         actions={
           canManage ? (
             <>
@@ -177,7 +190,7 @@ export function BuildingsPage() {
                   setBuildingDialogOpen(true);
                 }}
               >
-                Add Building
+                {t('buildings:addBuilding')}
               </Button>
               <Button
                 variant="contained"
@@ -188,7 +201,7 @@ export function BuildingsPage() {
                   setRoomDialogOpen(true);
                 }}
               >
-                Add Room
+                {t('buildings:addRoom')}
               </Button>
             </>
           ) : undefined
@@ -211,20 +224,20 @@ export function BuildingsPage() {
       <DataTable
         data={rooms}
         columns={roomColumns}
-        searchPlaceholder="Search rooms by number, type, or building..."
-        emptyTitle="No rooms yet"
-        emptyDescription="Add a building first, then register rooms with floor and rate details."
+        searchPlaceholder={t('buildings:searchRooms')}
+        emptyTitle={t('buildings:noRoomsTitle')}
+        emptyDescription={t('buildings:noRoomsDesc')}
         toolbarExtra={
           <Stack direction="row" spacing={1.5}>
             <TextField
               select
               size="small"
-              label="Building"
+              label={t('buildings:buildingFilterLabel')}
               value={selectedBuildingId}
               onChange={(e) => setSelectedBuildingId(e.target.value)}
               sx={{ minWidth: 170 }}
             >
-              <MenuItem value="">All Buildings</MenuItem>
+              <MenuItem value="">{t('buildings:allBuildings')}</MenuItem>
               {buildings.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.code} — {b.name}
@@ -234,15 +247,15 @@ export function BuildingsPage() {
             <TextField
               select
               size="small"
-              label="Status"
+              label={t('buildings:statusFilterLabel')}
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value as RoomStatus | '')}
               sx={{ minWidth: 150 }}
             >
-              <MenuItem value="">All Statuses</MenuItem>
+              <MenuItem value="">{t('buildings:allStatuses')}</MenuItem>
               {ROOM_STATUSES.map((st) => (
                 <MenuItem key={st} value={st}>
-                  {st}
+                  {t(`common:status.${st}`)}
                 </MenuItem>
               ))}
             </TextField>

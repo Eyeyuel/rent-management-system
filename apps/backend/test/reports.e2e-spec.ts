@@ -148,4 +148,43 @@ describe('Document Generation Reports (e2e)', () => {
     expect(payload.html).toContain('Rent Management System — Sample Statement');
     expect(payload.html).toContain('Reports Admin');
   });
+
+  it('localizes printable PDF HTML and Excel exports for Amharic and Tigrinya locales', async () => {
+    const server = app.getHttpServer() as Parameters<typeof request>[0];
+
+    const amPdfRes = await request(server)
+      .post('/reports/sample-pdf-html')
+      .set(API_HEADERS.appToken, testToken)
+      .set(API_HEADERS.locale, 'am')
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .expect(200);
+
+    const amPayload = amPdfRes.body as PdfTemplatePayload;
+    expect(amPayload.html).toContain('<html lang="am">');
+    expect(amPayload.html).toContain('Noto Sans Ethiopic');
+    expect(amPayload.html).toContain('የኪራይ አስተዳደር ስርዓት — ናሙና መግለጫ');
+
+    const tiPdfRes = await request(server)
+      .post('/reports/sample-pdf-html')
+      .set(API_HEADERS.appToken, testToken)
+      .set(API_HEADERS.locale, 'ti')
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .expect(200);
+
+    const tiPayload = tiPdfRes.body as PdfTemplatePayload;
+    expect(tiPayload.html).toContain('<html lang="ti">');
+    expect(tiPayload.html).toContain('ስርዓት ምምሕዳር ክራይ — ናሙና መግለጺ');
+
+    const amExcelRes = await request(server)
+      .post('/reports/sample-excel')
+      .set(API_HEADERS.appToken, testToken)
+      .set(API_HEADERS.locale, 'am')
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .expect(200);
+
+    const amGenerated = amExcelRes.body as GeneratedDocumentResult;
+    const amWorkbook = new ExcelJS.Workbook();
+    await amWorkbook.xlsx.readFile(amGenerated.filePath);
+    expect(amWorkbook.getWorksheet('የስርዓት ማጠቃለያ')).toBeDefined();
+  });
 });

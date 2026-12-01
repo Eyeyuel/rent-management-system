@@ -8,6 +8,7 @@ import {
   type Breakpoint,
 } from '@mui/material';
 import { type ReactNode, useId } from 'react';
+import { useTranslation } from 'react-i18next';
 
 interface AppDialogProps {
   open: boolean;
@@ -26,6 +27,7 @@ export function AppDialog({
   actions,
   maxWidth = 'sm',
 }: AppDialogProps) {
+  const { t } = useTranslation('common');
   const titleId = useId();
 
   return (
@@ -35,7 +37,7 @@ export function AppDialog({
         sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1.5 }}
       >
         <span>{title}</span>
-        <IconButton aria-label="Close dialog" onClick={onClose} size="small">
+        <IconButton aria-label={t('actions.closeDialog')} onClick={onClose} size="small">
           <CloseIcon fontSize="small" />
         </IconButton>
       </DialogTitle>

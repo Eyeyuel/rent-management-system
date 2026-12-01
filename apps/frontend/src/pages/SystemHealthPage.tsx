@@ -3,6 +3,7 @@ import { Box, Button, Card, CardContent, Chip, Grid, Stack, Typography } from '@
 import { formatDisplayDate } from '@rent/shared-utils';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import { ErrorState, LoadingState, PageHeader } from '../components/index.ts';
 import { DocumentPocCard } from '../features/health/DocumentPocCard.tsx';
 import { healthService } from '../services/health.service.ts';
@@ -19,6 +20,7 @@ const STACK_CHIPS = [
 ] as const;
 
 export function SystemHealthPage() {
+  const { t } = useTranslation('health');
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: queryKeys.systemHealth,
     queryFn: () => healthService.getHealth(),
@@ -33,8 +35,8 @@ export function SystemHealthPage() {
     >
       <Stack spacing={3}>
         <PageHeader
-          title="System Status"
-          subtitle="Frontend foundation and local NestJS backend connectivity check."
+          title={t('title')}
+          subtitle={t('subtitle')}
           actions={
             <Button
               variant="outlined"
@@ -42,7 +44,7 @@ export function SystemHealthPage() {
               onClick={() => void refetch()}
               disabled={isFetching}
             >
-              {isFetching ? 'Checking...' : 'Check Backend'}
+              {isFetching ? t('checking') : t('checkBackend')}
             </Button>
           }
         />
@@ -52,21 +54,15 @@ export function SystemHealthPage() {
             <Card>
               <CardContent>
                 <Typography variant="h3" component="h2" gutterBottom>
-                  Local Backend Connection
+                  {t('backendConnection')}
                 </Typography>
 
-                {isLoading ? (
-                  <LoadingState message="Connecting to local NestJS backend..." />
-                ) : null}
+                {isLoading ? <LoadingState message={t('connecting')} /> : null}
 
                 {isError ? (
                   <ErrorState
-                    title="Backend not connected"
-                    message={
-                      error instanceof Error
-                        ? error.message
-                        : 'Start the Electron desktop host or local backend to verify live health.'
-                    }
+                    title={t('backendNotConnected')}
+                    message={error instanceof Error ? error.message : t('backendFallbackError')}
                     onRetry={() => void refetch()}
                   />
                 ) : null}
@@ -75,21 +71,25 @@ export function SystemHealthPage() {
                   <Stack spacing={1.5} sx={{ mt: 1 }}>
                     <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                       <Chip
-                        label={`API: ${data.status.toUpperCase()}`}
+                        label={t('apiLabel', { status: data.status.toUpperCase() })}
                         color="success"
                         size="small"
                       />
                       <Chip
-                        label={`DB: ${data.database ?? 'not_configured'}`}
+                        label={t('dbLabel', {
+                          database: data.database ?? t('notConfigured'),
+                        })}
                         variant="outlined"
                         size="small"
                       />
                     </Stack>
                     <Typography variant="body2" color="text.secondary">
-                      Last checked: {formatDisplayDate(data.timestamp, 'yyyy-MM-dd HH:mm:ss')}
+                      {t('lastChecked', {
+                        time: formatDisplayDate(data.timestamp, 'yyyy-MM-dd HH:mm:ss'),
+                      })}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      Uptime: {data.uptimeSeconds}s
+                      {t('uptime', { seconds: data.uptimeSeconds })}
                     </Typography>
                   </Stack>
                 ) : null}
@@ -101,10 +101,10 @@ export function SystemHealthPage() {
             <Card>
               <CardContent>
                 <Typography variant="h3" component="h2" gutterBottom>
-                  Active UI Foundation
+                  {t('uiFoundation')}
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  Configured for offline Windows packaging with relative Vite assets and HashRouter.
+                  {t('uiFoundationDesc')}
                 </Typography>
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                   {STACK_CHIPS.map((label) => (

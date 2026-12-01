@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { BRAND_THEME_COLORS } from '@rent/shared-config';
 import type {
+  AppLanguage,
   ExpenseRecord,
   FinanceOverview,
   PaginatedResult,
@@ -25,6 +26,11 @@ import type {
   ReversePaymentInput,
   VoidExpenseInput,
 } from '@rent/shared-validation';
+import {
+  ETHIOPIC_FONT_STACK,
+  getBackendTranslations,
+  getIntlLocale,
+} from '../../common/i18n/backend-i18n.js';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 
@@ -553,16 +559,22 @@ export class FinanceService {
     return this.getFormattedEntry(createdId);
   }
 
-  async getReceiptHtml(entryId: string): Promise<PdfTemplatePayload> {
+  async getReceiptHtml(entryId: string, locale: AppLanguage = 'en'): Promise<PdfTemplatePayload> {
     const entry = await this.getFormattedEntry(entryId);
+    const dict = getBackendTranslations(locale);
+    const intlLocale = getIntlLocale(locale);
+    const entryTypeLabel = dict.statusMap[entry.entryType] ?? entry.entryType;
+    const methodLabel = dict.statusMap[entry.paymentMethod] ?? entry.paymentMethod;
+    const recordedUser = entry.recordedByUsername ?? dict.receipt.systemUser;
+
     const html = `<!DOCTYPE html>
-<html lang="en">
+<html lang="${escapeHtml(locale)}">
 <head>
   <meta charset="UTF-8" />
-  <title>Payment Receipt ${escapeHtml(entry.entryNumber)}</title>
+  <title>${escapeHtml(dict.receipt.pageTitle(entry.entryNumber))}</title>
   <style>
     @page { size: A5 landscape; margin: 14mm; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: ${BRAND_THEME_COLORS.textHex}; font-size: 12px; margin: 0; }
+    body { font-family: ${ETHIOPIC_FONT_STACK}; color: ${BRAND_THEME_COLORS.textHex}; font-size: 12px; margin: 0; }
     .box { border: 2px solid ${BRAND_THEME_COLORS.primaryHex}; border-radius: 8px; padding: 18px 22px; }
     .top { display: flex; justify-content: space-between; border-bottom: 1px solid ${BRAND_THEME_COLORS.borderHex}; padding-bottom: 10px; margin-bottom: 14px; }
     h1 { margin: 0; font-size: 18px; color: ${BRAND_THEME_COLORS.primaryHex}; }
@@ -578,24 +590,24 @@ export class FinanceService {
   <div class="box">
     <div class="top">
       <div>
-        <h1>Rent Management System</h1>
-        <div>Official Local Ledger Receipt</div>
+        <h1>${escapeHtml(dict.appName)}</h1>
+        <div>${escapeHtml(dict.receipt.subtitle)}</div>
       </div>
-      <div class="badge">${escapeHtml(entry.entryNumber)} (${escapeHtml(entry.entryType)})</div>
+      <div class="badge">${escapeHtml(entry.entryNumber)} (${escapeHtml(entryTypeLabel)})</div>
     </div>
     <table>
-      <tr><td class="label">Date</td><td>${escapeHtml(entry.paidAt.slice(0, 10))}</td></tr>
-      <tr><td class="label">Tenant</td><td>${escapeHtml(entry.tenantName)}</td></tr>
-      <tr><td class="label">Property / Room</td><td>${escapeHtml(entry.buildingName)} — Room ${escapeHtml(entry.roomNumber)}</td></tr>
-      <tr><td class="label">Lease Reference</td><td>${escapeHtml(entry.leaseNumber)}</td></tr>
-      <tr><td class="label">Payment Method</td><td>${escapeHtml(entry.paymentMethod)}${entry.referenceNumber ? ` (${escapeHtml(entry.referenceNumber)})` : ''}</td></tr>
-      ${entry.chargePeriodMonth ? `<tr><td class="label">Applied Period</td><td>${escapeHtml(entry.chargePeriodMonth)}</td></tr>` : ''}
-      ${entry.reason ? `<tr><td class="label">Notes / Reason</td><td>${escapeHtml(entry.reason)}</td></tr>` : ''}
-      <tr><td class="label">Amount</td><td class="amount">${escapeHtml(formatCents(entry.amountCents))}</td></tr>
+      <tr><td class="label">${escapeHtml(dict.receipt.date)}</td><td>${escapeHtml(entry.paidAt.slice(0, 10))}</td></tr>
+      <tr><td class="label">${escapeHtml(dict.receipt.tenant)}</td><td>${escapeHtml(entry.tenantName)}</td></tr>
+      <tr><td class="label">${escapeHtml(dict.receipt.propertyRoom)}</td><td>${escapeHtml(entry.buildingName)} — ${escapeHtml(dict.roomPrefix)} ${escapeHtml(entry.roomNumber)}</td></tr>
+      <tr><td class="label">${escapeHtml(dict.receipt.leaseRef)}</td><td>${escapeHtml(entry.leaseNumber)}</td></tr>
+      <tr><td class="label">${escapeHtml(dict.receipt.paymentMethod)}</td><td>${escapeHtml(methodLabel)}${entry.referenceNumber ? ` (${escapeHtml(entry.referenceNumber)})` : ''}</td></tr>
+      ${entry.chargePeriodMonth ? `<tr><td class="label">${escapeHtml(dict.receipt.appliedPeriod)}</td><td>${escapeHtml(entry.chargePeriodMonth)}</td></tr>` : ''}
+      ${entry.reason ? `<tr><td class="label">${escapeHtml(dict.receipt.notesReason)}</td><td>${escapeHtml(entry.reason)}</td></tr>` : ''}
+      <tr><td class="label">${escapeHtml(dict.receipt.amount)}</td><td class="amount">${escapeHtml(formatCents(entry.amountCents, 'ETB', intlLocale))}</td></tr>
     </table>
     <div class="footer">
-      <span>Recorded by: ${escapeHtml(entry.recordedByUsername ?? 'System')}</span>
-      <span>Append-only ledger record</span>
+      <span>${escapeHtml(dict.receipt.recordedBy(recordedUser))}</span>
+      <span>${escapeHtml(dict.receipt.appendOnlyFooter)}</span>
     </div>
   </div>
 </body>

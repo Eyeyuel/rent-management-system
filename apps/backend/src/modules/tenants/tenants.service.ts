@@ -20,10 +20,49 @@ import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const BLOCKED_ATTACHMENT_EXTENSION_RE =
+  /\.(exe|dll|bat|cmd|ps1|sh|msi|vbs|js|mjs|cjs|htm|html|svg|jar|appimage|com|scr)$/i;
+const ALLOWED_BINARY_ATTACHMENT_MIMES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]);
+const ALLOWED_PLAIN_TEXT_EXTENSIONS = new Set(['.txt', '.csv']);
 
 function sanitizeAttachmentName(fileName: string): string {
   const base = path.basename(fileName.trim() || 'attachment');
   return base.replaceAll(/[^a-zA-Z0-9._-]/g, '-');
+}
+
+async function resolveVerifiedAttachmentMime(buffer: Buffer, safeName: string): Promise<string> {
+  if (BLOCKED_ATTACHMENT_EXTENSION_RE.test(safeName)) {
+    throw new BadRequestException('Executable or script attachments are not allowed');
+  }
+
+  const detected = await fileTypeFromBuffer(new Uint8Array(buffer));
+  if (detected) {
+    if (!ALLOWED_BINARY_ATTACHMENT_MIMES.has(detected.mime)) {
+      throw new BadRequestException(`Unsupported attachment file type: ${detected.mime}`);
+    }
+    return detected.mime;
+  }
+
+  const ext = path.extname(safeName).toLowerCase();
+  if (!ALLOWED_PLAIN_TEXT_EXTENSIONS.has(ext) || buffer.includes(0)) {
+    throw new BadRequestException(
+      'Unsupported attachment format. Allowed: PDF, PNG, JPG, WEBP, DOCX, XLSX, TXT, or CSV.',
+    );
+  }
+
+  const textSample = buffer.subarray(0, 8192).toString('utf8');
+  if (/<(?:script|iframe|object|embed|svg)\b/i.test(textSample)) {
+    throw new BadRequestException('Executable or embedded script content is not allowed');
+  }
+
+  return ext === '.csv' ? 'text/csv' : 'text/plain';
 }
 
 @Injectable()
@@ -268,12 +307,10 @@ export class TenantsService {
       throw new BadRequestException('Attachment must be non-empty and at most 10 MB');
     }
 
-    const detected = await fileTypeFromBuffer(new Uint8Array(buffer));
-    const mimeType = detected?.mime ?? 'application/octet-stream';
-
     const tenantDir = path.join(this.resolveDocumentsRoot(), tenantId);
     await mkdir(tenantDir, { recursive: true });
     const safeName = sanitizeAttachmentName(input.fileName);
+    const mimeType = await resolveVerifiedAttachmentMime(buffer, safeName);
     const stampedName = `${Date.now()}-${safeName}`;
     const storedPath = path.join(tenantDir, stampedName);
     await writeFile(storedPath, buffer);

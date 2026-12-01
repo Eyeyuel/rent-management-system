@@ -10,7 +10,16 @@ export const DATABASE_FILENAME = 'app.db';
 
 export const API_HEADERS = {
   appToken: 'x-app-token',
+  locale: 'x-app-locale',
 } as const;
+
+export const SUPPORTED_LANGUAGES = [
+  { code: 'en', label: 'English', nativeLabel: 'English', intlLocale: 'en-US' },
+  { code: 'am', label: 'Amharic', nativeLabel: 'አማርኛ', intlLocale: 'am-ET' },
+  { code: 'ti', label: 'Tigrinya', nativeLabel: 'ትግርኛ', intlLocale: 'ti-ER' },
+] as const;
+
+export const DEFAULT_LANGUAGE = 'en' as const;
 
 export const SQLITE_PRAGMAS = {
   journalMode: 'WAL',

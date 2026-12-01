@@ -1,5 +1,6 @@
 import { type ButtonProps, Typography } from '@mui/material';
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
 import { useZodForm } from '../hooks/useZodForm.ts';
 import { FormDialog } from './form/FormDialog.tsx';
@@ -26,11 +27,13 @@ export function ConfirmReasonDialog({
   description,
   confirmLabel,
   confirmColor = 'error',
-  reasonLabel = 'Reason',
+  reasonLabel,
   schema,
   onClose,
   onConfirm,
 }: ConfirmReasonDialogProps) {
+  const { t } = useTranslation('common');
+  const resolvedReasonLabel = reasonLabel ?? t('labels.reason');
   const {
     control,
     handleSubmit,
@@ -61,7 +64,7 @@ export function ConfirmReasonDialog({
           {description}
         </Typography>
       ) : null}
-      <FormTextField name="reason" control={control} label={reasonLabel} required />
+      <FormTextField name="reason" control={control} label={resolvedReasonLabel} required />
     </FormDialog>
   );
 }

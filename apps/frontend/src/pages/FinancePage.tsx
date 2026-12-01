@@ -10,11 +10,12 @@ import type {
   PaymentEntryRecord,
   RentChargeRecord,
 } from '@rent/shared-types';
-import { formatCents, formatDisplayDate } from '@rent/shared-utils';
+import { formatDisplayDate } from '@rent/shared-utils';
 import { reversePaymentSchema, voidExpenseSchema } from '@rent/shared-validation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LegacyColumnDef } from '@tanstack/react-table/legacy';
 import { useCallback, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ConfirmReasonDialog,
   DataTable,
@@ -31,6 +32,7 @@ import {
   type PaymentDialogPreset,
   RecordPaymentDialog,
 } from '../features/finance/RecordPaymentDialog.tsx';
+import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
 import { financeService } from '../services/finance.service.ts';
 import { invalidateFinanceGraph, queryKeys } from '../services/query-keys.ts';
@@ -40,6 +42,8 @@ import { useAppStore } from '../stores/app-store.ts';
 import { printPdfViaDesktop } from '../utils/desktop-files.ts';
 
 export function FinancePage() {
+  const { t } = useTranslation(['finance', 'common']);
+  const formatMoney = useFormatMoney();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const userRole = useAppStore((s) => s.currentUser?.role);
@@ -85,12 +89,19 @@ export function FinancePage() {
     try {
       const res = await financeService.generateCharges({ periodMonth });
       showToast(
-        `Generated ${res.createdCount} charges for ${periodMonth} (${res.skippedCount} skipped)`,
+        t('finance:toasts.generatedCharges', {
+          createdCount: res.createdCount,
+          periodMonth,
+          skippedCount: res.skippedCount,
+        }),
         'success',
       );
       await refreshFinance();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to generate charges', 'error');
+      showToast(
+        err instanceof Error ? err.message : t('finance:toasts.generateChargesError'),
+        'error',
+      );
     }
   };
 
@@ -100,40 +111,43 @@ export function FinancePage() {
         const payload = await financeService.getReceiptHtml(entry.id);
         await printPdfViaDesktop(payload, showToast);
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Unable to render receipt', 'error');
+        showToast(
+          err instanceof Error ? err.message : t('finance:toasts.unableToRenderReceipt'),
+          'error',
+        );
       }
     },
-    [showToast],
+    [showToast, t],
   );
 
   const chargeColumns = useMemo<Array<LegacyColumnDef<RentChargeRecord, unknown>>>(
     () => [
-      { accessorKey: 'periodMonth', header: 'Period' },
-      { accessorKey: 'leaseNumber', header: 'Lease #' },
-      { accessorKey: 'tenantName', header: 'Tenant' },
-      { accessorKey: 'roomNumber', header: 'Room' },
+      { accessorKey: 'periodMonth', header: t('finance:columns.period') },
+      { accessorKey: 'leaseNumber', header: t('finance:columns.leaseNumber') },
+      { accessorKey: 'tenantName', header: t('finance:columns.tenant') },
+      { accessorKey: 'roomNumber', header: t('finance:columns.room') },
       {
         accessorKey: 'amountCents',
-        header: 'Billed',
-        cell: (i) => formatCents(i.getValue<number>()),
+        header: t('finance:columns.billed'),
+        cell: (i) => formatMoney(i.getValue<number>()),
       },
       {
         accessorKey: 'outstandingCents',
-        header: 'Outstanding',
-        cell: (i) => formatCents(i.getValue<number>()),
+        header: t('finance:columns.outstanding'),
+        cell: (i) => formatMoney(i.getValue<number>()),
       },
       {
         accessorKey: 'status',
-        header: 'Status',
+        header: t('finance:columns.status'),
         cell: (i) => <StatusChip status={i.getValue<ChargeStatus>()} />,
       },
       {
         id: 'pay',
-        header: 'Pay',
+        header: t('finance:columns.pay'),
         enableSorting: false,
         cell: (info) => {
           const ch = info.row.original;
-          if (ch.status === 'PAID' || ch.status === 'VOID') return 'Settled';
+          if (ch.status === 'PAID' || ch.status === 'VOID') return t('common:actions.settled');
           return (
             <Button
               size="small"
@@ -147,51 +161,58 @@ export function FinancePage() {
                 setPaymentDialogOpen(true);
               }}
             >
-              Pay
+              {t('common:actions.pay')}
             </Button>
           );
         },
       },
     ],
-    [],
+    [formatMoney, t],
   );
 
   const ledgerColumns = useMemo<Array<LegacyColumnDef<PaymentEntryRecord, unknown>>>(
     () => [
-      { accessorKey: 'entryNumber', header: 'Entry #' },
+      { accessorKey: 'entryNumber', header: t('finance:columns.entryNumber') },
       {
         accessorKey: 'entryType',
-        header: 'Type',
+        header: t('finance:columns.type'),
         cell: (i) => <StatusChip status={i.getValue<PaymentEntryRecord['entryType']>()} />,
       },
-      { accessorKey: 'tenantName', header: 'Tenant' },
-      { accessorKey: 'leaseNumber', header: 'Lease #' },
-      { accessorKey: 'paymentMethod', header: 'Method' },
+      { accessorKey: 'tenantName', header: t('finance:columns.tenant') },
+      { accessorKey: 'leaseNumber', header: t('finance:columns.leaseNumber') },
+      {
+        accessorKey: 'paymentMethod',
+        header: t('finance:columns.method'),
+        cell: (i) => {
+          const method = i.getValue<PaymentEntryRecord['paymentMethod']>();
+          return t(`common:status.${method}`, method);
+        },
+      },
       {
         accessorKey: 'amountCents',
-        header: 'Amount',
-        cell: (i) => formatCents(i.getValue<number>()),
+        header: t('finance:columns.amount'),
+        cell: (i) => formatMoney(i.getValue<number>()),
       },
       {
         accessorKey: 'paidAt',
-        header: 'Date',
+        header: t('finance:columns.date'),
         cell: (i) => formatDisplayDate(i.getValue<string>()),
       },
       {
         id: 'actions',
-        header: 'Actions',
+        header: t('finance:columns.actions'),
         enableSorting: false,
         cell: (info) => {
           const entry = info.row.original;
           return (
             <Stack direction="row" spacing={0.5}>
-              <Tooltip title="Print PDF Receipt">
+              <Tooltip title={t('finance:tooltips.printReceipt')}>
                 <IconButton size="small" onClick={() => void handlePrintReceipt(entry)}>
                   <PrintOutlinedIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
               {canAdjust && entry.entryType === 'PAYMENT' && !entry.isReversed ? (
-                <Tooltip title="Post Reversal (Append-Only)">
+                <Tooltip title={t('finance:tooltips.postReversal')}>
                   <IconButton size="small" color="error" onClick={() => setReverseTarget(entry)}>
                     <UndoIcon fontSize="small" />
                   </IconButton>
@@ -202,45 +223,45 @@ export function FinancePage() {
         },
       },
     ],
-    [canAdjust, handlePrintReceipt],
+    [canAdjust, formatMoney, handlePrintReceipt, t],
   );
 
   const expenseColumns = useMemo<Array<LegacyColumnDef<ExpenseRecord, unknown>>>(
     () => [
-      { accessorKey: 'expenseNumber', header: 'Ref #' },
-      { accessorKey: 'title', header: 'Title' },
-      { accessorKey: 'category', header: 'Category' },
+      { accessorKey: 'expenseNumber', header: t('finance:columns.refNumber') },
+      { accessorKey: 'title', header: t('finance:columns.title') },
+      { accessorKey: 'category', header: t('finance:columns.category') },
       {
         accessorKey: 'buildingName',
-        header: 'Building',
-        cell: (i) => i.getValue<string | null>() ?? 'General',
+        header: t('finance:columns.building'),
+        cell: (i) => i.getValue<string | null>() ?? t('common:labels.general'),
       },
       {
         accessorKey: 'amountCents',
-        header: 'Amount',
-        cell: (i) => formatCents(i.getValue<number>()),
+        header: t('finance:columns.amount'),
+        cell: (i) => formatMoney(i.getValue<number>()),
       },
       {
         accessorKey: 'expenseDate',
-        header: 'Date',
+        header: t('finance:columns.date'),
         cell: (i) => formatDisplayDate(i.getValue<string>()),
       },
       {
         accessorKey: 'isVoided',
-        header: 'Status',
+        header: t('finance:columns.status'),
         cell: (i) => <StatusChip status={i.getValue<boolean>() ? 'VOIDED' : 'POSTED'} />,
       },
       ...(canAdjust
         ? [
             {
               id: 'actions',
-              header: 'Void',
+              header: t('finance:columns.void'),
               enableSorting: false,
               cell: (info) =>
                 info.row.original.isVoided ? (
-                  '—'
+                  t('common:labels.notAvailable')
                 ) : (
-                  <Tooltip title="Void expense">
+                  <Tooltip title={t('finance:tooltips.voidExpense')}>
                     <IconButton
                       size="small"
                       color="error"
@@ -254,17 +275,21 @@ export function FinancePage() {
           ]
         : []),
     ],
-    [canAdjust],
+    [canAdjust, formatMoney, t],
   );
 
   if (overviewQuery.isLoading || chargesQuery.isLoading) {
-    return <LoadingState message="Loading financial ledger..." />;
+    return <LoadingState message={t('finance:loading')} />;
   }
   if (overviewQuery.isError) {
     return (
       <ErrorState
-        title="Unable to load financial data"
-        message={overviewQuery.error instanceof Error ? overviewQuery.error.message : 'Error'}
+        title={t('finance:loadError')}
+        message={
+          overviewQuery.error instanceof Error
+            ? overviewQuery.error.message
+            : t('common:states.somethingWentWrong')
+        }
         onRetry={() => void overviewQuery.refetch()}
       />
     );
@@ -277,20 +302,20 @@ export function FinancePage() {
   return (
     <Stack spacing={3}>
       <PageHeader
-        title="Payments & Financial Ledger"
-        subtitle="Monthly rent billing, append-only payment & reversal ledger, PDF receipts, and operating expenses."
+        title={t('finance:title')}
+        subtitle={t('finance:subtitle')}
         actions={
           <>
             <TextField
               size="small"
               type="month"
-              label="Billing Month"
+              label={t('finance:billingMonth')}
               value={periodMonth}
               onChange={(e) => setPeriodMonth(e.target.value)}
               slotProps={{ inputLabel: { shrink: true } }}
             />
             <Button variant="outlined" onClick={() => void handleGenerateCharges()}>
-              Generate Charges
+              {t('finance:generateCharges')}
             </Button>
             <Button
               variant="contained"
@@ -301,7 +326,7 @@ export function FinancePage() {
                 setPaymentDialogOpen(true);
               }}
             >
-              Record Payment
+              {t('finance:recordPayment')}
             </Button>
             <Button
               variant="outlined"
@@ -309,7 +334,7 @@ export function FinancePage() {
               startIcon={<AddIcon />}
               onClick={() => setExpenseDialogOpen(true)}
             >
-              Record Expense
+              {t('finance:recordExpense')}
             </Button>
             {canAdjust ? (
               <Button
@@ -317,7 +342,7 @@ export function FinancePage() {
                 disabled={leases.length === 0}
                 onClick={() => setAdjustmentDialogOpen(true)}
               >
-                Post Adjustment
+                {t('finance:postAdjustment')}
               </Button>
             ) : null}
           </>
@@ -327,28 +352,37 @@ export function FinancePage() {
       {overview ? <FinanceKpiStrip overview={overview} /> : null}
 
       <Tabs value={tab} onChange={(_e, next: 'charges' | 'ledger' | 'expenses') => setTab(next)}>
-        <Tab value="charges" label={`Rent Charges (${chargesQuery.data?.total ?? 0})`} />
-        <Tab value="ledger" label={`Ledger Entries (${paymentsQuery.data?.total ?? 0})`} />
-        <Tab value="expenses" label={`Expenses (${expensesQuery.data?.total ?? 0})`} />
+        <Tab
+          value="charges"
+          label={t('finance:tabs.charges', { count: chargesQuery.data?.total ?? 0 })}
+        />
+        <Tab
+          value="ledger"
+          label={t('finance:tabs.ledger', { count: paymentsQuery.data?.total ?? 0 })}
+        />
+        <Tab
+          value="expenses"
+          label={t('finance:tabs.expenses', { count: expensesQuery.data?.total ?? 0 })}
+        />
       </Tabs>
 
       {tab === 'charges' ? (
         <DataTable
           data={chargesQuery.data?.items ?? []}
           columns={chargeColumns}
-          searchPlaceholder="Search charges by lease, period, or tenant..."
+          searchPlaceholder={t('finance:searchCharges')}
         />
       ) : tab === 'ledger' ? (
         <DataTable
           data={paymentsQuery.data?.items ?? []}
           columns={ledgerColumns}
-          searchPlaceholder="Search ledger by entry #, reference, or tenant..."
+          searchPlaceholder={t('finance:searchLedger')}
         />
       ) : (
         <DataTable
           data={expensesQuery.data?.items ?? []}
           columns={expenseColumns}
-          searchPlaceholder="Search expenses by title, category, or vendor..."
+          searchPlaceholder={t('finance:searchExpenses')}
         />
       )}
 
@@ -379,41 +413,52 @@ export function FinancePage() {
 
       <ConfirmReasonDialog
         open={Boolean(reverseTarget)}
-        title={`Reverse Entry ${reverseTarget?.entryNumber ?? ''}`}
-        description={`Historical payments are immutable. This creates an offsetting negative ledger reversal entry for ${reverseTarget ? formatCents(reverseTarget.amountCents) : ''}.`}
-        confirmLabel="Append Reversal Entry"
-        reasonLabel="Reversal Reason"
+        title={t('finance:reverse.title', { entryNumber: reverseTarget?.entryNumber ?? '' })}
+        description={t('finance:reverse.description', {
+          amount: reverseTarget ? formatMoney(reverseTarget.amountCents) : '',
+        })}
+        confirmLabel={t('finance:reverse.confirmLabel')}
+        reasonLabel={t('finance:reverse.reasonLabel')}
         schema={reversePaymentSchema}
         onClose={() => setReverseTarget(null)}
         onConfirm={async ({ reason }) => {
           if (!reverseTarget) return;
           try {
             await financeService.reversePayment(reverseTarget.id, { reason });
-            showToast(`Posted reversal for ${reverseTarget.entryNumber}`, 'success');
+            showToast(
+              t('finance:toasts.reversedEntry', { entryNumber: reverseTarget.entryNumber }),
+              'success',
+            );
             setReverseTarget(null);
             await refreshFinance();
           } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Unable to post reversal', 'error');
+            showToast(
+              err instanceof Error ? err.message : t('finance:toasts.reverseError'),
+              'error',
+            );
           }
         }}
       />
 
       <ConfirmReasonDialog
         open={Boolean(voidTarget)}
-        title={`Void Expense ${voidTarget?.expenseNumber ?? ''}`}
-        confirmLabel="Void Expense"
-        reasonLabel="Void Reason"
+        title={t('finance:voidExpense.title', { expenseNumber: voidTarget?.expenseNumber ?? '' })}
+        confirmLabel={t('finance:voidExpense.confirmLabel')}
+        reasonLabel={t('finance:voidExpense.reasonLabel')}
         schema={voidExpenseSchema}
         onClose={() => setVoidTarget(null)}
         onConfirm={async ({ reason }) => {
           if (!voidTarget) return;
           try {
             await financeService.voidExpense(voidTarget.id, { reason });
-            showToast(`Voided ${voidTarget.expenseNumber}`, 'success');
+            showToast(
+              t('finance:toasts.voidedExpense', { expenseNumber: voidTarget.expenseNumber }),
+              'success',
+            );
             setVoidTarget(null);
             await refreshFinance();
           } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Unable to void expense', 'error');
+            showToast(err instanceof Error ? err.message : t('finance:toasts.voidError'), 'error');
           }
         }}
       />

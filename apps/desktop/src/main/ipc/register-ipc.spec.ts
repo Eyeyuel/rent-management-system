@@ -1,6 +1,11 @@
 import path from 'node:path';
 import { ensureUserDataDirectories } from '../lifecycle/user-data.js';
-import { isAllowedOpenPath, isWithinAllowedDirectories } from './register-ipc.js';
+import {
+  isAllowedOpenPath,
+  isBlockedExecutablePath,
+  isTrustedIpcUrl,
+  isWithinAllowedDirectories,
+} from './register-ipc.js';
 
 describe('isWithinAllowedDirectories & isAllowedOpenPath', () => {
   it('allows paths inside exports/documents/backups and blocks traversal outside', () => {
@@ -22,5 +27,22 @@ describe('isWithinAllowedDirectories & isAllowedOpenPath', () => {
 
     expect(isAllowedOpenPath('/home/user/Desktop/statement.pdf', allowed, approved)).toBe(true);
     expect(isAllowedOpenPath('/home/user/Desktop/other.pdf', allowed, approved)).toBe(false);
+  });
+
+  it('validates trusted IPC origins and blocks dangerous executable extensions', () => {
+    expect(isTrustedIpcUrl('file:///app/index.html', true)).toBe(true);
+    expect(
+      isTrustedIpcUrl('http://127.0.0.1:5173/#/buildings', false, 'http://127.0.0.1:5173'),
+    ).toBe(true);
+    expect(isTrustedIpcUrl('https://evil.example/payload', false, 'http://127.0.0.1:5173')).toBe(
+      false,
+    );
+    expect(isTrustedIpcUrl('http://127.0.0.1:5173', true, 'http://127.0.0.1:5173')).toBe(false);
+    expect(isTrustedIpcUrl(undefined, true)).toBe(false);
+
+    expect(isBlockedExecutablePath('/tmp/exports/installer.exe')).toBe(true);
+    expect(isBlockedExecutablePath('/tmp/exports/script.ps1')).toBe(true);
+    expect(isBlockedExecutablePath('/tmp/exports/statement.pdf')).toBe(false);
+    expect(isBlockedExecutablePath('/tmp/exports/report.xlsx')).toBe(false);
   });
 });

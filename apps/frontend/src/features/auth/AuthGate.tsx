@@ -3,13 +3,15 @@ import { Box, Card, CardContent, Container, Stack, Typography } from '@mui/mater
 import { APP_CONFIG } from '@rent/shared-config';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { ErrorState, LoadingState } from '../../components/index.ts';
+import { useTranslation } from 'react-i18next';
+import { ErrorState, LanguageSwitcher, LoadingState } from '../../components/index.ts';
 import { authService } from '../../services/auth.service.ts';
 import { useAppStore } from '../../stores/app-store.ts';
 import { LoginForm } from './LoginForm.tsx';
 import { SetupAdminForm } from './SetupAdminForm.tsx';
 
 export function AuthGate({ children }: { children: ReactNode }) {
+  const { t } = useTranslation('auth');
   const queryClient = useQueryClient();
   const sessionToken = useAppStore((state) => state.sessionToken);
   const currentUser = useAppStore((state) => state.currentUser);
@@ -42,51 +44,58 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <Card variant="outlined" sx={{ p: 3 }}>
           <CardContent>
             <Stack spacing={3}>
-              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-                <Box
-                  aria-hidden="true"
-                  sx={{
-                    width: '2.25rem',
-                    height: '2.25rem',
-                    flexShrink: 0,
-                    borderRadius: '999px',
-                    display: 'flex',
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                    backgroundImage:
-                      'linear-gradient(135deg, hsl(210, 98%, 60%) 0%, hsl(210, 100%, 35%) 100%)',
-                    color: 'hsla(210, 100%, 95%, 0.95)',
-                    border: '1px solid hsl(210, 100%, 55%)',
-                    boxShadow: 'inset 0 2px 5px rgba(255, 255, 255, 0.3)',
-                  }}
-                >
-                  <LockOutlinedIcon fontSize="small" />
-                </Box>
-                <Box>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                    {APP_CONFIG.name}
-                  </Typography>
-                  <Typography variant="h2" component="h1">
-                    {setupQuery.isLoading
-                      ? 'Checking Workspace'
-                      : setupQuery.isError
-                        ? 'Connection Error'
-                        : setupQuery.data?.needsSetup
-                          ? 'Initial Admin Setup'
-                          : 'Sign In'}
-                  </Typography>
-                </Box>
+              <Stack
+                direction="row"
+                spacing={1.5}
+                sx={{ alignItems: 'center', justifyContent: 'space-between' }}
+              >
+                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
+                  <Box
+                    aria-hidden="true"
+                    sx={{
+                      width: '2.25rem',
+                      height: '2.25rem',
+                      flexShrink: 0,
+                      borderRadius: '999px',
+                      display: 'flex',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      backgroundImage:
+                        'linear-gradient(135deg, hsl(210, 98%, 60%) 0%, hsl(210, 100%, 35%) 100%)',
+                      color: 'hsla(210, 100%, 95%, 0.95)',
+                      border: '1px solid hsl(210, 100%, 55%)',
+                      boxShadow: 'inset 0 2px 5px rgba(255, 255, 255, 0.3)',
+                    }}
+                  >
+                    <LockOutlinedIcon fontSize="small" />
+                  </Box>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                      {APP_CONFIG.name}
+                    </Typography>
+                    <Typography variant="h2" component="h1">
+                      {setupQuery.isLoading
+                        ? t('checkingWorkspace')
+                        : setupQuery.isError
+                          ? t('connectionError')
+                          : setupQuery.data?.needsSetup
+                            ? t('initialAdminSetup')
+                            : t('signIn')}
+                    </Typography>
+                  </Box>
+                </Stack>
+                <LanguageSwitcher compact />
               </Stack>
 
-              {setupQuery.isLoading ? <LoadingState message="Checking workspace setup..." /> : null}
+              {setupQuery.isLoading ? <LoadingState message={t('checkingWorkspaceDesc')} /> : null}
 
               {setupQuery.isError ? (
                 <ErrorState
-                  title="Unable to reach local backend"
+                  title={t('unableToReachBackend')}
                   message={
                     setupQuery.error instanceof Error
                       ? setupQuery.error.message
-                      : 'Start the application desktop host to initialize the local database.'
+                      : t('startDesktopHost')
                   }
                   onRetry={() => void setupQuery.refetch()}
                 />
@@ -95,7 +104,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
               {setupQuery.data?.needsSetup ? (
                 <>
                   <Typography variant="body2" color="text.secondary">
-                    Create the first local administrator account to secure this workstation.
+                    {t('setupDescription')}
                   </Typography>
                   <SetupAdminForm
                     onCompleted={() => {

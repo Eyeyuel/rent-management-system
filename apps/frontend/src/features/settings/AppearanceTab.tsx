@@ -1,12 +1,28 @@
-import { Box, Button, Card, CardContent, Grid, Stack, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Grid,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { SUPPORTED_LANGUAGES } from '@rent/shared-config';
+import type { AppLanguage } from '@rent/shared-types';
+import { useTranslation } from 'react-i18next';
 import { type ThemePreference, useAppStore } from '../../stores/app-store.ts';
 import { THEME_PRESET_LIST } from '../../theme/tokens.ts';
 
 export function AppearanceTab() {
+  const { t } = useTranslation('settings');
   const themePreference = useAppStore((s) => s.themePreference);
   const setThemePreference = useAppStore((s) => s.setThemePreference);
   const themePreset = useAppStore((s) => s.themePreset);
   const setThemePreset = useAppStore((s) => s.setThemePreset);
+  const language = useAppStore((s) => s.language);
+  const setLanguage = useAppStore((s) => s.setLanguage);
 
   return (
     <Stack spacing={2.5}>
@@ -15,10 +31,39 @@ export function AppearanceTab() {
           <Stack spacing={2}>
             <Box>
               <Typography variant="h3" component="h2">
-                Color Mode
+                {t('appearance.languageTitle')}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Choose light, dark, or match your Windows/Linux desktop preference.
+                {t('appearance.languageSubtitle')}
+              </Typography>
+            </Box>
+            <TextField
+              select
+              size="small"
+              label={t('appearance.languageLabel')}
+              value={language}
+              onChange={(event) => setLanguage(event.target.value as AppLanguage)}
+              sx={{ maxWidth: 280 }}
+            >
+              {SUPPORTED_LANGUAGES.map((entry) => (
+                <MenuItem key={entry.code} value={entry.code}>
+                  {entry.nativeLabel} — {entry.label}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Stack>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent>
+          <Stack spacing={2}>
+            <Box>
+              <Typography variant="h3" component="h2">
+                {t('appearance.colorModeTitle')}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {t('appearance.colorModeSubtitle')}
               </Typography>
             </Box>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
@@ -29,10 +74,10 @@ export function AppearanceTab() {
                   onClick={() => setThemePreference(pref)}
                 >
                   {pref === 'system'
-                    ? 'System Default'
+                    ? t('appearance.modeSystem')
                     : pref === 'light'
-                      ? 'Light Mode'
-                      : 'Dark Mode'}
+                      ? t('appearance.modeLight')
+                      : t('appearance.modeDark')}
                 </Button>
               ))}
             </Stack>
@@ -45,10 +90,10 @@ export function AppearanceTab() {
           <Stack spacing={2}>
             <Box>
               <Typography variant="h3" component="h2">
-                Brand Theme Preset
+                {t('appearance.brandPresetTitle')}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Driven by centralized MUI CSS theme variables and tokens across every page.
+                {t('appearance.brandPresetSubtitle')}
               </Typography>
             </Box>
             <Grid container spacing={2}>

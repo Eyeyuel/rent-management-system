@@ -1,5 +1,6 @@
 import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import { Alert, AlertTitle, Button, Stack } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 
 interface ErrorStateProps {
   title?: string;
@@ -7,7 +8,10 @@ interface ErrorStateProps {
   onRetry?: () => void;
 }
 
-export function ErrorState({ title = 'Something went wrong', message, onRetry }: ErrorStateProps) {
+export function ErrorState({ title, message, onRetry }: ErrorStateProps) {
+  const { t } = useTranslation('common');
+  const resolvedTitle = title ?? t('states.somethingWentWrong');
+
   return (
     <Alert
       severity="error"
@@ -15,13 +19,13 @@ export function ErrorState({ title = 'Something went wrong', message, onRetry }:
       action={
         onRetry ? (
           <Button color="inherit" size="small" onClick={onRetry}>
-            Retry
+            {t('actions.retry')}
           </Button>
         ) : undefined
       }
     >
       <Stack spacing={0.5}>
-        <AlertTitle sx={{ mb: 0 }}>{title}</AlertTitle>
+        <AlertTitle sx={{ mb: 0 }}>{resolvedTitle}</AlertTitle>
         <span>{message}</span>
       </Stack>
     </Alert>

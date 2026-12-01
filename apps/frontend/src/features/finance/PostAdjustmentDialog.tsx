@@ -1,6 +1,7 @@
 import type { LeaseRecord } from '@rent/shared-types';
 import { type CreateAdjustmentInput, createAdjustmentSchema } from '@rent/shared-validation';
 import { useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
 import { FormDialog, FormSelectField, FormTextField, useToast } from '../../components/index.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
@@ -21,6 +22,7 @@ export function PostAdjustmentDialog({
   onClose,
   onSaved,
 }: PostAdjustmentDialogProps) {
+  const { t } = useTranslation('finance');
   const { showToast } = useToast();
   const {
     control,
@@ -56,19 +58,19 @@ export function PostAdjustmentDialog({
   const onSubmit = async (values: CreateAdjustmentInput) => {
     try {
       await financeService.createAdjustment(values);
-      showToast('Ledger adjustment entry appended', 'success');
+      showToast(t('toasts.adjustmentSaved'), 'success');
       onClose();
       await onSaved();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to post adjustment', 'error');
+      showToast(err instanceof Error ? err.message : t('toasts.adjustmentError'), 'error');
     }
   };
 
   return (
     <FormDialog
       open={open}
-      title="Post Append-Only Ledger Adjustment"
-      submitLabel="Post Adjustment"
+      title={t('form.postAdjustmentTitle')}
+      submitLabel={t('postAdjustment')}
       isSubmitting={isSubmitting}
       onClose={onClose}
       onSubmit={(event) => void handleSubmit(onSubmit)(event)}
@@ -76,19 +78,19 @@ export function PostAdjustmentDialog({
       <FormSelectField
         name="leaseId"
         control={control}
-        label="Lease"
+        label={t('form.lease')}
         options={leaseOptions}
         required
       />
       <FormTextField
         name="amount"
         control={control}
-        label="Adjustment Amount (ETB)"
+        label={t('form.adjustmentAmount')}
         type="number"
-        helperText="Positive increases credit/collected; negative reduces credit"
+        helperText={t('form.adjustmentHelper')}
         required
       />
-      <FormTextField name="reason" control={control} label="Reason" required />
+      <FormTextField name="reason" control={control} label={t('form.reason')} required />
     </FormDialog>
   );
 }
