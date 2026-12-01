@@ -1,0 +1,33 @@
+{
+  "name": "@rent/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "author": "Rent Management System",
+  "description": "Electron desktop host for Rent Management System",
+  "main": "dist/main/main.cjs",
+  "scripts": {
+    "build": "tsup",
+    "build:watch": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "prepare:package": "node scripts/prepare-packaging.mjs",
+    "package:dir": "pnpm prepare:package && electron-builder --dir -c.electronDist=node_modules/electron/dist --publish never",
+    "package:win": "pnpm prepare:package && electron-builder --win nsis --publish never",
+    "start": "electron .",
+    "start:dev": "node scripts/launch-dev.mjs"
+  },
+  "dependencies": {
+    "@rent/shared-config": "workspace:*",
+    "@rent/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "tsup": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,40 @@
+appId: com.rent.management
+productName: Rent Management System
+executableName: RentManagementSystem
+directories:
+  output: release
+  buildResources: resources
+asar: true
+asarUnpack:
+  - '**/*.node'
+  - '**/*.dll'
+npmRebuild: false
+afterPack: scripts/after-pack.cjs
+files:
+  - dist/**/*
+  - package.json
+extraResources:
+  - from: ../frontend/dist
+    to: frontend
+  - from: build-stage/backend/dist
+    to: backend/dist
+  - from: build-stage/backend/package.json
+    to: backend/package.json
+  - from: build-stage/prisma
+    to: prisma
+win:
+  target:
+    - nsis
+  icon: resources/icon.ico
+  artifactName: ${productName}-Setup-${version}.${ext}
+linux:
+  target:
+    - dir
+  icon: resources/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false

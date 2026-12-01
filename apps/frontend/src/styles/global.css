@@ -1,0 +1,98 @@
+@layer base, utilities;
+
+@layer base {
+  :root {
+    --app-scrollbar-thumb: var(--mui-palette-text-secondary, #7c8b9e);
+    --app-scrollbar-track: var(--mui-palette-background-paper, #eaeff5);
+
+    color-scheme: light dark;
+    accent-color: var(--mui-palette-primary-main);
+    scrollbar-color: var(--app-scrollbar-thumb) var(--app-scrollbar-track);
+    scrollbar-width: auto;
+  }
+
+  :root:has(> head > meta[name='color-scheme'][content='dark']) {
+    color-scheme: dark;
+  }
+
+  :root:has(> head > meta[name='color-scheme'][content='light']) {
+    color-scheme: light;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    font-family: var(--mui-font-body1, 'Inter', system-ui, -apple-system, sans-serif);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: var(--mui-palette-primary-main);
+    color: var(--mui-palette-primary-contrastText);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--mui-palette-primary-main);
+    outline-offset: 2px;
+  }
+
+  @supports not (scrollbar-color: auto) {
+    :root {
+      scrollbar-width: auto;
+    }
+
+    :root::-webkit-scrollbar {
+      width: 12px;
+      height: 12px;
+    }
+
+    :root::-webkit-scrollbar-thumb {
+      background-color: var(--app-scrollbar-thumb);
+      border-radius: 6px;
+    }
+
+    :root::-webkit-scrollbar-track {
+      background-color: var(--app-scrollbar-track);
+    }
+  }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .skip-link {
+    position: fixed;
+    inset-block-start: -100px;
+    inset-inline-start: 16px;
+    z-index: 2000;
+    padding: 8px 14px;
+    border: 1px solid var(--mui-palette-primary-dark);
+    border-radius: var(--mui-shape-borderRadius, 8px);
+    background-color: var(--mui-palette-primary-main);
+    color: var(--mui-palette-primary-contrastText);
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .skip-link:focus-visible {
+    inset-block-start: 12px;
+  }
+}
+
+@media (forced-colors: active) {
+  .skip-link {
+    background-color: Highlight;
+    color: HighlightText;
+    border-color: ButtonBorder;
+  }
+
+  :focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

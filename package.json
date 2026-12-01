@@ -1,0 +1,46 @@
+{
+  "name": "rent-management-system",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline-first Windows desktop Rent Management System",
+  "packageManager": "pnpm@10.17.1",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter \"./packages/*\" build && concurrently --kill-others --names \"frontend,backend,desktop,electron\" -c \"cyan,green,yellow,magenta\" \"pnpm --filter @rent/frontend dev\" \"pnpm --filter @rent/backend build:watch\" \"pnpm --filter @rent/desktop build:watch\" \"wait-on http-get://127.0.0.1:5173 apps/backend/dist/main.js apps/desktop/dist/main/main.cjs apps/desktop/dist/preload/index.cjs && pnpm --filter @rent/desktop start:dev\"",
+    "build": "pnpm -r --if-present build",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "prisma:generate": "prisma generate --schema=prisma/schema.prisma",
+    "prisma:migrate": "prisma migrate dev --schema=prisma/schema.prisma"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild",
+      "prisma",
+      "@prisma/client",
+      "@prisma/engines"
+    ]
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "concurrently": "^10.0.7",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "prisma": "^6.19.3",
+    "typescript": "catalog:",
+    "typescript-eslint": "^8.74.0",
+    "wait-on": "^9.5.1"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3"
+  }
+}

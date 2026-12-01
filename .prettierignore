@@ -1,0 +1,10 @@
+dist/
+build/
+build-stage/
+out/
+release/
+coverage/
+node_modules/
+pnpm-lock.yaml
+prisma/migrations/
+example/

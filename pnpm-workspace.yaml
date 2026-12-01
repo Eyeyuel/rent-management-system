@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+
+catalog:
+  date-fns: 4.4.0
+  tsup: ^8.5.1
+  typescript: ^5.9.3
+  zod: 4.6.7

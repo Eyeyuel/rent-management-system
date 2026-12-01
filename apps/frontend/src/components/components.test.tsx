@@ -1,0 +1,145 @@
+import { QueryClient } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { z } from 'zod';
+import { AppProviders } from '../app/AppProviders.tsx';
+import { useZodForm } from '../hooks/useZodForm.ts';
+import { ConfirmReasonDialog } from './ConfirmReasonDialog.tsx';
+import { FormDialog } from './form/FormDialog.tsx';
+import { FormSelectField } from './form/FormSelectField.tsx';
+import { FormTextField } from './form/FormTextField.tsx';
+import { StatusChip } from './StatusChip.tsx';
+
+function SampleFormDialogHost({
+  onSubmitted,
+}: {
+  onSubmitted: (values: { title: string; dueDate: string; method: string; secret: string }) => void;
+}) {
+  const schema = z.object({
+    title: z.string().trim().min(2, 'Title too short'),
+    dueDate: z.string().min(4),
+    method: z.string().min(1),
+    secret: z.string().min(1),
+  });
+
+  const { control, handleSubmit } = useZodForm(schema, {
+    defaultValues: {
+      title: '',
+      dueDate: '2026-12-01',
+      method: 'CASH',
+      secret: 'hunter2',
+    },
+  });
+
+  return (
+    <FormDialog
+      open
+      title="Sample Form Dialog"
+      submitLabel="Save Entry"
+      onClose={() => undefined}
+      onSubmit={(event) => void handleSubmit(onSubmitted)(event)}
+    >
+      <FormTextField name="title" control={control} label="Title" required />
+      <FormTextField name="dueDate" control={control} label="Due Date" type="date" />
+      <FormSelectField
+        name="method"
+        control={control}
+        label="Method"
+        options={[
+          { value: 'CASH', label: 'Cash' },
+          { value: 'BANK', label: 'Bank Transfer' },
+        ]}
+      />
+      <FormTextField
+        name="secret"
+        control={control}
+        label="Secret"
+        type="password"
+        enablePasswordToggle
+      />
+    </FormDialog>
+  );
+}
+
+describe('Shared Reusable UI & Form Primitives', () => {
+  it('renders StatusChip with semantic domain tones', () => {
+    render(
+      <AppProviders queryClient={new QueryClient()}>
+        <StatusChip status="VACANT" />
+        <StatusChip status="TERMINATED" />
+        <StatusChip status="PARTIAL" />
+      </AppProviders>,
+    );
+
+    expect(screen.getByText('VACANT').closest('.MuiChip-colorSuccess')).not.toBeNull();
+    expect(screen.getByText('TERMINATED').closest('.MuiChip-colorError')).not.toBeNull();
+    expect(screen.getByText('PARTIAL').closest('.MuiChip-colorInfo')).not.toBeNull();
+  });
+
+  it('validates ConfirmReasonDialog with Zod schema before invoking onConfirm', async () => {
+    const onConfirm = vi.fn().mockResolvedValue(undefined);
+    const schema = z.object({
+      reason: z.string().trim().min(3, 'Reason must be at least 3 characters'),
+    });
+
+    const user = userEvent.setup();
+    render(
+      <AppProviders queryClient={new QueryClient()}>
+        <ConfirmReasonDialog
+          open
+          title="Reverse Payment"
+          confirmLabel="Confirm Reversal"
+          schema={schema}
+          onClose={() => undefined}
+          onConfirm={onConfirm}
+        />
+      </AppProviders>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Confirm Reversal' }));
+    expect(await screen.findByText('Reason must be at least 3 characters')).toBeInTheDocument();
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText(/Reason/i), 'Duplicate slip');
+    await user.click(screen.getByRole('button', { name: 'Confirm Reversal' }));
+
+    await waitFor(() => {
+      expect(onConfirm).toHaveBeenCalledWith({ reason: 'Duplicate slip' }, expect.anything());
+    });
+  });
+
+  it('supports date label shrink, password toggle, select options, and form validation in FormDialog', async () => {
+    const onSubmitted = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <AppProviders queryClient={new QueryClient()}>
+        <SampleFormDialogHost onSubmitted={onSubmitted} />
+      </AppProviders>,
+    );
+
+    const secretInput = screen.getByLabelText('Secret') as HTMLInputElement;
+    expect(secretInput.type).toBe('password');
+    await user.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(secretInput.type).toBe('text');
+
+    await user.click(screen.getByRole('button', { name: 'Save Entry' }));
+    expect(await screen.findByText('Title too short')).toBeInTheDocument();
+    expect(onSubmitted).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText(/Title/i), 'Monthly Rent');
+    await user.click(screen.getByRole('button', { name: 'Save Entry' }));
+
+    await waitFor(() => {
+      expect(onSubmitted).toHaveBeenCalledWith(
+        {
+          title: 'Monthly Rent',
+          dueDate: '2026-12-01',
+          method: 'CASH',
+          secret: 'hunter2',
+        },
+        expect.anything(),
+      );
+    });
+  });
+});

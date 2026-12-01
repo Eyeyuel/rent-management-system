@@ -1,0 +1,264 @@
+import {
+  LEASE_STATUSES,
+  NOTIFICATION_CHANNELS,
+  PAYMENT_METHODS,
+  ROOM_STATUSES,
+  USER_ROLES,
+} from '@rent/shared-types';
+import { z } from 'zod';
+
+export const userRoleSchema = z.enum(USER_ROLES);
+export const roomStatusSchema = z.enum(ROOM_STATUSES);
+export const leaseStatusSchema = z.enum(LEASE_STATUSES);
+export const paymentMethodSchema = z.enum(PAYMENT_METHODS);
+export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
+
+const usernameSchema = z
+  .string()
+  .trim()
+  .min(3, 'Username must be at least 3 characters')
+  .max(50, 'Username must be at most 50 characters')
+  .regex(/^[a-zA-Z0-9._-]+$/, 'Username may only contain letters, numbers, ., _, and -');
+
+const passwordSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters')
+  .max(128, 'Password is too long');
+
+export const setupAdminSchema = z.object({
+  username: usernameSchema,
+  fullName: z.string().trim().min(2, 'Full name is required').max(120),
+  password: passwordSchema,
+});
+
+export const loginSchema = z.object({
+  username: z.string().trim().min(1, 'Username is required'),
+  password: z.string().min(1, 'Password is required'),
+});
+
+export const createUserSchema = z.object({
+  username: usernameSchema,
+  fullName: z.string().trim().min(2, 'Full name is required').max(120),
+  role: userRoleSchema,
+  password: passwordSchema,
+});
+
+export const updateUserSchema = z.object({
+  fullName: z.string().trim().min(2).max(120).optional(),
+  role: userRoleSchema.optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const resetUserPasswordSchema = z.object({
+  newPassword: passwordSchema,
+});
+
+export const paginationQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(25),
+  search: z.string().trim().optional(),
+});
+
+export const auditLogQuerySchema = paginationQuerySchema.extend({
+  entityType: z.string().trim().optional(),
+  action: z.string().trim().optional(),
+});
+
+export const createBuildingSchema = z.object({
+  name: z.string().trim().min(2, 'Building name is required').max(120),
+  code: z
+    .string()
+    .trim()
+    .min(2, 'Building code is required')
+    .max(20)
+    .regex(/^[A-Za-z0-9_-]+$/, 'Code may only contain letters, numbers, -, and _'),
+  address: z.string().trim().min(2, 'Address is required').max(250),
+  totalFloors: z.coerce.number().int().min(1).max(100).default(1),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export const updateBuildingSchema = createBuildingSchema.partial();
+
+export const createRoomSchema = z.object({
+  buildingId: z.string().trim().min(1, 'Building is required'),
+  roomNumber: z.string().trim().min(1, 'Room number is required').max(40),
+  floor: z.coerce.number().int().min(-5).max(100).default(1),
+  roomType: z.string().trim().min(1).max(60).default('Standard'),
+  monthlyRate: z.coerce.number().positive('Monthly rate must be greater than 0'),
+  status: roomStatusSchema.default('VACANT'),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export const updateRoomSchema = createRoomSchema.partial().omit({ buildingId: true });
+
+export const roomQuerySchema = paginationQuerySchema.extend({
+  buildingId: z.string().trim().optional(),
+  status: roomStatusSchema.optional(),
+});
+
+export const createTenantSchema = z.object({
+  fullName: z.string().trim().min(2, 'Tenant full name is required').max(140),
+  phone: z.string().trim().min(5, 'Phone number is required').max(40),
+  email: z.string().trim().email('Invalid email').or(z.literal('')).optional(),
+  idNumber: z.string().trim().max(80).optional(),
+  emergencyContact: z.string().trim().max(140).optional(),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export const updateTenantSchema = createTenantSchema.partial().extend({
+  isActive: z.boolean().optional(),
+});
+
+export const uploadTenantDocumentSchema = z.object({
+  fileName: z.string().trim().min(1, 'File name is required').max(200),
+  base64Data: z.string().min(1, 'File content is required'),
+});
+
+export const createLeaseSchema = z.object({
+  roomId: z.string().trim().min(1, 'Room is required'),
+  tenantId: z.string().trim().min(1, 'Tenant is required'),
+  startDate: z.string().trim().min(4, 'Start date is required'),
+  endDate: z.string().trim().min(4, 'End date is required'),
+  monthlyRent: z.coerce.number().positive('Monthly rent must be positive'),
+  deposit: z.coerce.number().min(0).default(0),
+  billingDay: z.coerce.number().int().min(1).max(28).default(1),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export const renewLeaseSchema = z.object({
+  newEndDate: z.string().trim().min(4, 'New end date is required'),
+  newMonthlyRent: z.coerce.number().positive().optional(),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export const terminateLeaseSchema = z.object({
+  reason: z.string().trim().min(2, 'Termination reason is required').max(300),
+  terminatedAt: z.string().trim().optional(),
+});
+
+export const leaseQuerySchema = paginationQuerySchema.extend({
+  status: leaseStatusSchema.optional(),
+  buildingId: z.string().trim().optional(),
+});
+
+export const generateChargesSchema = z.object({
+  periodMonth: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}$/, 'Period month must be YYYY-MM'),
+});
+
+export const recordPaymentSchema = z.object({
+  leaseId: z.string().trim().min(1, 'Lease is required'),
+  chargeId: z.string().trim().optional(),
+  amount: z.coerce.number().positive('Payment amount must be greater than 0'),
+  paymentMethod: paymentMethodSchema.default('CASH'),
+  referenceNumber: z.string().trim().max(100).optional(),
+  paidAt: z.string().trim().optional(),
+  reason: z.string().trim().max(300).optional(),
+});
+
+export const reversePaymentSchema = z.object({
+  reason: z.string().trim().min(3, 'Reversal reason is required').max(300),
+});
+
+export const createAdjustmentSchema = z.object({
+  leaseId: z.string().trim().min(1, 'Lease is required'),
+  chargeId: z.string().trim().optional(),
+  amount: z.coerce.number().refine((val) => val !== 0, 'Adjustment amount cannot be zero'),
+  reason: z.string().trim().min(3, 'Adjustment reason is required').max(300),
+});
+
+export const createExpenseSchema = z.object({
+  buildingId: z.string().trim().optional(),
+  title: z.string().trim().min(2, 'Expense title is required').max(140),
+  category: z.string().trim().min(2, 'Category is required').max(80),
+  amount: z.coerce.number().positive('Expense amount must be positive'),
+  expenseDate: z.string().trim().min(4, 'Expense date is required'),
+  vendor: z.string().trim().max(120).optional(),
+  receiptRef: z.string().trim().max(100).optional(),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export const voidExpenseSchema = z.object({
+  reason: z.string().trim().min(3, 'Void reason is required').max(300),
+});
+
+export const ledgerQuerySchema = paginationQuerySchema.extend({
+  leaseId: z.string().trim().optional(),
+});
+
+export const reportFilterSchema = z.object({
+  month: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}$/)
+    .optional(),
+  buildingId: z.string().trim().optional(),
+});
+
+export const reportKindSchema = z.enum([
+  'collection-summary',
+  'overdue-balances',
+  'building-occupancy',
+  'expense-statement',
+  'tenant-roster',
+]);
+
+export const exportDomainReportSchema = reportFilterSchema.extend({
+  kind: reportKindSchema,
+});
+
+export const leaseDocumentSchema = z.object({
+  leaseId: z.string().trim().min(1, 'Lease ID is required'),
+});
+
+export const createBackupSchema = z.object({
+  targetDirectory: z.string().trim().optional(),
+});
+
+export const restoreBackupSchema = z.object({
+  sourcePath: z.string().trim().min(1, 'Backup file path is required'),
+});
+
+export const sendNotificationPreviewSchema = z.object({
+  channel: notificationChannelSchema,
+  recipient: z.string().trim().min(2).max(160),
+  subject: z.string().trim().min(2).max(160),
+  message: z.string().trim().min(2).max(1000),
+  relatedEntity: z.string().trim().max(120).optional(),
+});
+
+export type SetupAdminInput = z.infer<typeof setupAdminSchema>;
+export type LoginInput = z.infer<typeof loginSchema>;
+export type CreateUserInput = z.infer<typeof createUserSchema>;
+export type UpdateUserInput = z.infer<typeof updateUserSchema>;
+export type ResetUserPasswordInput = z.infer<typeof resetUserPasswordSchema>;
+export type PaginationQuery = z.infer<typeof paginationQuerySchema>;
+export type AuditLogQuery = z.infer<typeof auditLogQuerySchema>;
+export type CreateBuildingInput = z.infer<typeof createBuildingSchema>;
+export type UpdateBuildingInput = z.infer<typeof updateBuildingSchema>;
+export type CreateRoomInput = z.infer<typeof createRoomSchema>;
+export type UpdateRoomInput = z.infer<typeof updateRoomSchema>;
+export type RoomQuery = z.infer<typeof roomQuerySchema>;
+export type CreateTenantInput = z.infer<typeof createTenantSchema>;
+export type UpdateTenantInput = z.infer<typeof updateTenantSchema>;
+export type UploadTenantDocumentInput = z.infer<typeof uploadTenantDocumentSchema>;
+export type CreateLeaseInput = z.infer<typeof createLeaseSchema>;
+export type RenewLeaseInput = z.infer<typeof renewLeaseSchema>;
+export type TerminateLeaseInput = z.infer<typeof terminateLeaseSchema>;
+export type LeaseQuery = z.infer<typeof leaseQuerySchema>;
+export type GenerateChargesInput = z.infer<typeof generateChargesSchema>;
+export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
+export type ReversePaymentInput = z.infer<typeof reversePaymentSchema>;
+export type CreateAdjustmentInput = z.infer<typeof createAdjustmentSchema>;
+export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
+export type VoidExpenseInput = z.infer<typeof voidExpenseSchema>;
+export type LedgerQuery = z.infer<typeof ledgerQuerySchema>;
+export type ReportFilterInput = z.infer<typeof reportFilterSchema>;
+export type ReportKind = z.infer<typeof reportKindSchema>;
+export type ExportDomainReportInput = z.infer<typeof exportDomainReportSchema>;
+export type LeaseDocumentInput = z.infer<typeof leaseDocumentSchema>;
+export type CreateBackupInput = z.infer<typeof createBackupSchema>;
+export type RestoreBackupInput = z.infer<typeof restoreBackupSchema>;
+export type SendNotificationPreviewInput = z.infer<typeof sendNotificationPreviewSchema>;

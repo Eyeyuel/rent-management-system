@@ -1,0 +1,301 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "windows"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  ACCOUNTANT
+  STAFF
+}
+
+enum RoomStatus {
+  VACANT
+  OCCUPIED
+  MAINTENANCE
+}
+
+enum LeaseStatus {
+  ACTIVE
+  ENDED
+  TERMINATED
+}
+
+enum ChargeStatus {
+  OPEN
+  PARTIAL
+  PAID
+  VOID
+}
+
+enum LedgerEntryType {
+  PAYMENT
+  REVERSAL
+  ADJUSTMENT
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  MOBILE_MONEY
+  CHECK
+}
+
+enum NotificationChannel {
+  SMS
+  EMAIL
+  IN_APP
+}
+
+enum NotificationStatus {
+  QUEUED
+  SKIPPED_OFFLINE
+  SENT
+  FAILED
+}
+
+model User {
+  id           String    @id @default(cuid())
+  username     String    @unique
+  fullName     String
+  passwordHash String
+  passwordSalt String
+  role         UserRole  @default(STAFF)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  sessions          Session[]
+  auditLogs         AuditLog[]
+  uploadedDocuments TenantDocument[]
+  recordedPayments  PaymentEntry[]
+  recordedExpenses  Expense[]
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  revokedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model SystemSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id                String   @id @default(cuid())
+  action            String
+  entityType        String
+  entityId          String?
+  metadata          String?
+  performedByUserId String?
+  createdAt         DateTime @default(now())
+
+  performedBy User? @relation(fields: [performedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([performedByUserId])
+  @@index([createdAt])
+}
+
+model Building {
+  id          String    @id @default(cuid())
+  name        String
+  code        String    @unique
+  address     String
+  totalFloors Int       @default(1)
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  rooms    Room[]
+  expenses Expense[]
+
+  @@index([name])
+}
+
+model Room {
+  id               String     @id @default(cuid())
+  buildingId       String
+  roomNumber       String
+  floor            Int        @default(1)
+  roomType         String     @default("Standard")
+  monthlyRateCents Int
+  status           RoomStatus @default(VACANT)
+  notes            String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  deletedAt        DateTime?
+
+  building Building @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  leases   Lease[]
+
+  @@unique([buildingId, roomNumber])
+  @@index([buildingId])
+  @@index([status])
+}
+
+model Tenant {
+  id               String    @id @default(cuid())
+  fullName         String
+  phone            String
+  email            String?
+  idNumber         String?
+  emergencyContact String?
+  notes            String?
+  isActive         Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  documents TenantDocument[]
+  leases    Lease[]
+
+  @@index([fullName])
+  @@index([phone])
+}
+
+model TenantDocument {
+  id               String   @id @default(cuid())
+  tenantId         String
+  fileName         String
+  storedPath       String
+  mimeType         String
+  sizeBytes        Int
+  uploadedByUserId String?
+  createdAt        DateTime @default(now())
+
+  tenant     Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  uploadedBy User?  @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+}
+
+model Lease {
+  id                String      @id @default(cuid())
+  leaseNumber       String      @unique
+  roomId            String
+  tenantId          String
+  startDate         DateTime
+  endDate           DateTime
+  monthlyRentCents  Int
+  depositCents      Int         @default(0)
+  billingDay        Int         @default(1)
+  status            LeaseStatus @default(ACTIVE)
+  notes             String?
+  terminatedAt      DateTime?
+  terminationReason String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  deletedAt         DateTime?
+
+  room     Room           @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  tenant   Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  charges  RentCharge[]
+  payments PaymentEntry[]
+
+  @@index([roomId])
+  @@index([tenantId])
+  @@index([status])
+}
+
+model RentCharge {
+  id          String       @id @default(cuid())
+  leaseId     String
+  periodMonth String
+  dueDate     DateTime
+  amountCents Int
+  status      ChargeStatus @default(OPEN)
+  notes       String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  lease    Lease          @relation(fields: [leaseId], references: [id], onDelete: Restrict)
+  payments PaymentEntry[]
+
+  @@unique([leaseId, periodMonth])
+  @@index([leaseId])
+  @@index([dueDate])
+  @@index([status])
+}
+
+model PaymentEntry {
+  id               String          @id @default(cuid())
+  entryNumber      String          @unique
+  entryType        LedgerEntryType @default(PAYMENT)
+  leaseId          String
+  chargeId         String?
+  relatedEntryId   String?
+  amountCents      Int
+  paymentMethod    PaymentMethod   @default(CASH)
+  referenceNumber  String?
+  paidAt           DateTime        @default(now())
+  reason           String?
+  recordedByUserId String?
+  createdAt        DateTime        @default(now())
+
+  lease        Lease          @relation(fields: [leaseId], references: [id], onDelete: Restrict)
+  charge       RentCharge?    @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+  relatedEntry PaymentEntry?  @relation("LedgerReversals", fields: [relatedEntryId], references: [id], onDelete: Restrict)
+  reversals    PaymentEntry[] @relation("LedgerReversals")
+  recordedBy   User?          @relation(fields: [recordedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([leaseId])
+  @@index([chargeId])
+  @@index([relatedEntryId])
+  @@index([paidAt])
+}
+
+model Expense {
+  id               String    @id @default(cuid())
+  expenseNumber    String    @unique
+  buildingId       String?
+  title            String
+  category         String
+  amountCents      Int
+  expenseDate      DateTime
+  vendor           String?
+  receiptRef       String?
+  notes            String?
+  isVoided         Boolean   @default(false)
+  voidReason       String?
+  voidedAt         DateTime?
+  recordedByUserId String?
+  createdAt        DateTime  @default(now())
+
+  building   Building? @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  recordedBy User?     @relation(fields: [recordedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([buildingId])
+  @@index([expenseDate])
+  @@index([category])
+}
+
+model NotificationLog {
+  id            String              @id @default(cuid())
+  channel       NotificationChannel
+  recipient     String
+  subject       String
+  message       String
+  status        NotificationStatus  @default(SKIPPED_OFFLINE)
+  relatedEntity String?
+  createdAt     DateTime            @default(now())
+
+  @@index([createdAt])
+}

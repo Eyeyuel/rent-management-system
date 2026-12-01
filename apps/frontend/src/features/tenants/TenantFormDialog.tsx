@@ -1,0 +1,82 @@
+import type { TenantRecord } from '@rent/shared-types';
+import { type CreateTenantInput, createTenantSchema } from '@rent/shared-validation';
+import { useEffect } from 'react';
+import { FormDialog, FormTextField, useToast } from '../../components/index.ts';
+import { useZodForm } from '../../hooks/useZodForm.ts';
+import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
+
+interface TenantFormDialogProps {
+  open: boolean;
+  editingTenant: TenantRecord | null;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}
+
+export function TenantFormDialog({ open, editingTenant, onClose, onSaved }: TenantFormDialogProps) {
+  const { showToast } = useToast();
+  const {
+    control,
+    handleSubmit,
+    reset,
+    formState: { isSubmitting },
+  } = useZodForm(createTenantSchema, {
+    defaultValues: {
+      fullName: '',
+      phone: '',
+      email: '',
+      idNumber: '',
+    },
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    reset(
+      editingTenant
+        ? {
+            fullName: editingTenant.fullName,
+            phone: editingTenant.phone,
+            email: editingTenant.email ?? '',
+            idNumber: editingTenant.idNumber ?? '',
+          }
+        : { fullName: '', phone: '', email: '', idNumber: '' },
+    );
+  }, [editingTenant, open, reset]);
+
+  const onSubmit = async (values: CreateTenantInput) => {
+    try {
+      const payload = {
+        fullName: values.fullName,
+        phone: values.phone,
+        email: values.email ?? '',
+        idNumber: values.idNumber || undefined,
+      };
+      if (editingTenant) {
+        await tenantsLeasesService.updateTenant(editingTenant.id, payload);
+        showToast('Tenant updated', 'success');
+      } else {
+        await tenantsLeasesService.createTenant(payload);
+        showToast('Tenant registered', 'success');
+      }
+      onClose();
+      await onSaved();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to save tenant', 'error');
+    }
+  };
+
+  return (
+    <FormDialog
+      open={open}
+      title={editingTenant ? `Edit ${editingTenant.fullName}` : 'Add Tenant'}
+      submitLabel={editingTenant ? 'Save Changes' : 'Save Tenant'}
+      isSubmitting={isSubmitting}
+      onClose={onClose}
+      onSubmit={(event) => void handleSubmit(onSubmit)(event)}
+    >
+      <FormTextField name="fullName" control={control} label="Full Name" required />
+      <FormTextField name="phone" control={control} label="Phone" required />
+      <FormTextField name="email" control={control} label="Email" />
+      <FormTextField name="idNumber" control={control} label="ID / Passport Number" />
+    </FormDialog>
+  );
+}
