@@ -47,6 +47,7 @@ export function FinancePage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const userRole = useAppStore((s) => s.currentUser?.role);
+  const activeBuildingId = useAppStore((s) => s.activeBuildingId);
   const canAdjust = hasRole(userRole, ['ADMIN', 'ACCOUNTANT']);
 
   const [tab, setTab] = useState<'charges' | 'ledger' | 'expenses'>('charges');
@@ -59,24 +60,44 @@ export function FinancePage() {
   const [voidTarget, setVoidTarget] = useState<ExpenseRecord | null>(null);
 
   const overviewQuery = useQuery({
-    queryKey: queryKeys.financeOverview,
-    queryFn: () => financeService.getOverview(),
+    queryKey: queryKeys.financeOverview(activeBuildingId),
+    queryFn: () => financeService.getOverview(activeBuildingId || undefined),
   });
   const chargesQuery = useQuery({
-    queryKey: queryKeys.financeCharges,
-    queryFn: () => financeService.listCharges({ page: 1, pageSize: 200 }),
+    queryKey: queryKeys.financeCharges(activeBuildingId),
+    queryFn: () =>
+      financeService.listCharges({
+        page: 1,
+        pageSize: 200,
+        buildingId: activeBuildingId || undefined,
+      }),
   });
   const paymentsQuery = useQuery({
-    queryKey: queryKeys.financePayments,
-    queryFn: () => financeService.listPayments({ page: 1, pageSize: 200 }),
+    queryKey: queryKeys.financePayments(activeBuildingId),
+    queryFn: () =>
+      financeService.listPayments({
+        page: 1,
+        pageSize: 200,
+        buildingId: activeBuildingId || undefined,
+      }),
   });
   const expensesQuery = useQuery({
-    queryKey: queryKeys.financeExpenses,
-    queryFn: () => financeService.listExpenses({ page: 1, pageSize: 200 }),
+    queryKey: queryKeys.financeExpenses(activeBuildingId),
+    queryFn: () =>
+      financeService.listExpenses({
+        page: 1,
+        pageSize: 200,
+        buildingId: activeBuildingId || undefined,
+      }),
   });
   const leasesQuery = useQuery({
-    queryKey: queryKeys.leases,
-    queryFn: () => tenantsLeasesService.listLeases({ page: 1, pageSize: 200 }),
+    queryKey: queryKeys.leases(activeBuildingId),
+    queryFn: () =>
+      tenantsLeasesService.listLeases({
+        page: 1,
+        pageSize: 200,
+        buildingId: activeBuildingId || undefined,
+      }),
   });
   const buildingsQuery = useQuery({
     queryKey: queryKeys.buildings,
@@ -87,7 +108,10 @@ export function FinancePage() {
 
   const handleGenerateCharges = async () => {
     try {
-      const res = await financeService.generateCharges({ periodMonth });
+      const res = await financeService.generateCharges({
+        periodMonth,
+        buildingId: activeBuildingId || undefined,
+      });
       showToast(
         t('finance:toasts.generatedCharges', {
           createdCount: res.createdCount,
@@ -400,6 +424,7 @@ export function FinancePage() {
       <RecordExpenseDialog
         open={expenseDialogOpen}
         buildings={buildings}
+        defaultBuildingId={activeBuildingId ?? ''}
         onClose={() => setExpenseDialogOpen(false)}
         onSaved={refreshFinance}
       />

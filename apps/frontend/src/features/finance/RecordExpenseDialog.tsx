@@ -12,6 +12,7 @@ type ExpenseFormInput = z.input<typeof createExpenseSchema>;
 interface RecordExpenseDialogProps {
   open: boolean;
   buildings: BuildingRecord[];
+  defaultBuildingId?: string;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }
@@ -19,6 +20,7 @@ interface RecordExpenseDialogProps {
 export function RecordExpenseDialog({
   open,
   buildings,
+  defaultBuildingId = '',
   onClose,
   onSaved,
 }: RecordExpenseDialogProps) {
@@ -31,7 +33,7 @@ export function RecordExpenseDialog({
     formState: { isSubmitting },
   } = useZodForm<CreateExpenseInput, ExpenseFormInput>(createExpenseSchema, {
     defaultValues: {
-      buildingId: '',
+      buildingId: defaultBuildingId,
       title: '',
       category: 'Maintenance',
       amount: '',
@@ -43,14 +45,14 @@ export function RecordExpenseDialog({
   useEffect(() => {
     if (!open) return;
     reset({
-      buildingId: '',
+      buildingId: defaultBuildingId,
       title: '',
       category: 'Maintenance',
       amount: '',
       expenseDate: '',
       vendor: '',
     });
-  }, [open, reset]);
+  }, [defaultBuildingId, open, reset]);
 
   const buildingOptions = useMemo(
     () => buildings.map((b) => ({ value: b.id, label: `${b.code} — ${b.name}` })),

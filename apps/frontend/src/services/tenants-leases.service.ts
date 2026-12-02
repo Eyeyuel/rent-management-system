@@ -20,12 +20,14 @@ export const tenantsLeasesService = {
     params: {
       page?: number;
       pageSize?: number;
+      buildingId?: string;
       search?: string;
     } = {},
   ): Promise<PaginatedResult<TenantRecord>> {
     const query = new URLSearchParams();
     if (params.page) query.set('page', String(params.page));
     if (params.pageSize) query.set('pageSize', String(params.pageSize));
+    if (params.buildingId) query.set('buildingId', params.buildingId);
     if (params.search) query.set('search', params.search);
     const qs = query.toString();
     return apiRequest<PaginatedResult<TenantRecord>>(`/tenants${qs ? `?${qs}` : ''}`);

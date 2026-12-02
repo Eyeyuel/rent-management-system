@@ -9,11 +9,18 @@ import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
 interface TenantFormDialogProps {
   open: boolean;
   editingTenant: TenantRecord | null;
+  buildingId: string;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }
 
-export function TenantFormDialog({ open, editingTenant, onClose, onSaved }: TenantFormDialogProps) {
+export function TenantFormDialog({
+  open,
+  editingTenant,
+  buildingId,
+  onClose,
+  onSaved,
+}: TenantFormDialogProps) {
   const { t } = useTranslation('tenants');
   const { showToast } = useToast();
   const {
@@ -23,6 +30,7 @@ export function TenantFormDialog({ open, editingTenant, onClose, onSaved }: Tena
     formState: { isSubmitting },
   } = useZodForm(createTenantSchema, {
     defaultValues: {
+      buildingId,
       fullName: '',
       phone: '',
       email: '',
@@ -35,28 +43,34 @@ export function TenantFormDialog({ open, editingTenant, onClose, onSaved }: Tena
     reset(
       editingTenant
         ? {
+            buildingId: editingTenant.buildingId,
             fullName: editingTenant.fullName,
             phone: editingTenant.phone,
             email: editingTenant.email ?? '',
             idNumber: editingTenant.idNumber ?? '',
           }
-        : { fullName: '', phone: '', email: '', idNumber: '' },
+        : { buildingId, fullName: '', phone: '', email: '', idNumber: '' },
     );
-  }, [editingTenant, open, reset]);
+  }, [buildingId, editingTenant, open, reset]);
 
   const onSubmit = async (values: CreateTenantInput) => {
     try {
-      const payload = {
-        fullName: values.fullName,
-        phone: values.phone,
-        email: values.email ?? '',
-        idNumber: values.idNumber || undefined,
-      };
       if (editingTenant) {
-        await tenantsLeasesService.updateTenant(editingTenant.id, payload);
+        await tenantsLeasesService.updateTenant(editingTenant.id, {
+          fullName: values.fullName,
+          phone: values.phone,
+          email: values.email ?? '',
+          idNumber: values.idNumber || undefined,
+        });
         showToast(t('toasts.tenantUpdated'), 'success');
       } else {
-        await tenantsLeasesService.createTenant(payload);
+        await tenantsLeasesService.createTenant({
+          buildingId: values.buildingId || buildingId,
+          fullName: values.fullName,
+          phone: values.phone,
+          email: values.email ?? '',
+          idNumber: values.idNumber || undefined,
+        });
         showToast(t('toasts.tenantAdded'), 'success');
       }
       onClose();

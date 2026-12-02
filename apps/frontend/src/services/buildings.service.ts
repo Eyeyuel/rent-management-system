@@ -1,4 +1,10 @@
-import type { BuildingRecord, PaginatedResult, RoomRecord, RoomStatus } from '@rent/shared-types';
+import type {
+  BuildingDashboardOverview,
+  BuildingRecord,
+  PaginatedResult,
+  RoomRecord,
+  RoomStatus,
+} from '@rent/shared-types';
 import type {
   CreateBuildingInput,
   CreateRoomInput,
@@ -10,6 +16,10 @@ import { apiRequest } from './api-client.ts';
 export const buildingsService = {
   listBuildings(): Promise<BuildingRecord[]> {
     return apiRequest<BuildingRecord[]>('/buildings');
+  },
+
+  getBuildingDashboard(id: string): Promise<BuildingDashboardOverview> {
+    return apiRequest<BuildingDashboardOverview>(`/buildings/${id}/dashboard`);
   },
 
   createBuilding(input: CreateBuildingInput): Promise<BuildingRecord> {

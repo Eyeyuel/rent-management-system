@@ -1,6 +1,7 @@
 import { authAm } from './locales/am/auth.ts';
 import { buildingsAm } from './locales/am/buildings.ts';
 import { commonAm } from './locales/am/common.ts';
+import { dashboardAm } from './locales/am/dashboard.ts';
 import { financeAm } from './locales/am/finance.ts';
 import { healthAm } from './locales/am/health.ts';
 import { navAm } from './locales/am/nav.ts';
@@ -11,6 +12,7 @@ import { validationAm } from './locales/am/validation.ts';
 import { authEn } from './locales/en/auth.ts';
 import { buildingsEn } from './locales/en/buildings.ts';
 import { commonEn } from './locales/en/common.ts';
+import { dashboardEn } from './locales/en/dashboard.ts';
 import { financeEn } from './locales/en/finance.ts';
 import { healthEn } from './locales/en/health.ts';
 import { navEn } from './locales/en/nav.ts';
@@ -21,6 +23,7 @@ import { validationEn } from './locales/en/validation.ts';
 import { authTi } from './locales/ti/auth.ts';
 import { buildingsTi } from './locales/ti/buildings.ts';
 import { commonTi } from './locales/ti/common.ts';
+import { dashboardTi } from './locales/ti/dashboard.ts';
 import { financeTi } from './locales/ti/finance.ts';
 import { healthTi } from './locales/ti/health.ts';
 import { navTi } from './locales/ti/nav.ts';
@@ -33,6 +36,7 @@ export const enResources = {
   common: commonEn,
   nav: navEn,
   auth: authEn,
+  dashboard: dashboardEn,
   buildings: buildingsEn,
   tenants: tenantsEn,
   finance: financeEn,
@@ -46,6 +50,7 @@ export const amResources = {
   common: commonAm,
   nav: navAm,
   auth: authAm,
+  dashboard: dashboardAm,
   buildings: buildingsAm,
   tenants: tenantsAm,
   finance: financeAm,
@@ -59,6 +64,7 @@ export const tiResources = {
   common: commonTi,
   nav: navTi,
   auth: authTi,
+  dashboard: dashboardTi,
   buildings: buildingsTi,
   tenants: tenantsTi,
   finance: financeTi,

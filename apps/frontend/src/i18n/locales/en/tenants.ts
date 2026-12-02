@@ -14,6 +14,8 @@ export const tenantsEn = {
   searchTenants: 'Search tenants by name, phone, or ID...',
   noTenantsTitle: 'No tenants registered',
   noTenantsDesc: 'Register a tenant profile before creating a rental lease.',
+  needRoomTitle: 'Add a Room First',
+  needRoomDesc: 'This building has no rooms yet. Add at least one room before registering tenants.',
   searchLeases: 'Search leases by code, tenant, or room...',
   noLeasesTitle: 'No leases yet',
   noLeasesDesc: 'Select a tenant and a vacant room to activate the first rental lease.',

@@ -95,21 +95,25 @@ export class FinanceService {
     }
   }
 
-  async getOverview(): Promise<FinanceOverview> {
+  async getOverview(buildingId?: string): Promise<FinanceOverview> {
+    const leaseFilter = buildingId ? { lease: { deletedAt: null, room: { buildingId } } } : {};
+    const expenseFilter = buildingId ? { isVoided: false, buildingId } : { isVoided: false };
+
     const [chargesAgg, paymentsAgg, expensesAgg, openChargeCount] = await Promise.all([
       this.prisma.rentCharge.aggregate({
-        where: { status: { not: 'VOID' } },
+        where: { status: { not: 'VOID' }, ...leaseFilter },
         _sum: { amountCents: true },
       }),
       this.prisma.paymentEntry.aggregate({
+        where: leaseFilter,
         _sum: { amountCents: true },
       }),
       this.prisma.expense.aggregate({
-        where: { isVoided: false },
+        where: expenseFilter,
         _sum: { amountCents: true },
       }),
       this.prisma.rentCharge.count({
-        where: { status: { in: ['OPEN', 'PARTIAL'] } },
+        where: { status: { in: ['OPEN', 'PARTIAL'] }, ...leaseFilter },
       }),
     ]);
 
@@ -130,11 +134,15 @@ export class FinanceService {
   async listCharges(query: LedgerQuery): Promise<PaginatedResult<RentChargeRecord>> {
     const where: {
       leaseId?: string;
+      lease?: { room: { buildingId: string } };
       OR?: Array<Record<string, unknown>>;
     } = {};
 
     if (query.leaseId) {
       where.leaseId = query.leaseId;
+    }
+    if (query.buildingId) {
+      where.lease = { room: { buildingId: query.buildingId } };
     }
     if (query.search) {
       where.OR = [
@@ -207,6 +215,7 @@ export class FinanceService {
         deletedAt: null,
         startDate: { lte: periodEnd },
         endDate: { gte: periodStart },
+        ...(input.buildingId ? { room: { buildingId: input.buildingId } } : {}),
       },
       include: {
         charges: {
@@ -245,6 +254,7 @@ export class FinanceService {
           performedByUserId: actorId,
           metadata: {
             periodMonth: input.periodMonth,
+            buildingId: input.buildingId ?? null,
             createdCount,
             skippedCount,
           },
@@ -302,11 +312,15 @@ export class FinanceService {
   async listPayments(query: LedgerQuery): Promise<PaginatedResult<PaymentEntryRecord>> {
     const where: {
       leaseId?: string;
+      lease?: { room: { buildingId: string } };
       OR?: Array<Record<string, unknown>>;
     } = {};
 
     if (query.leaseId) {
       where.leaseId = query.leaseId;
+    }
+    if (query.buildingId) {
+      where.lease = { room: { buildingId: query.buildingId } };
     }
     if (query.search) {
       where.OR = [
@@ -620,7 +634,10 @@ export class FinanceService {
   }
 
   async listExpenses(query: PaginationQuery): Promise<PaginatedResult<ExpenseRecord>> {
-    const where: { OR?: Array<Record<string, unknown>> } = {};
+    const where: { buildingId?: string; OR?: Array<Record<string, unknown>> } = {};
+    if (query.buildingId) {
+      where.buildingId = query.buildingId;
+    }
     if (query.search) {
       where.OR = [
         { expenseNumber: { contains: query.search } },

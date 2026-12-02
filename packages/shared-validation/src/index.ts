@@ -57,6 +57,7 @@ export const paginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(25),
   search: z.string().trim().optional(),
+  buildingId: z.string().trim().optional(),
 });
 
 export const auditLogQuerySchema = paginationQuerySchema.extend({
@@ -97,6 +98,7 @@ export const roomQuerySchema = paginationQuerySchema.extend({
 });
 
 export const createTenantSchema = z.object({
+  buildingId: z.string().trim().min(1, 'Building is required'),
   fullName: z.string().trim().min(2, 'Tenant full name is required').max(140),
   phone: z.string().trim().min(5, 'Phone number is required').max(40),
   email: z.string().trim().email('Invalid email').or(z.literal('')).optional(),
@@ -105,7 +107,7 @@ export const createTenantSchema = z.object({
   notes: z.string().trim().max(500).optional(),
 });
 
-export const updateTenantSchema = createTenantSchema.partial().extend({
+export const updateTenantSchema = createTenantSchema.partial().omit({ buildingId: true }).extend({
   isActive: z.boolean().optional(),
 });
 
@@ -146,6 +148,11 @@ export const generateChargesSchema = z.object({
     .string()
     .trim()
     .regex(/^\d{4}-\d{2}$/, 'Period month must be YYYY-MM'),
+  buildingId: z.string().trim().optional(),
+});
+
+export const financeOverviewQuerySchema = z.object({
+  buildingId: z.string().trim().optional(),
 });
 
 export const recordPaymentSchema = z.object({
@@ -249,6 +256,7 @@ export type RenewLeaseInput = z.infer<typeof renewLeaseSchema>;
 export type TerminateLeaseInput = z.infer<typeof terminateLeaseSchema>;
 export type LeaseQuery = z.infer<typeof leaseQuerySchema>;
 export type GenerateChargesInput = z.infer<typeof generateChargesSchema>;
+export type FinanceOverviewQuery = z.infer<typeof financeOverviewQuerySchema>;
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 export type ReversePaymentInput = z.infer<typeof reversePaymentSchema>;
 export type CreateAdjustmentInput = z.infer<typeof createAdjustmentSchema>;

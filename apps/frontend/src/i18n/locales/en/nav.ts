@@ -1,4 +1,5 @@
 export const navEn = {
+  overview: 'Building Overview',
   dashboard: 'Dashboard',
   offlineSuite: 'Offline Property Suite',
   primaryNav: 'Primary',

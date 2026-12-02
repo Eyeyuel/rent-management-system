@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import type {
   AuthUserSummary,
+  BuildingDashboardOverview,
   BuildingRecord,
   PaginatedResult,
   RoomRecord,
@@ -58,6 +59,11 @@ export class BuildingsController {
     @CurrentUser() user: AuthUserSummary,
   ): Promise<{ archived: true }> {
     return this.buildingsService.archiveBuilding(id, user.id);
+  }
+
+  @Get('buildings/:id/dashboard')
+  getBuildingDashboard(@Param('id') id: string): Promise<BuildingDashboardOverview> {
+    return this.buildingsService.getBuildingDashboard(id);
   }
 
   @Get('rooms')

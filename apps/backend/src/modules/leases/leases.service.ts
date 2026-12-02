@@ -155,6 +155,9 @@ export class LeasesService {
     if (!tenant) {
       throw new NotFoundException('Active tenant not found');
     }
+    if (tenant.buildingId !== room.buildingId) {
+      throw new BadRequestException('Selected tenant and room must belong to the same building');
+    }
     if (room.status !== 'VACANT' || activeOnRoom > 0) {
       throw new ConflictException(`Room ${room.roomNumber} is not vacant`);
     }

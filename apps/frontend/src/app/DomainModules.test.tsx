@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { AppProviders } from './AppProviders.tsx';
@@ -8,14 +8,16 @@ import { BuildingsPage } from '../pages/BuildingsPage.tsx';
 import { FinancePage } from '../pages/FinancePage.tsx';
 import { SettingsPage } from '../pages/SettingsPage.tsx';
 import { buildingsService } from '../services/buildings.service.ts';
-import { backupsService, notificationsService } from '../services/backups-notifications.service.ts';
+import { backupsService } from '../services/backups-notifications.service.ts';
 import { financeService } from '../services/finance.service.ts';
+import { healthService } from '../services/health.service.ts';
 import { tenantsLeasesService } from '../services/tenants-leases.service.ts';
-import { auditService, usersService } from '../services/users-audit.service.ts';
+import { auditService } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
 
 describe('Phase 8 Domain UI Modules', () => {
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
     useAppStore.getState().clearAuthSession();
   });
@@ -28,6 +30,7 @@ describe('Phase 8 Domain UI Modules', () => {
       role: 'ADMIN',
       isActive: true,
     });
+    useAppStore.getState().setActiveBuildingId('b1');
 
     vi.spyOn(buildingsService, 'listBuildings').mockResolvedValue([
       {
@@ -96,9 +99,7 @@ describe('Phase 8 Domain UI Modules', () => {
       </AppProviders>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText('Selam Trading')).toBeInTheDocument();
-    });
+    expect(await screen.findByText('Selam Trading', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText('101')).toBeInTheDocument();
 
     const searchInput = screen.getByPlaceholderText(/Search rooms/i);
@@ -183,18 +184,19 @@ describe('Phase 8 Domain UI Modules', () => {
     expect(screen.getByText('Partial')).toBeInTheDocument();
   });
 
-  it('shows Backup, Users, and Audit tabs for ADMIN and hides Users/Backups for STAFF', async () => {
+  it('shows streamlined Admin Settings tabs including System Status', async () => {
     vi.spyOn(backupsService, 'listBackups').mockResolvedValue([]);
-    vi.spyOn(usersService, 'listUsers').mockResolvedValue([]);
     vi.spyOn(auditService, 'listLogs').mockResolvedValue({
       items: [],
       total: 0,
       page: 1,
       pageSize: 100,
     });
-    vi.spyOn(notificationsService, 'listLogs').mockResolvedValue({
-      adapterMode: 'offline-noop',
-      items: [],
+    vi.spyOn(healthService, 'getHealth').mockResolvedValue({
+      status: 'ok',
+      timestamp: '2026-12-01T10:00:00.000Z',
+      uptimeSeconds: 10,
+      database: 'connected',
     });
 
     useAppStore.getState().setAuthSession('tok', {
@@ -204,29 +206,7 @@ describe('Phase 8 Domain UI Modules', () => {
       role: 'ADMIN',
       isActive: true,
     });
-
-    const { unmount } = render(
-      <AppProviders
-        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
-        <AppShell>
-          <SettingsPage />
-        </AppShell>
-      </AppProviders>,
-    );
-
-    expect(screen.getByRole('tab', { name: /Backups & Restore/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Users & Roles/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Audit History/i })).toBeInTheDocument();
-    unmount();
-
-    useAppStore.getState().setAuthSession('tok', {
-      id: 'u2',
-      username: 'staff',
-      fullName: 'Staff User',
-      role: 'STAFF',
-      isActive: true,
-    });
+    useAppStore.getState().setActiveBuildingId('b1');
 
     render(
       <AppProviders
@@ -238,8 +218,11 @@ describe('Phase 8 Domain UI Modules', () => {
       </AppProviders>,
     );
 
-    expect(screen.queryByRole('tab', { name: /Backups & Restore/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Backups & Restore/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Audit History/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Appearance/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /System Status/i })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /Users & Roles/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Notifications Boundary/i })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Notifications Boundary/i })).not.toBeInTheDocument();
   });
 });

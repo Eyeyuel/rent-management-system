@@ -6,8 +6,10 @@ import { Test } from '@nestjs/testing';
 import { API_HEADERS } from '@rent/shared-config';
 import type {
   BackupResult,
+  BuildingDashboardOverview,
   BuildingRecord,
   ExpenseRecord,
+  FinanceOverview,
   GeneratedDocumentResult,
   LeaseRecord,
   NotificationLogRecord,
@@ -177,6 +179,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${staffToken}`)
       .send({
+        buildingId: building.id,
         fullName: 'Abebe Kebede',
         phone: '+251911223344',
         email: 'abebe@example.com',
@@ -184,6 +187,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       })
       .expect(201);
     const tenant = tenantRes.body as TenantRecord;
+    expect(tenant.buildingId).toBe(building.id);
 
     const docRes = await request(server)
       .post(`/tenants/${tenant.id}/documents`)
@@ -401,6 +405,77 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .expect(200);
     expect((domainPdfHtml.body as PdfTemplatePayload).html).toContain('Bole Tower A');
 
+    // 5b. Building Dashboard & Strict Building Isolation checks
+    const secondBuildingRes = await request(server)
+      .post('/buildings')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Kazanchis Annex',
+        code: 'BLD-B',
+        address: 'Kazanchis, Addis Ababa',
+        totalFloors: 3,
+      })
+      .expect(201);
+    const buildingB = secondBuildingRes.body as BuildingRecord;
+
+    const roomBRes = await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: buildingB.id,
+        roomNumber: '101',
+        floor: 1,
+        roomType: 'Studio',
+        monthlyRate: 15000,
+        status: 'VACANT',
+      })
+      .expect(201);
+    const roomB = roomBRes.body as RoomRecord;
+
+    await request(server)
+      .post('/leases')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        roomId: roomB.id,
+        tenantId: tenant.id,
+        startDate: '2026-01-01',
+        endDate: '2026-12-31',
+        monthlyRent: 15000,
+        deposit: 0,
+        billingDay: 1,
+      })
+      .expect(400);
+
+    const dashRes = await request(server)
+      .get(`/buildings/${building.id}/dashboard`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const dashboard = dashRes.body as BuildingDashboardOverview;
+    expect(dashboard.building.id).toBe(building.id);
+    expect(dashboard.occupancyRatePercent).toBe(100);
+    expect(dashboard.monthlyTrend).toHaveLength(6);
+    expect(dashboard.dailyCollectedSparkline).toHaveLength(14);
+    expect(dashboard.finance.totalBilledCents).toBe(2_700_000);
+    expect(dashboard.finance.totalCollectedCents).toBe(0);
+
+    const financeOverviewB = await request(server)
+      .get(`/finance/overview?buildingId=${buildingB.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect((financeOverviewB.body as FinanceOverview).totalBilledCents).toBe(0);
+
+    const tenantsB = await request(server)
+      .get(`/tenants?buildingId=${buildingB.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect((tenantsB.body as PaginatedResult<TenantRecord>).items).toHaveLength(0);
+
     // 6. Offline Notifications Boundary
     const notifRes = await request(server)
       .post('/notifications/preview')
@@ -431,7 +506,11 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .post('/tenants')
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ fullName: 'Temporary Post-Backup Tenant', phone: '+251999999999' })
+      .send({
+        buildingId: building.id,
+        fullName: 'Temporary Post-Backup Tenant',
+        phone: '+251999999999',
+      })
       .expect(201);
 
     const restoreRes = await request(server)

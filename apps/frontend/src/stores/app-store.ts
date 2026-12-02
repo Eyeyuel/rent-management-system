@@ -8,6 +8,7 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 const COLOR_SCHEME_STORAGE_KEY = 'rent.color-scheme';
 const THEME_PRESET_STORAGE_KEY = 'rent.theme-preset';
 const LANGUAGE_STORAGE_KEY = 'rent.language';
+const ACTIVE_BUILDING_STORAGE_KEY = 'rent.active-building';
 
 const VALID_LANGUAGE_CODES = new Set<string>(SUPPORTED_LANGUAGES.map((entry) => entry.code));
 
@@ -94,6 +95,27 @@ function syncThemePresetStorage(preset: ThemePresetId): void {
   }
 }
 
+function readInitialActiveBuildingId(): string | null {
+  try {
+    const saved = sessionStorage.getItem(ACTIVE_BUILDING_STORAGE_KEY);
+    return saved || null;
+  } catch {
+    return null;
+  }
+}
+
+function syncActiveBuildingStorage(buildingId: string | null): void {
+  try {
+    if (buildingId) {
+      sessionStorage.setItem(ACTIVE_BUILDING_STORAGE_KEY, buildingId);
+    } else {
+      sessionStorage.removeItem(ACTIVE_BUILDING_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 interface AppState {
   themePreference: ThemePreference;
   themePreset: ThemePresetId;
@@ -101,12 +123,14 @@ interface AppState {
   mobileNavOpen: boolean;
   sessionToken: string | null;
   currentUser: AuthUserSummary | null;
+  activeBuildingId: string | null;
   setThemePreference: (preference: ThemePreference) => void;
   setThemePreset: (preset: ThemePresetId) => void;
   setLanguage: (language: AppLanguage) => void;
   setMobileNavOpen: (open: boolean) => void;
   setSessionToken: (token: string | null) => void;
   setAuthSession: (token: string, user: AuthUserSummary) => void;
+  setActiveBuildingId: (buildingId: string | null) => void;
   clearAuthSession: () => void;
 }
 
@@ -117,6 +141,7 @@ export const useAppStore = create<AppState>((set) => ({
   mobileNavOpen: false,
   sessionToken: null,
   currentUser: null,
+  activeBuildingId: readInitialActiveBuildingId(),
   setThemePreference: (preference) => {
     syncColorSchemeMeta(preference);
     set({ themePreference: preference });
@@ -132,5 +157,12 @@ export const useAppStore = create<AppState>((set) => ({
   setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
   setSessionToken: (token) => set({ sessionToken: token }),
   setAuthSession: (token, user) => set({ sessionToken: token, currentUser: user }),
-  clearAuthSession: () => set({ sessionToken: null, currentUser: null }),
+  setActiveBuildingId: (buildingId) => {
+    syncActiveBuildingStorage(buildingId);
+    set({ activeBuildingId: buildingId });
+  },
+  clearAuthSession: () => {
+    syncActiveBuildingStorage(null);
+    set({ sessionToken: null, currentUser: null, activeBuildingId: null });
+  },
 }));

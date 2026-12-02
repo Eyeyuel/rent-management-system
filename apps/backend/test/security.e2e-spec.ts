@@ -92,12 +92,54 @@ describe('Security Hardening (e2e)', () => {
       .send({ username: 'secadmin', password: 'StrongPassword#2026' })
       .expect(429);
 
-    // Tenant creation & unsafe upload blocking
+    // Tenant creation & unsafe upload blocking (requires building with at least one room)
+    const secBuildingRes = await request(server)
+      .post('/buildings')
+      .set(API_HEADERS.appToken, testToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Security Test Building',
+        code: 'SEC-B1',
+        address: 'Security Ave',
+        totalFloors: 2,
+      })
+      .expect(201);
+    const secBuildingId = (secBuildingRes.body as { id: string }).id;
+
+    await request(server)
+      .post('/tenants')
+      .set(API_HEADERS.appToken, testToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: secBuildingId,
+        fullName: 'Blocked Without Room',
+        phone: '+251900112200',
+      })
+      .expect(400);
+
+    await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, testToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: secBuildingId,
+        roomNumber: '101',
+        floor: 1,
+        roomType: 'Standard',
+        monthlyRate: 12000,
+        status: 'VACANT',
+      })
+      .expect(201);
+
     const tenantRes = await request(server)
       .post('/tenants')
       .set(API_HEADERS.appToken, testToken)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ fullName: 'Upload Guard Tenant', phone: '+251900112233' })
+      .send({
+        buildingId: secBuildingId,
+        fullName: 'Upload Guard Tenant',
+        phone: '+251900112233',
+      })
       .expect(201);
     const tenant = tenantRes.body as TenantRecord;
 

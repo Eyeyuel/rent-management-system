@@ -3,10 +3,10 @@ import AssessmentIcon from '@mui/icons-material/Assessment';
 import BackupIcon from '@mui/icons-material/Backup';
 import BrightnessAutoIcon from '@mui/icons-material/BrightnessAuto';
 import DarkModeIcon from '@mui/icons-material/DarkMode';
+import DashboardRoundedIcon from '@mui/icons-material/DashboardRounded';
 import LightModeIcon from '@mui/icons-material/LightMode';
 import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
-import MonitorHeartIcon from '@mui/icons-material/MonitorHeart';
 import NavigateNextRoundedIcon from '@mui/icons-material/NavigateNextRounded';
 import PeopleIcon from '@mui/icons-material/People';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
@@ -34,21 +34,25 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router-dom';
 import { LanguageSwitcher } from '../components/LanguageSwitcher.tsx';
+import { BuildingSwitcher } from '../features/buildings/BuildingSwitcher.tsx';
 import { authService } from '../services/auth.service.ts';
+import { buildingsService } from '../services/buildings.service.ts';
+import { queryKeys } from '../services/query-keys.ts';
 import { type ThemePreference, useAppStore } from '../stores/app-store.ts';
 import { LAYOUT_TOKENS } from '../theme/tokens.ts';
+import { useQuery } from '@tanstack/react-query';
 
 const DRAWER_WIDTH = LAYOUT_TOKENS.drawerWidth;
 
 interface NavItemConfig {
-  labelKey: 'systemStatus' | 'buildings' | 'tenants' | 'finance' | 'reports' | 'settings';
+  labelKey: 'overview' | 'buildings' | 'tenants' | 'finance' | 'reports' | 'settings';
   to: string;
   icon: ReactNode;
   upcoming?: boolean;
 }
 
 const NAV_ITEM_CONFIGS: NavItemConfig[] = [
-  { labelKey: 'systemStatus', to: '/', icon: <MonitorHeartIcon fontSize="small" /> },
+  { labelKey: 'overview', to: '/', icon: <DashboardRoundedIcon fontSize="small" /> },
   {
     labelKey: 'buildings',
     to: '/buildings',
@@ -106,7 +110,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   const mobileNavOpen = useAppStore((state) => state.mobileNavOpen);
   const setMobileNavOpen = useAppStore((state) => state.setMobileNavOpen);
   const currentUser = useAppStore((state) => state.currentUser);
+  const sessionToken = useAppStore((state) => state.sessionToken);
+  const activeBuildingId = useAppStore((state) => state.activeBuildingId);
   const clearAuthSession = useAppStore((state) => state.clearAuthSession);
+
+  const buildingsQuery = useQuery({
+    queryKey: queryKeys.buildings,
+    queryFn: () => buildingsService.listBuildings(),
+    enabled: Boolean(sessionToken),
+  });
+  const activeBuilding = buildingsQuery.data?.find((b) => b.id === activeBuildingId) ?? null;
 
   const navItems = useMemo(
     () =>
@@ -138,39 +151,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const navContent = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <Stack
-        direction="row"
-        spacing={1.25}
-        sx={{ px: 1.75, py: 1.5, alignItems: 'center', borderBottom: 1, borderColor: 'divider' }}
-      >
-        <Box
-          aria-hidden="true"
-          sx={{
-            width: '1.75rem',
-            height: '1.75rem',
-            flexShrink: 0,
-            borderRadius: '999px',
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            backgroundImage:
-              'linear-gradient(135deg, hsl(210, 98%, 60%) 0%, hsl(210, 100%, 35%) 100%)',
-            color: 'hsla(210, 100%, 95%, 0.95)',
-            border: '1px solid hsl(210, 100%, 55%)',
-            boxShadow: 'inset 0 2px 5px rgba(255, 255, 255, 0.3)',
-          }}
-        >
-          <ApartmentIcon sx={{ fontSize: '1rem' }} />
-        </Box>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.2 }} noWrap>
-            {APP_CONFIG.name}
-          </Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }} noWrap>
-            {t('nav:offlineSuite')}
-          </Typography>
-        </Box>
-      </Stack>
+      <BuildingSwitcher />
       <Box component="nav" aria-label={t('nav:primaryNav')} sx={{ flex: 1, overflowY: 'auto' }}>
         <List dense>
           {navItems.map((item) => {
@@ -280,8 +261,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               variant="body1"
               color="text.secondary"
               sx={{ display: { xs: 'none', sm: 'block' } }}
+              noWrap
             >
-              {t('nav:dashboard')}
+              {activeBuilding ? activeBuilding.name : t('nav:dashboard')}
             </Typography>
             <Typography variant="body1" sx={{ color: 'text.primary', fontWeight: 600 }} noWrap>
               {activeNavTitle}

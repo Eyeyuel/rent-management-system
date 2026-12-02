@@ -1,7 +1,7 @@
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
-import { Alert, Button, MenuItem, Stack, Tab, Tabs, TextField } from '@mui/material';
+import { Alert, Button, Stack, Tab, Tabs, TextField } from '@mui/material';
 import type { ReportKind } from '@rent/shared-validation';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
@@ -15,25 +15,21 @@ import {
   buildTenantRosterColumns,
 } from '../features/reports/report-columns.tsx';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
-import { buildingsService } from '../services/buildings.service.ts';
 import { queryKeys } from '../services/query-keys.ts';
 import { reportsService } from '../services/reports.service.ts';
+import { useAppStore } from '../stores/app-store.ts';
 import { openLocalPathViaDesktop, printPdfViaDesktop } from '../utils/desktop-files.ts';
 
 export function ReportsPage() {
   const { t } = useTranslation(['reports', 'common']);
   const formatMoney = useFormatMoney();
   const { showToast } = useToast();
+  const activeBuildingId = useAppStore((s) => s.activeBuildingId);
+  const buildingId = activeBuildingId || '';
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
-  const [buildingId, setBuildingId] = useState('');
   const [kind, setKind] = useState<ReportKind>('collection-summary');
   const [busy, setBusy] = useState<'excel' | 'pdf' | null>(null);
   const [lastFile, setLastFile] = useState<{ fileName: string; filePath: string } | null>(null);
-
-  const buildingsQuery = useQuery({
-    queryKey: queryKeys.buildings,
-    queryFn: () => buildingsService.listBuildings(),
-  });
 
   const overviewQuery = useQuery({
     queryKey: queryKeys.reportsOverview(month, buildingId),
@@ -130,7 +126,6 @@ export function ReportsPage() {
   }
 
   const overview = overviewQuery.data;
-  const buildings = buildingsQuery.data ?? [];
 
   return (
     <Stack spacing={3}>
@@ -147,21 +142,6 @@ export function ReportsPage() {
               onChange={(e) => setMonth(e.target.value)}
               slotProps={{ inputLabel: { shrink: true } }}
             />
-            <TextField
-              select
-              size="small"
-              label={t('reports:building')}
-              value={buildingId}
-              onChange={(e) => setBuildingId(e.target.value)}
-              sx={{ minWidth: 160 }}
-            >
-              <MenuItem value="">{t('reports:allBuildings')}</MenuItem>
-              {buildings.map((b) => (
-                <MenuItem key={b.id} value={b.id}>
-                  {b.code} — {b.name}
-                </MenuItem>
-              ))}
-            </TextField>
             <Button
               variant="contained"
               startIcon={<TableChartOutlinedIcon />}

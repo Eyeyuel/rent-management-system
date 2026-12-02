@@ -10,6 +10,7 @@ export const settingsAm: DeepWidenString<typeof settingsEn> = {
     audit: 'የኦዲት ታሪክ',
     notifications: 'የማሳወቂያ ወሰን',
     appearance: 'ገጽታ',
+    health: 'የስርዓት ሁኔታ',
   },
   appearance: {
     languageTitle: 'ቋንቋ',

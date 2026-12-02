@@ -12,6 +12,7 @@ import type {
 import {
   createAdjustmentSchema,
   createExpenseSchema,
+  financeOverviewQuerySchema,
   generateChargesSchema,
   ledgerQuerySchema,
   paginationQuerySchema,
@@ -25,6 +26,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { FinanceService } from './finance.service.js';
 
+class FinanceOverviewQueryDto extends createZodDto(financeOverviewQuerySchema) {}
 class LedgerQueryDto extends createZodDto(ledgerQuerySchema) {}
 class PaginationQueryDto extends createZodDto(paginationQuerySchema) {}
 class GenerateChargesDto extends createZodDto(generateChargesSchema) {}
@@ -39,8 +41,8 @@ export class FinanceController {
   constructor(private readonly financeService: FinanceService) {}
 
   @Get('overview')
-  getOverview(): Promise<FinanceOverview> {
-    return this.financeService.getOverview();
+  getOverview(@Query() query: FinanceOverviewQueryDto): Promise<FinanceOverview> {
+    return this.financeService.getOverview(query.buildingId);
   }
 
   @Get('charges')

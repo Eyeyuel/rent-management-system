@@ -48,15 +48,17 @@ export function getInputsCustomizations(preset: ThemePresetDefinition): Componen
             {
               props: { size: 'small' },
               style: {
-                height: '2.25rem',
-                padding: '8px 12px',
+                minHeight: '2.25rem',
+                padding: '6px 12px',
+                lineHeight: 1.35,
               },
             },
             {
               props: { size: 'medium' },
               style: {
-                height: '2.5rem',
+                minHeight: '2.5rem',
                 padding: '8px 16px',
+                lineHeight: 1.35,
               },
             },
             ...(isMonochrome

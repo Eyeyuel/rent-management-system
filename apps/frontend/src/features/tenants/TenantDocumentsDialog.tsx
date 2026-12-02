@@ -43,7 +43,7 @@ export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialog
       });
       showToast(t('tenants:toasts.documentUploaded', { fileName: file.name }), 'success');
       await queryClient.invalidateQueries({ queryKey: queryKeys.tenantDocuments(tenant.id) });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.tenants });
+      await queryClient.invalidateQueries({ queryKey: ['tenants'] });
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('tenants:toasts.uploadFailed'), 'error');
     } finally {

@@ -11,6 +11,7 @@ export const settingsTi: DeepWidenString<typeof settingsEn> = {
     audit: 'ታሪኽ ኦዲት',
     notifications: 'ወሰን መልእኽትታት',
     appearance: 'ትርኢት',
+    health: 'ኩነታት ስርዓት',
   },
   appearance: {
     languageTitle: 'ቋንቋ',

@@ -5,7 +5,7 @@ import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
-import { Button, IconButton, Stack, Tab, Tabs, Tooltip } from '@mui/material';
+import { Alert, Button, IconButton, Stack, Tab, Tabs, Tooltip, Typography } from '@mui/material';
 import type { LeaseRecord, LeaseStatus, TenantRecord } from '@rent/shared-types';
 import { formatDisplayDate } from '@rent/shared-utils';
 import { terminateLeaseSchema } from '@rent/shared-validation';
@@ -41,6 +41,7 @@ export function TenantsLeasesPage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const userRole = useAppStore((s) => s.currentUser?.role);
+  const activeBuildingId = useAppStore((s) => s.activeBuildingId);
   const canTerminate = hasRole(userRole, ['ADMIN', 'ACCOUNTANT']);
 
   const [tab, setTab] = useState<'tenants' | 'leases'>('tenants');
@@ -51,19 +52,40 @@ export function TenantsLeasesPage() {
   const [renewTarget, setRenewTarget] = useState<LeaseRecord | null>(null);
   const [terminateTarget, setTerminateTarget] = useState<LeaseRecord | null>(null);
 
+  const buildingsQuery = useQuery({
+    queryKey: queryKeys.buildings,
+    queryFn: () => buildingsService.listBuildings(),
+  });
+
   const tenantsQuery = useQuery({
-    queryKey: queryKeys.tenants,
-    queryFn: () => tenantsLeasesService.listTenants({ page: 1, pageSize: 200 }),
+    queryKey: queryKeys.tenants(activeBuildingId),
+    queryFn: () =>
+      tenantsLeasesService.listTenants({
+        page: 1,
+        pageSize: 200,
+        buildingId: activeBuildingId || undefined,
+      }),
   });
 
   const leasesQuery = useQuery({
-    queryKey: queryKeys.leases,
-    queryFn: () => tenantsLeasesService.listLeases({ page: 1, pageSize: 200 }),
+    queryKey: queryKeys.leases(activeBuildingId),
+    queryFn: () =>
+      tenantsLeasesService.listLeases({
+        page: 1,
+        pageSize: 200,
+        buildingId: activeBuildingId || undefined,
+      }),
   });
 
   const vacantRoomsQuery = useQuery({
-    queryKey: queryKeys.vacantRooms,
-    queryFn: () => buildingsService.listRooms({ page: 1, pageSize: 200, status: 'VACANT' }),
+    queryKey: queryKeys.vacantRooms(activeBuildingId),
+    queryFn: () =>
+      buildingsService.listRooms({
+        page: 1,
+        pageSize: 200,
+        buildingId: activeBuildingId || undefined,
+        status: 'VACANT',
+      }),
   });
 
   const refreshLeasing = useCallback(() => invalidateLeasingGraph(queryClient), [queryClient]);
@@ -241,6 +263,10 @@ export function TenantsLeasesPage() {
     );
   }
 
+  const buildings = buildingsQuery.data ?? [];
+  const activeBuilding = buildings.find((b) => b.id === activeBuildingId) ?? buildings[0] ?? null;
+  const requiresRoomFirst = Boolean(activeBuilding && activeBuilding.roomCount === 0);
+  const effectiveBuildingId = activeBuildingId || activeBuilding?.id || '';
   const tenants = tenantsQuery.data?.items ?? [];
   const leases = leasesQuery.data?.items ?? [];
   const vacantRooms = vacantRoomsQuery.data?.items ?? [];
@@ -255,6 +281,7 @@ export function TenantsLeasesPage() {
             <Button
               variant="outlined"
               startIcon={<AddIcon />}
+              disabled={requiresRoomFirst}
               onClick={() => {
                 setEditingTenant(null);
                 setTenantDialogOpen(true);
@@ -273,6 +300,15 @@ export function TenantsLeasesPage() {
           </>
         }
       />
+
+      {requiresRoomFirst ? (
+        <Alert severity="info" variant="outlined">
+          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+            {t('tenants:needRoomTitle')}
+          </Typography>
+          <Typography variant="body2">{t('tenants:needRoomDesc')}</Typography>
+        </Alert>
+      ) : null}
 
       <Tabs value={tab} onChange={(_e, next: 'tenants' | 'leases') => setTab(next)}>
         <Tab value="tenants" label={t('tenants:tabs.tenants', { count: tenants.length })} />
@@ -300,6 +336,7 @@ export function TenantsLeasesPage() {
       <TenantFormDialog
         open={tenantDialogOpen}
         editingTenant={editingTenant}
+        buildingId={effectiveBuildingId}
         onClose={() => {
           setTenantDialogOpen(false);
           setEditingTenant(null);

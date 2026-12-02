@@ -16,6 +16,8 @@ export const tenantsTi: DeepWidenString<typeof tenantsEn> = {
   searchTenants: 'ተኻረይቲ ብስም፣ ብተሌፎን ወይ ብመንነት ድለ...',
   noTenantsTitle: 'ዝተመዝገበ ተኻራዪ የለን',
   noTenantsDesc: 'ውዕል ክራይ ቅድሚ ምፍጣርካ መገለጺ ተኻራዪ መዝግብ።',
+  needRoomTitle: 'ቅድም ክፍሊ ወስኽ',
+  needRoomDesc: 'እዚ ህንጻ ክሳብ ሕጂ ክፍሊ የብሉን። ተኻራዪ ቅድሚ ምምዝጋብካ ብውሕዱ ሓደ ክፍሊ ወስኽ።',
   searchLeases: 'ውዕላት ብኮድ፣ ብተኻራዪ ወይ ብክፍሊ ድለ...',
   noLeasesTitle: 'ክሳብ ሕጂ ውዕላት የለዉን',
   noLeasesDesc: 'ቀዳማይ ውዕል ክራይ ንምንቃሕ ተኻራይን ክፍቲ ክፍልን ምረጽ።',

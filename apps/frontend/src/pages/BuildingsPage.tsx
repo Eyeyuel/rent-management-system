@@ -35,10 +35,11 @@ export function BuildingsPage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const userRole = useAppStore((s) => s.currentUser?.role);
+  const activeBuildingId = useAppStore((s) => s.activeBuildingId);
+  const setActiveBuildingId = useAppStore((s) => s.setActiveBuildingId);
   const canManage = hasRole(userRole, ['ADMIN', 'ACCOUNTANT']);
   const canArchive = hasRole(userRole, ['ADMIN']);
 
-  const [selectedBuildingId, setSelectedBuildingId] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<RoomStatus | ''>('');
   const [buildingDialogOpen, setBuildingDialogOpen] = useState(false);
   const [editingBuilding, setEditingBuilding] = useState<BuildingRecord | null>(null);
@@ -50,15 +51,19 @@ export function BuildingsPage() {
     queryFn: () => buildingsService.listBuildings(),
   });
 
+  const buildings = buildingsQuery.data ?? [];
+  const effectiveBuildingId = activeBuildingId || buildings[0]?.id || '';
+
   const roomsQuery = useQuery({
-    queryKey: queryKeys.rooms(selectedBuildingId, selectedStatus),
+    queryKey: queryKeys.rooms(effectiveBuildingId, selectedStatus),
     queryFn: () =>
       buildingsService.listRooms({
         page: 1,
         pageSize: 200,
-        buildingId: selectedBuildingId || undefined,
+        buildingId: effectiveBuildingId || undefined,
         status: selectedStatus || undefined,
       }),
+    enabled: buildingsQuery.isSuccess,
   });
 
   const refreshProperties = useCallback(() => invalidatePropertyGraph(queryClient), [queryClient]);
@@ -67,8 +72,8 @@ export function BuildingsPage() {
     try {
       await buildingsService.archiveBuilding(building.id);
       showToast(t('buildings:toasts.archivedBuilding', { name: building.name }), 'success');
-      if (selectedBuildingId === building.id) {
-        setSelectedBuildingId('');
+      if (activeBuildingId === building.id) {
+        setActiveBuildingId(null);
       }
       await refreshProperties();
     } catch (err) {
@@ -171,7 +176,8 @@ export function BuildingsPage() {
     );
   }
 
-  const buildings = buildingsQuery.data ?? [];
+  const activeBuilding = buildings.find((b) => b.id === effectiveBuildingId) ?? null;
+  const displayedBuildings = activeBuilding ? [activeBuilding] : buildings;
   const rooms = roomsQuery.data?.items ?? [];
 
   return (
@@ -209,11 +215,13 @@ export function BuildingsPage() {
       />
 
       <BuildingSummaryCards
-        buildings={buildings}
-        selectedBuildingId={selectedBuildingId}
+        buildings={displayedBuildings}
+        selectedBuildingId={effectiveBuildingId}
         canManage={canManage}
         canArchive={canArchive}
-        onSelectBuilding={setSelectedBuildingId}
+        onSelectBuilding={(id) => {
+          if (id) setActiveBuildingId(id);
+        }}
         onEditBuilding={(building) => {
           setEditingBuilding(building);
           setBuildingDialogOpen(true);
@@ -228,38 +236,21 @@ export function BuildingsPage() {
         emptyTitle={t('buildings:noRoomsTitle')}
         emptyDescription={t('buildings:noRoomsDesc')}
         toolbarExtra={
-          <Stack direction="row" spacing={1.5}>
-            <TextField
-              select
-              size="small"
-              label={t('buildings:buildingFilterLabel')}
-              value={selectedBuildingId}
-              onChange={(e) => setSelectedBuildingId(e.target.value)}
-              sx={{ minWidth: 170 }}
-            >
-              <MenuItem value="">{t('buildings:allBuildings')}</MenuItem>
-              {buildings.map((b) => (
-                <MenuItem key={b.id} value={b.id}>
-                  {b.code} — {b.name}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              select
-              size="small"
-              label={t('buildings:statusFilterLabel')}
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value as RoomStatus | '')}
-              sx={{ minWidth: 150 }}
-            >
-              <MenuItem value="">{t('buildings:allStatuses')}</MenuItem>
-              {ROOM_STATUSES.map((st) => (
-                <MenuItem key={st} value={st}>
-                  {t(`common:status.${st}`)}
-                </MenuItem>
-              ))}
-            </TextField>
-          </Stack>
+          <TextField
+            select
+            size="small"
+            label={t('buildings:statusFilterLabel')}
+            value={selectedStatus}
+            onChange={(e) => setSelectedStatus(e.target.value as RoomStatus | '')}
+            sx={{ minWidth: 150 }}
+          >
+            <MenuItem value="">{t('buildings:allStatuses')}</MenuItem>
+            {ROOM_STATUSES.map((st) => (
+              <MenuItem key={st} value={st}>
+                {t(`common:status.${st}`)}
+              </MenuItem>
+            ))}
+          </TextField>
         }
       />
 
@@ -270,14 +261,17 @@ export function BuildingsPage() {
           setBuildingDialogOpen(false);
           setEditingBuilding(null);
         }}
-        onSaved={refreshProperties}
+        onSaved={async (saved) => {
+          setActiveBuildingId(saved.id);
+          await refreshProperties();
+        }}
       />
 
       <RoomFormDialog
         open={roomDialogOpen}
         editingRoom={editingRoom}
         buildings={buildings}
-        defaultBuildingId={selectedBuildingId}
+        defaultBuildingId={effectiveBuildingId}
         onClose={() => {
           setRoomDialogOpen(false);
           setEditingRoom(null);

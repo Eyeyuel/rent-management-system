@@ -19,6 +19,7 @@
     "@hookform/resolvers": "^7.0.10",
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
+    "@mui/x-charts": "^9.18.1",
     "@rent/shared-config": "workspace:*",
     "@rent/shared-types": "workspace:*",
     "@rent/shared-utils": "workspace:*",

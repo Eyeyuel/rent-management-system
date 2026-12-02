@@ -13,7 +13,7 @@ interface BuildingFormDialogProps {
   open: boolean;
   editingBuilding: BuildingRecord | null;
   onClose: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (saved: BuildingRecord) => Promise<void>;
 }
 
 export function BuildingFormDialog({
@@ -54,8 +54,9 @@ export function BuildingFormDialog({
 
   const onSubmit = async (values: CreateBuildingInput) => {
     try {
+      let saved: BuildingRecord;
       if (editingBuilding) {
-        await buildingsService.updateBuilding(editingBuilding.id, {
+        saved = await buildingsService.updateBuilding(editingBuilding.id, {
           name: values.name,
           code: values.code,
           address: values.address,
@@ -63,11 +64,11 @@ export function BuildingFormDialog({
         });
         showToast(t('toasts.buildingUpdated'), 'success');
       } else {
-        await buildingsService.createBuilding(values);
+        saved = await buildingsService.createBuilding(values);
         showToast(t('toasts.buildingAdded'), 'success');
       }
       onClose();
-      await onSaved();
+      await onSaved(saved);
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('toasts.buildingSaveError'), 'error');
     }

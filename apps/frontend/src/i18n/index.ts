@@ -17,6 +17,7 @@ if (!i18n.isInitialized) {
       'common',
       'nav',
       'auth',
+      'dashboard',
       'buildings',
       'tenants',
       'finance',

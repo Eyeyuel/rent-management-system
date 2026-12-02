@@ -125,6 +125,8 @@ export interface TenantDocumentRecord {
 
 export interface TenantRecord {
   id: string;
+  buildingId: string;
+  buildingName: string;
   fullName: string;
   phone: string;
   email: string | null;
@@ -370,4 +372,34 @@ export interface DesktopApi {
     fileName: string;
     promptSave?: boolean;
   }) => Promise<{ filePath: string; sizeBytes: number } | null>;
+}
+
+export interface BuildingMonthlyTrendPoint {
+  month: string;
+  billedCents: number;
+  collectedCents: number;
+  expensesCents: number;
+}
+
+export interface BuildingRoomStatusBreakdown {
+  occupied: number;
+  vacant: number;
+  maintenance: number;
+}
+
+export interface BuildingDashboardOverview {
+  building: BuildingRecord;
+  finance: FinanceOverview;
+  occupancyRatePercent: number;
+  activeLeaseCount: number;
+  tenantCount: number;
+  overdueLeaseCount: number;
+  roomStatusBreakdown: BuildingRoomStatusBreakdown;
+  monthlyTrend: BuildingMonthlyTrendPoint[];
+  dailyCollectedSparkline: number[];
+  dailyBilledSparkline: number[];
+  dailyExpenseSparkline: number[];
+  overdueBalances: OverdueBalanceRow[];
+  recentPayments: PaymentEntryRecord[];
+  recentExpenses: ExpenseRecord[];
 }

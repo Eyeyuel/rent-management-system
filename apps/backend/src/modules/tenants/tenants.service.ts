@@ -83,8 +83,13 @@ export class TenantsService {
   async listTenants(query: PaginationQuery): Promise<PaginatedResult<TenantRecord>> {
     const where: {
       deletedAt: null;
+      buildingId?: string;
       OR?: Array<Record<string, unknown>>;
     } = { deletedAt: null };
+
+    if (query.buildingId) {
+      where.buildingId = query.buildingId;
+    }
 
     if (query.search) {
       where.OR = [
@@ -100,6 +105,7 @@ export class TenantsService {
       this.prisma.tenant.findMany({
         where,
         include: {
+          building: { select: { name: true } },
           leases: { where: { status: 'ACTIVE', deletedAt: null }, select: { id: true } },
           documents: { select: { id: true } },
         },
@@ -113,6 +119,8 @@ export class TenantsService {
     return {
       items: rows.map((t) => ({
         id: t.id,
+        buildingId: t.buildingId,
+        buildingName: t.building.name,
         fullName: t.fullName,
         phone: t.phone,
         email: t.email,
@@ -132,9 +140,27 @@ export class TenantsService {
   }
 
   async createTenant(input: CreateTenantInput, actorId: string): Promise<TenantRecord> {
+    const building = await this.prisma.building.findFirst({
+      where: { id: input.buildingId, deletedAt: null },
+      select: { id: true, name: true },
+    });
+    if (!building) {
+      throw new NotFoundException('Building not found');
+    }
+
+    const roomCount = await this.prisma.room.count({
+      where: { buildingId: input.buildingId, deletedAt: null },
+    });
+    if (roomCount === 0) {
+      throw new BadRequestException(
+        'Cannot register a tenant until the building has at least one room',
+      );
+    }
+
     const created = await this.prisma.$transaction(async (tx) => {
       const tenant = await tx.tenant.create({
         data: {
+          buildingId: input.buildingId,
           fullName: input.fullName,
           phone: input.phone,
           email: input.email ? input.email : null,
@@ -143,6 +169,9 @@ export class TenantsService {
           notes: input.notes ?? null,
           isActive: true,
         },
+        include: {
+          building: { select: { name: true } },
+        },
       });
       await this.auditService.record(
         {
@@ -150,7 +179,11 @@ export class TenantsService {
           entityType: 'Tenant',
           entityId: tenant.id,
           performedByUserId: actorId,
-          metadata: { fullName: tenant.fullName, phone: tenant.phone },
+          metadata: {
+            buildingId: tenant.buildingId,
+            fullName: tenant.fullName,
+            phone: tenant.phone,
+          },
         },
         tx,
       );
@@ -159,6 +192,8 @@ export class TenantsService {
 
     return {
       id: created.id,
+      buildingId: created.buildingId,
+      buildingName: created.building.name,
       fullName: created.fullName,
       phone: created.phone,
       email: created.email,
@@ -194,6 +229,7 @@ export class TenantsService {
           isActive: input.isActive,
         },
         include: {
+          building: { select: { name: true } },
           leases: { where: { status: 'ACTIVE', deletedAt: null }, select: { id: true } },
           documents: { select: { id: true } },
         },
@@ -213,6 +249,8 @@ export class TenantsService {
 
     return {
       id: updated.id,
+      buildingId: updated.buildingId,
+      buildingName: updated.building.name,
       fullName: updated.fullName,
       phone: updated.phone,
       email: updated.email,

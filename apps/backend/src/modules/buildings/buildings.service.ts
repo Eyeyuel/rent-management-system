@@ -4,7 +4,16 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { BuildingRecord, PaginatedResult, RoomRecord } from '@rent/shared-types';
+import type {
+  BuildingDashboardOverview,
+  BuildingMonthlyTrendPoint,
+  BuildingRecord,
+  ExpenseRecord,
+  OverdueBalanceRow,
+  PaginatedResult,
+  PaymentEntryRecord,
+  RoomRecord,
+} from '@rent/shared-types';
 import { toCents } from '@rent/shared-utils';
 import type {
   CreateBuildingInput,
@@ -435,5 +444,303 @@ export class BuildingsService {
     });
 
     return { archived: true };
+  }
+
+  async getBuildingDashboard(buildingId: string): Promise<BuildingDashboardOverview> {
+    const building = await this.prisma.building.findFirst({
+      where: { id: buildingId, deletedAt: null },
+      include: {
+        rooms: {
+          where: { deletedAt: null },
+          select: { id: true, status: true },
+        },
+        tenants: {
+          where: { deletedAt: null },
+          select: { id: true },
+        },
+      },
+    });
+
+    if (!building) {
+      throw new NotFoundException('Building not found');
+    }
+
+    const totalRooms = building.rooms.length;
+    const occupied = building.rooms.filter((r) => r.status === 'OCCUPIED').length;
+    const vacant = building.rooms.filter((r) => r.status === 'VACANT').length;
+    const maintenance = building.rooms.filter((r) => r.status === 'MAINTENANCE').length;
+    const occupancyRatePercent =
+      totalRooms > 0 ? Math.round((occupied / totalRooms) * 1000) / 10 : 0;
+
+    const now = new Date();
+    const monthKeys: string[] = [];
+    for (let i = 5; i >= 0; i -= 1) {
+      const dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      monthKeys.push(`${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`);
+    }
+    const oldestMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
+
+    const fourteenDaysAgo = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 13),
+    );
+    const dayKeys: string[] = [];
+    for (let i = 13; i >= 0; i -= 1) {
+      const dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
+      dayKeys.push(dt.toISOString().slice(0, 10));
+    }
+
+    const [activeLeases, charges, payments, expenses, recentPaymentRows, recentExpenseRows] =
+      await Promise.all([
+        this.prisma.lease.findMany({
+          where: {
+            status: 'ACTIVE',
+            deletedAt: null,
+            room: { buildingId },
+          },
+          include: {
+            tenant: { select: { fullName: true, phone: true } },
+            room: { select: { roomNumber: true } },
+            charges: {
+              where: { status: { not: 'VOID' } },
+              include: { payments: { select: { amountCents: true } } },
+            },
+          },
+          orderBy: { room: { roomNumber: 'asc' } },
+        }),
+        this.prisma.rentCharge.findMany({
+          where: {
+            status: { not: 'VOID' },
+            lease: { deletedAt: null, room: { buildingId } },
+          },
+          include: {
+            payments: { select: { amountCents: true } },
+          },
+        }),
+        this.prisma.paymentEntry.findMany({
+          where: {
+            lease: { deletedAt: null, room: { buildingId } },
+          },
+          select: { amountCents: true, paidAt: true },
+        }),
+        this.prisma.expense.findMany({
+          where: {
+            isVoided: false,
+            buildingId,
+          },
+          select: { amountCents: true, expenseDate: true },
+        }),
+        this.prisma.paymentEntry.findMany({
+          where: { lease: { deletedAt: null, room: { buildingId } } },
+          include: {
+            lease: {
+              include: {
+                tenant: { select: { fullName: true } },
+                room: { include: { building: { select: { name: true } } } },
+              },
+            },
+            charge: { select: { periodMonth: true } },
+            relatedEntry: { select: { entryNumber: true } },
+            reversals: { select: { id: true } },
+            recordedBy: { select: { username: true } },
+          },
+          orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }],
+          take: 6,
+        }),
+        this.prisma.expense.findMany({
+          where: { buildingId },
+          include: {
+            building: { select: { name: true } },
+            recordedBy: { select: { username: true } },
+          },
+          orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
+          take: 6,
+        }),
+      ]);
+
+    let totalBilledCents = 0;
+    let totalOutstandingCents = 0;
+    let openChargeCount = 0;
+    const billedByMonth = new Map<string, number>();
+    const billedByDay = new Map<string, number>();
+
+    for (const charge of charges) {
+      totalBilledCents += charge.amountCents;
+      const chargePaid = charge.payments.reduce((sum, p) => sum + p.amountCents, 0);
+      totalOutstandingCents += Math.max(0, charge.amountCents - chargePaid);
+      if (charge.status === 'OPEN' || charge.status === 'PARTIAL') {
+        openChargeCount += 1;
+      }
+      if (monthKeys.includes(charge.periodMonth)) {
+        billedByMonth.set(
+          charge.periodMonth,
+          (billedByMonth.get(charge.periodMonth) ?? 0) + charge.amountCents,
+        );
+      }
+      if (charge.createdAt >= fourteenDaysAgo) {
+        const dayKey = charge.createdAt.toISOString().slice(0, 10);
+        billedByDay.set(dayKey, (billedByDay.get(dayKey) ?? 0) + charge.amountCents);
+      }
+    }
+
+    let totalCollectedCents = 0;
+    const collectedByMonth = new Map<string, number>();
+    const collectedByDay = new Map<string, number>();
+
+    for (const payment of payments) {
+      totalCollectedCents += payment.amountCents;
+      if (payment.paidAt >= oldestMonthStart) {
+        const monthKey = payment.paidAt.toISOString().slice(0, 7);
+        if (monthKeys.includes(monthKey)) {
+          collectedByMonth.set(
+            monthKey,
+            (collectedByMonth.get(monthKey) ?? 0) + payment.amountCents,
+          );
+        }
+      }
+      if (payment.paidAt >= fourteenDaysAgo) {
+        const dayKey = payment.paidAt.toISOString().slice(0, 10);
+        collectedByDay.set(dayKey, (collectedByDay.get(dayKey) ?? 0) + payment.amountCents);
+      }
+    }
+
+    let totalExpensesCents = 0;
+    const expensesByMonth = new Map<string, number>();
+    const expensesByDay = new Map<string, number>();
+
+    for (const expense of expenses) {
+      totalExpensesCents += expense.amountCents;
+      if (expense.expenseDate >= oldestMonthStart) {
+        const monthKey = expense.expenseDate.toISOString().slice(0, 7);
+        if (monthKeys.includes(monthKey)) {
+          expensesByMonth.set(monthKey, (expensesByMonth.get(monthKey) ?? 0) + expense.amountCents);
+        }
+      }
+      if (expense.expenseDate >= fourteenDaysAgo) {
+        const dayKey = expense.expenseDate.toISOString().slice(0, 10);
+        expensesByDay.set(dayKey, (expensesByDay.get(dayKey) ?? 0) + expense.amountCents);
+      }
+    }
+
+    const monthlyTrend: BuildingMonthlyTrendPoint[] = monthKeys.map((month) => ({
+      month,
+      billedCents: billedByMonth.get(month) ?? 0,
+      collectedCents: collectedByMonth.get(month) ?? 0,
+      expensesCents: expensesByMonth.get(month) ?? 0,
+    }));
+
+    const overdueBalances: OverdueBalanceRow[] = [];
+    for (const lease of activeLeases) {
+      const overdueCharges = lease.charges.filter((c) => {
+        const paid = c.payments.reduce((s, p) => s + p.amountCents, 0);
+        return c.dueDate < now && c.amountCents - paid > 0;
+      });
+      if (overdueCharges.length === 0) {
+        continue;
+      }
+
+      let overdueAmountCents = 0;
+      let earliestDueDate = overdueCharges[0]!.dueDate;
+      for (const c of overdueCharges) {
+        const paid = c.payments.reduce((s, p) => s + p.amountCents, 0);
+        overdueAmountCents += Math.max(0, c.amountCents - paid);
+        if (c.dueDate < earliestDueDate) {
+          earliestDueDate = c.dueDate;
+        }
+      }
+
+      overdueBalances.push({
+        leaseId: lease.id,
+        leaseNumber: lease.leaseNumber,
+        buildingName: building.name,
+        roomNumber: lease.room.roomNumber,
+        tenantName: lease.tenant.fullName,
+        tenantPhone: lease.tenant.phone,
+        overdueChargeCount: overdueCharges.length,
+        earliestDueDate: earliestDueDate.toISOString(),
+        overdueAmountCents,
+      });
+    }
+
+    const recentPayments: PaymentEntryRecord[] = recentPaymentRows.map((entry) => ({
+      id: entry.id,
+      entryNumber: entry.entryNumber,
+      entryType: entry.entryType,
+      leaseId: entry.leaseId,
+      leaseNumber: entry.lease.leaseNumber,
+      roomNumber: entry.lease.room.roomNumber,
+      buildingName: entry.lease.room.building.name,
+      tenantName: entry.lease.tenant.fullName,
+      chargeId: entry.chargeId,
+      chargePeriodMonth: entry.charge?.periodMonth ?? null,
+      relatedEntryId: entry.relatedEntryId,
+      relatedEntryNumber: entry.relatedEntry?.entryNumber ?? null,
+      amountCents: entry.amountCents,
+      paymentMethod: entry.paymentMethod,
+      referenceNumber: entry.referenceNumber,
+      paidAt: entry.paidAt.toISOString(),
+      reason: entry.reason,
+      recordedByUsername: entry.recordedBy?.username ?? null,
+      isReversed: entry.reversals.length > 0,
+      createdAt: entry.createdAt.toISOString(),
+    }));
+
+    const recentExpenses: ExpenseRecord[] = recentExpenseRows.map((e) => ({
+      id: e.id,
+      expenseNumber: e.expenseNumber,
+      buildingId: e.buildingId,
+      buildingName: e.building?.name ?? null,
+      title: e.title,
+      category: e.category,
+      amountCents: e.amountCents,
+      expenseDate: e.expenseDate.toISOString(),
+      vendor: e.vendor,
+      receiptRef: e.receiptRef,
+      notes: e.notes,
+      isVoided: e.isVoided,
+      voidReason: e.voidReason,
+      voidedAt: e.voidedAt?.toISOString() ?? null,
+      recordedByUsername: e.recordedBy?.username ?? null,
+      createdAt: e.createdAt.toISOString(),
+    }));
+
+    return {
+      building: {
+        id: building.id,
+        name: building.name,
+        code: building.code,
+        address: building.address,
+        totalFloors: building.totalFloors,
+        notes: building.notes,
+        roomCount: totalRooms,
+        occupiedRoomCount: occupied,
+        vacantRoomCount: vacant,
+        createdAt: building.createdAt.toISOString(),
+        updatedAt: building.updatedAt.toISOString(),
+      },
+      finance: {
+        totalBilledCents,
+        totalCollectedCents,
+        totalOutstandingCents,
+        totalExpensesCents,
+        netOperatingCents: totalCollectedCents - totalExpensesCents,
+        openChargeCount,
+      },
+      occupancyRatePercent,
+      activeLeaseCount: activeLeases.length,
+      tenantCount: building.tenants.length,
+      overdueLeaseCount: overdueBalances.length,
+      roomStatusBreakdown: {
+        occupied,
+        vacant,
+        maintenance,
+      },
+      monthlyTrend,
+      dailyCollectedSparkline: dayKeys.map((d) => collectedByDay.get(d) ?? 0),
+      dailyBilledSparkline: dayKeys.map((d) => billedByDay.get(d) ?? 0),
+      dailyExpenseSparkline: dayKeys.map((d) => expensesByDay.get(d) ?? 0),
+      overdueBalances,
+      recentPayments,
+      recentExpenses,
+    };
   }
 }

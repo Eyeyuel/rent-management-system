@@ -16,6 +16,8 @@ export const tenantsAm: DeepWidenString<typeof tenantsEn> = {
   searchTenants: 'ተከራዮችን በስም፣ በስልክ ወይም በመታወቂያ ፈልግ...',
   noTenantsTitle: 'ምንም ተከራይ አልተመዘገበም',
   noTenantsDesc: 'የኪራይ ውል ከመፍጠርዎ በፊት የተከራይ መገለጫ ይመዝግቡ።',
+  needRoomTitle: 'መጀመሪያ ክፍል ያክሉ',
+  needRoomDesc: 'ይህ ህንጻ እስካሁን ክፍል የለውም። ተከራይ ከመመዝገብዎ በፊት ቢያንስ አንድ ክፍል ያክሉ።',
   searchLeases: 'ውሎችን በኮድ፣ በተከራይ ወይም በክፍል ፈልግ...',
   noLeasesTitle: 'እስካሁን ምንም ውል የለም',
   noLeasesDesc: 'የመጀመሪያውን የኪራይ ውል ለማስጀመር ተከራይ እና ክፍት ክፍል ይምረጡ።',

@@ -2,6 +2,7 @@ import type { DeepWidenString } from '../en/common.ts';
 import type { navEn } from '../en/nav.ts';
 
 export const navTi: DeepWidenString<typeof navEn> = {
+  overview: 'ሓፈሻዊ ትርኢት ህንጻ',
   dashboard: 'ዳሽቦርድ',
   offlineSuite: 'ካብ መስመር ወጻኢ ምምሕዳር ንብረት',
   primaryNav: 'ቀንዲ መምረጺ',

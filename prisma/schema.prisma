@@ -125,6 +125,7 @@ model Building {
   deletedAt   DateTime?
 
   rooms    Room[]
+  tenants  Tenant[]
   expenses Expense[]
 
   @@index([name])
@@ -153,6 +154,7 @@ model Room {
 
 model Tenant {
   id               String    @id @default(cuid())
+  buildingId       String
   fullName         String
   phone            String
   email            String?
@@ -164,9 +166,11 @@ model Tenant {
   updatedAt        DateTime  @updatedAt
   deletedAt        DateTime?
 
+  building  Building         @relation(fields: [buildingId], references: [id], onDelete: Restrict)
   documents TenantDocument[]
   leases    Lease[]
 
+  @@index([buildingId])
   @@index([fullName])
   @@index([phone])
 }

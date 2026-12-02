@@ -17,8 +17,9 @@ import type {
 import { apiRequest } from './api-client.ts';
 
 export const financeService = {
-  getOverview(): Promise<FinanceOverview> {
-    return apiRequest<FinanceOverview>('/finance/overview');
+  getOverview(buildingId?: string): Promise<FinanceOverview> {
+    const qs = buildingId ? `?buildingId=${encodeURIComponent(buildingId)}` : '';
+    return apiRequest<FinanceOverview>(`/finance/overview${qs}`);
   },
 
   listCharges(
@@ -26,6 +27,7 @@ export const financeService = {
       page?: number;
       pageSize?: number;
       leaseId?: string;
+      buildingId?: string;
       search?: string;
     } = {},
   ): Promise<PaginatedResult<RentChargeRecord>> {
@@ -33,6 +35,7 @@ export const financeService = {
     if (params.page) query.set('page', String(params.page));
     if (params.pageSize) query.set('pageSize', String(params.pageSize));
     if (params.leaseId) query.set('leaseId', params.leaseId);
+    if (params.buildingId) query.set('buildingId', params.buildingId);
     if (params.search) query.set('search', params.search);
     const qs = query.toString();
     return apiRequest<PaginatedResult<RentChargeRecord>>(`/finance/charges${qs ? `?${qs}` : ''}`);
@@ -52,6 +55,7 @@ export const financeService = {
       page?: number;
       pageSize?: number;
       leaseId?: string;
+      buildingId?: string;
       search?: string;
     } = {},
   ): Promise<PaginatedResult<PaymentEntryRecord>> {
@@ -59,6 +63,7 @@ export const financeService = {
     if (params.page) query.set('page', String(params.page));
     if (params.pageSize) query.set('pageSize', String(params.pageSize));
     if (params.leaseId) query.set('leaseId', params.leaseId);
+    if (params.buildingId) query.set('buildingId', params.buildingId);
     if (params.search) query.set('search', params.search);
     const qs = query.toString();
     return apiRequest<PaginatedResult<PaymentEntryRecord>>(
@@ -95,12 +100,14 @@ export const financeService = {
     params: {
       page?: number;
       pageSize?: number;
+      buildingId?: string;
       search?: string;
     } = {},
   ): Promise<PaginatedResult<ExpenseRecord>> {
     const query = new URLSearchParams();
     if (params.page) query.set('page', String(params.page));
     if (params.pageSize) query.set('pageSize', String(params.pageSize));
+    if (params.buildingId) query.set('buildingId', params.buildingId);
     if (params.search) query.set('search', params.search);
     const qs = query.toString();
     return apiRequest<PaginatedResult<ExpenseRecord>>(`/finance/expenses${qs ? `?${qs}` : ''}`);

@@ -8,6 +8,7 @@ export const settingsEn = {
     audit: 'Audit History',
     notifications: 'Notifications Boundary',
     appearance: 'Appearance',
+    health: 'System Status',
   },
   appearance: {
     languageTitle: 'Language',
