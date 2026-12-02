@@ -22,6 +22,7 @@ export const commonEn = {
     download: 'Download',
     view: 'View',
     open: 'Open',
+    clearSearch: 'Clear search',
   },
   labels: {
     status: 'Status',
@@ -45,6 +46,10 @@ export const commonEn = {
     somethingWentWrong: 'Something went wrong',
     noRecordsFound: 'No records found',
     noRecordsDescription: 'Adjust filters or add a new record.',
+    noMatchesTitle: 'No matching records',
+    noMatchesDescription: 'Try another keyword or clear your search filter.',
+    tableResultsCount: '{{filtered}} of {{total}}',
+    tableTotalCount: '{{count}} items',
     searchPlaceholder: 'Search table...',
   },
   pagination: {

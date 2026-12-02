@@ -1,7 +1,7 @@
 export { AppDialog } from './AppDialog.tsx';
 export { AppDrawer } from './AppDrawer.tsx';
 export { ConfirmReasonDialog } from './ConfirmReasonDialog.tsx';
-export { DataTable } from './DataTable.tsx';
+export { DataTable, type DataTableColumn } from './DataTable.tsx';
 export { EmptyState } from './EmptyState.tsx';
 export { ErrorState } from './ErrorState.tsx';
 export { FormDialog } from './form/FormDialog.tsx';

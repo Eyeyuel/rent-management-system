@@ -10,6 +10,7 @@ import {
   Button,
   Chip,
   IconButton,
+  Skeleton,
   Stack,
   Tab,
   Tabs,
@@ -25,15 +26,14 @@ import type {
 } from '@rent/shared-types';
 import { formatDisplayDate } from '@rent/shared-utils';
 import { reversePaymentSchema, voidExpenseSchema } from '@rent/shared-validation';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LegacyColumnDef } from '@tanstack/react-table/legacy';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ConfirmReasonDialog,
   DataTable,
+  type DataTableColumn,
   ErrorState,
-  LoadingState,
   PageHeader,
   StatusChip,
   useToast,
@@ -81,6 +81,7 @@ export function FinancePage() {
   const overviewQuery = useQuery({
     queryKey: queryKeys.financeOverview(activeBuildingId),
     queryFn: () => financeService.getOverview(activeBuildingId || undefined),
+    placeholderData: keepPreviousData,
   });
   const chargesQuery = useQuery({
     queryKey: queryKeys.financeCharges(activeBuildingId),
@@ -90,11 +91,13 @@ export function FinancePage() {
         pageSize: 200,
         buildingId: activeBuildingId || undefined,
       }),
+    placeholderData: keepPreviousData,
   });
   const overduePromptsQuery = useQuery({
     queryKey: queryKeys.overduePrompts(activeBuildingId),
     queryFn: () => financeService.listOverduePrompts(activeBuildingId || undefined),
     enabled: canAdjust,
+    placeholderData: keepPreviousData,
   });
   const paymentsQuery = useQuery({
     queryKey: queryKeys.financePayments(activeBuildingId),
@@ -104,6 +107,7 @@ export function FinancePage() {
         pageSize: 200,
         buildingId: activeBuildingId || undefined,
       }),
+    placeholderData: keepPreviousData,
   });
   const expensesQuery = useQuery({
     queryKey: queryKeys.financeExpenses(activeBuildingId),
@@ -113,6 +117,7 @@ export function FinancePage() {
         pageSize: 200,
         buildingId: activeBuildingId || undefined,
       }),
+    placeholderData: keepPreviousData,
   });
   const leasesQuery = useQuery({
     queryKey: queryKeys.leases(activeBuildingId),
@@ -122,6 +127,7 @@ export function FinancePage() {
         pageSize: 200,
         buildingId: activeBuildingId || undefined,
       }),
+    placeholderData: keepPreviousData,
   });
   const buildingsQuery = useQuery({
     queryKey: queryKeys.buildings,
@@ -185,11 +191,16 @@ export function FinancePage() {
     [showToast, t],
   );
 
-  const chargeColumns = useMemo<Array<LegacyColumnDef<RentChargeRecord, unknown>>>(
+  const chargeColumns = useMemo<Array<DataTableColumn<RentChargeRecord, unknown>>>(
     () => [
       { accessorKey: 'periodMonth', header: t('finance:columns.period') },
       { accessorKey: 'leaseNumber', header: t('finance:columns.leaseNumber') },
-      { accessorKey: 'tenantName', header: t('finance:columns.tenant') },
+      {
+        accessorKey: 'tenantName',
+        header: t('finance:columns.tenant'),
+        truncate: true,
+        maxWidth: 170,
+      },
       { accessorKey: 'roomNumber', header: t('finance:columns.room') },
       {
         accessorKey: 'amountCents',
@@ -295,7 +306,7 @@ export function FinancePage() {
     [canAdjust, formatMoney, handlePrintInvoice, t, toOverduePrompt],
   );
 
-  const ledgerColumns = useMemo<Array<LegacyColumnDef<PaymentEntryRecord, unknown>>>(
+  const ledgerColumns = useMemo<Array<DataTableColumn<PaymentEntryRecord, unknown>>>(
     () => [
       { accessorKey: 'entryNumber', header: t('finance:columns.entryNumber') },
       {
@@ -303,7 +314,12 @@ export function FinancePage() {
         header: t('finance:columns.type'),
         cell: (i) => <StatusChip status={i.getValue<PaymentEntryRecord['entryType']>()} />,
       },
-      { accessorKey: 'tenantName', header: t('finance:columns.tenant') },
+      {
+        accessorKey: 'tenantName',
+        header: t('finance:columns.tenant'),
+        truncate: true,
+        maxWidth: 180,
+      },
       { accessorKey: 'leaseNumber', header: t('finance:columns.leaseNumber') },
       {
         accessorKey: 'paymentMethod',
@@ -351,14 +367,26 @@ export function FinancePage() {
     [canAdjust, formatMoney, handlePrintReceipt, t],
   );
 
-  const expenseColumns = useMemo<Array<LegacyColumnDef<ExpenseRecord, unknown>>>(
+  const expenseColumns = useMemo<Array<DataTableColumn<ExpenseRecord, unknown>>>(
     () => [
       { accessorKey: 'expenseNumber', header: t('finance:columns.refNumber') },
-      { accessorKey: 'title', header: t('finance:columns.title') },
-      { accessorKey: 'category', header: t('finance:columns.category') },
+      {
+        accessorKey: 'title',
+        header: t('finance:columns.title'),
+        truncate: true,
+        maxWidth: 200,
+      },
+      {
+        accessorKey: 'category',
+        header: t('finance:columns.category'),
+        truncate: true,
+        maxWidth: 140,
+      },
       {
         accessorKey: 'buildingName',
         header: t('finance:columns.building'),
+        truncate: true,
+        maxWidth: 160,
         cell: (i) => i.getValue<string | null>() ?? t('common:labels.general'),
       },
       {
@@ -396,16 +424,13 @@ export function FinancePage() {
                     </IconButton>
                   </Tooltip>
                 ),
-            } satisfies LegacyColumnDef<ExpenseRecord, unknown>,
+            } satisfies DataTableColumn<ExpenseRecord, unknown>,
           ]
         : []),
     ],
     [canAdjust, formatMoney, t],
   );
 
-  if (overviewQuery.isLoading || chargesQuery.isLoading) {
-    return <LoadingState message={t('finance:loading')} />;
-  }
   if (overviewQuery.isError) {
     return (
       <ErrorState
@@ -479,7 +504,11 @@ export function FinancePage() {
         }
       />
 
-      {overview ? <FinanceKpiStrip overview={overview} /> : null}
+      {overviewQuery.isLoading && !overview ? (
+        <Skeleton variant="rounded" height={116} />
+      ) : overview ? (
+        <FinanceKpiStrip overview={overview} />
+      ) : null}
 
       {canAdjust && pendingOverduePrompts.length > 0 ? (
         <Alert
@@ -525,18 +554,24 @@ export function FinancePage() {
         <DataTable
           data={chargesQuery.data?.items ?? []}
           columns={chargeColumns}
+          loading={chargesQuery.isLoading}
+          fetching={chargesQuery.isFetching}
           searchPlaceholder={t('finance:searchCharges')}
         />
       ) : tab === 'ledger' ? (
         <DataTable
           data={paymentsQuery.data?.items ?? []}
           columns={ledgerColumns}
+          loading={paymentsQuery.isLoading}
+          fetching={paymentsQuery.isFetching}
           searchPlaceholder={t('finance:searchLedger')}
         />
       ) : (
         <DataTable
           data={expensesQuery.data?.items ?? []}
           columns={expenseColumns}
+          loading={expensesQuery.isLoading}
+          fetching={expensesQuery.isFetching}
           searchPlaceholder={t('finance:searchExpenses')}
         />
       )}

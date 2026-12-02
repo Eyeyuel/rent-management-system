@@ -97,11 +97,19 @@ export function LeaseFormDialog({
     () =>
       vacantRooms.map((r) => ({
         value: r.id,
-        label: t('form.roomOptionLabel', {
-          buildingCode: r.buildingCode,
-          roomNumber: r.roomNumber,
-          rate: formatMoney(r.monthlyRateCents),
-        }),
+        label:
+          r.sizeSqm !== null
+            ? t('form.roomOptionWithSizeLabel', {
+                buildingCode: r.buildingCode,
+                roomNumber: r.roomNumber,
+                size: r.sizeSqm,
+                rate: formatMoney(r.monthlyRateCents),
+              })
+            : t('form.roomOptionLabel', {
+                buildingCode: r.buildingCode,
+                roomNumber: r.roomNumber,
+                rate: formatMoney(r.monthlyRateCents),
+              }),
       })),
     [formatMoney, t, vacantRooms],
   );

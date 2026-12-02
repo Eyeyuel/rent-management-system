@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { AppProviders } from '../app/AppProviders.tsx';
 import { useZodForm } from '../hooks/useZodForm.ts';
 import { ConfirmReasonDialog } from './ConfirmReasonDialog.tsx';
+import { DataTable, type DataTableColumn } from './DataTable.tsx';
 import { FormDialog } from './form/FormDialog.tsx';
 import { FormSelectField } from './form/FormSelectField.tsx';
 import { FormTextField } from './form/FormTextField.tsx';
@@ -141,5 +142,54 @@ describe('Shared Reusable UI & Form Primitives', () => {
         expect.anything(),
       );
     });
+  });
+
+  it('keeps DataTable headers steady through loading, refetching, 0-match search, and clear search', async () => {
+    interface SampleRow {
+      id: string;
+      roomNumber: string;
+      roomType: string;
+    }
+    const columns: Array<DataTableColumn<SampleRow, unknown>> = [
+      { accessorKey: 'roomNumber', header: 'Room #' },
+      { accessorKey: 'roomType', header: 'Type', truncate: true, maxWidth: 200 },
+    ];
+    const rows: SampleRow[] = [
+      { id: '1', roomNumber: '101', roomType: 'Studio Suite' },
+      { id: '2', roomNumber: '202', roomType: 'Showroom' },
+    ];
+    const user = userEvent.setup();
+
+    const { rerender } = render(
+      <AppProviders queryClient={new QueryClient()}>
+        <DataTable data={[]} columns={columns} loading />
+      </AppProviders>,
+    );
+
+    expect(screen.getByText('Room #')).toBeInTheDocument();
+    expect(screen.getByText('Rows per page:')).toBeInTheDocument();
+
+    rerender(
+      <AppProviders queryClient={new QueryClient()}>
+        <DataTable data={rows} columns={columns} fetching searchPlaceholder="Search rooms..." />
+      </AppProviders>,
+    );
+
+    expect(screen.getByText('101')).toBeInTheDocument();
+    expect(screen.getByText('2 items')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { hidden: true })).toBeInTheDocument();
+
+    const searchInput = screen.getByPlaceholderText('Search rooms...');
+    await user.type(searchInput, 'nomatch');
+
+    expect(screen.getByText('Room #')).toBeInTheDocument();
+    expect(screen.getByText('0 of 2')).toBeInTheDocument();
+    expect(screen.getByText('No matching records')).toBeInTheDocument();
+
+    const clearButtons = screen.getAllByRole('button', { name: 'Clear search' });
+    await user.click(clearButtons[clearButtons.length - 1]!);
+
+    expect(screen.getByText('101')).toBeInTheDocument();
+    expect(screen.getByText('202')).toBeInTheDocument();
   });
 });

@@ -90,6 +90,7 @@ export const tenantsTi: DeepWidenString<typeof tenantsEn> = {
     tenant: 'ተኻራዪ',
     vacantRoom: 'ክፍቲ ክፍሊ',
     roomOptionLabel: '{{buildingCode}} — ክፍሊ {{roomNumber}} ({{rate}})',
+    roomOptionWithSizeLabel: '{{buildingCode}} — ክፍሊ {{roomNumber}} · {{size}} m² ({{rate}})',
     createRentalLease: 'ውዕል ክራይ ፍጠር',
     createLease: 'ውዕል ፍጠር',
     startDate: 'መጀመሪ ዕለት',

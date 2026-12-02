@@ -18,6 +18,8 @@ export const validationAm: DeepWidenString<typeof validationEn> = {
     'Address is required': 'አድራሻ ያስፈልጋል',
     'Building is required': 'ህንጻ መምረጥ ያስፈልጋል',
     'Room number is required': 'የክፍል ቁጥር ያስፈልጋል',
+    'Room size must be greater than 0': 'የክፍል ስፋት ከ 0 መብለጥ አለበት',
+    'Room size is too large': 'የክፍል ስፋት በጣም ትልቅ ነው',
     'Monthly rate must be greater than 0': 'ወርሃዊ ዋጋ ከ 0 መብለጥ አለበት',
     'Tenant full name is required': 'የተከራይ ሙሉ ስም ያስፈልጋል',
     'Phone number is required': 'ስልክ ቁጥር ያስፈልጋል',

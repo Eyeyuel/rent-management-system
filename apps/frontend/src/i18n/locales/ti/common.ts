@@ -24,6 +24,7 @@ export const commonTi: DeepWidenString<typeof commonEn> = {
     download: 'ኣውርድ',
     view: 'ርአ',
     open: 'ክፈት',
+    clearSearch: 'ድለያ ኣጽሪ',
   },
   labels: {
     status: 'ኩነታት',
@@ -47,6 +48,10 @@ export const commonTi: DeepWidenString<typeof commonEn> = {
     somethingWentWrong: 'ጸገም ተፈጢሩ ኣሎ',
     noRecordsFound: 'ዝተረኽበ መዝገብ የለን',
     noRecordsDescription: 'መጻረዪታት ኣተዓራሪ ወይ ሓድሽ መዝገብ ወስኽ።',
+    noMatchesTitle: 'ዝመሳሰል መዝገብ ኣይተረኽበን',
+    noMatchesDescription: 'ካልእ ቃል ፈትን ወይ መጻረዪ ድለያ ኣጽሪ።',
+    tableResultsCount: '{{filtered}} ካብ {{total}}',
+    tableTotalCount: '{{count}} መዝገባት',
     searchPlaceholder: 'ኣብ ሰንጠረዥ ድለ...',
   },
   pagination: {

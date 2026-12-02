@@ -24,6 +24,7 @@ export const commonAm: DeepWidenString<typeof commonEn> = {
     download: 'አውርድ',
     view: 'እይ',
     open: 'ክፈት',
+    clearSearch: 'ፍለጋ አጽዳ',
   },
   labels: {
     status: 'ሁኔታ',
@@ -47,6 +48,10 @@ export const commonAm: DeepWidenString<typeof commonEn> = {
     somethingWentWrong: 'የሆነ ስህተት ተፈጥሯል',
     noRecordsFound: 'ምንም መዝገብ አልተገኘም',
     noRecordsDescription: 'ማጣሪያዎችን ያስተካክሉ ወይም አዲስ መዝገብ ያክሉ።',
+    noMatchesTitle: 'የሚመሳሰል መዝገብ አልተገኘም',
+    noMatchesDescription: 'ሌላ ቃል ይሞክሩ ወይም የፍለጋ ማጣሪያውን ያጽዱ።',
+    tableResultsCount: '{{filtered}} ከ {{total}}',
+    tableTotalCount: '{{count}} መዝገቦች',
     searchPlaceholder: 'ሰንጠረዥን ፈልግ...',
   },
   pagination: {

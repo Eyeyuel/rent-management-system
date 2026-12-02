@@ -12,6 +12,7 @@ import type {
   PaginatedResult,
   PdfTemplatePayload,
   RentChargeRecord,
+  RoomRecord,
 } from '@rent/shared-types';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
@@ -125,5 +126,16 @@ describe('Demo Database Seeder (e2e)', () => {
       .set('Authorization', `Bearer ${session.token}`)
       .expect(200);
     expect((promptsRes.body as OverdueChargePromptRecord[]).length).toBeGreaterThan(0);
+
+    const roomsRes = await request(server)
+      .get(`/rooms?buildingId=${boleBuilding.id}&page=1&pageSize=20`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${session.token}`)
+      .expect(200);
+    const rooms = (roomsRes.body as PaginatedResult<RoomRecord>).items;
+    expect(rooms.length).toBe(12);
+    expect(
+      rooms.every((r) => typeof r.sizeSqm === 'number' && r.sizeSqm > 0 && Boolean(r.notes)),
+    ).toBe(true);
   });
 });

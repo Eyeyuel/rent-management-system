@@ -146,6 +146,7 @@ export interface RoomRecord {
   roomNumber: string;
   floor: number;
   roomType: string;
+  sizeSqm: number | null;
   monthlyRateCents: number;
   status: RoomStatus;
   notes: string | null;

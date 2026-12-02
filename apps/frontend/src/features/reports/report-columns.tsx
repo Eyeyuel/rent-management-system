@@ -8,18 +8,18 @@ import type {
   TenantRosterRow,
 } from '@rent/shared-types';
 import { formatDisplayDate } from '@rent/shared-utils';
-import type { LegacyColumnDef } from '@tanstack/react-table/legacy';
 import type { TFunction } from 'i18next';
+import type { DataTableColumn } from '../../components/index.ts';
 
 type FormatMoneyFn = (cents: number) => string;
 
 export function buildCollectionReportColumns(
   t: TFunction<'reports'>,
   formatMoney: FormatMoneyFn,
-): Array<LegacyColumnDef<CollectionSummaryRow, unknown>> {
+): Array<DataTableColumn<CollectionSummaryRow, unknown>> {
   return [
     { accessorKey: 'buildingCode', header: t('columns.code') },
-    { accessorKey: 'buildingName', header: t('columns.building') },
+    { accessorKey: 'buildingName', header: t('columns.building'), truncate: true, maxWidth: 200 },
     {
       accessorKey: 'billedCents',
       header: t('columns.billed'),
@@ -47,12 +47,12 @@ export function buildOverdueReportColumns(
   onOverdueWordNotice: (leaseId: string) => void,
   t: TFunction<'reports'>,
   formatMoney: FormatMoneyFn,
-): Array<LegacyColumnDef<OverdueBalanceRow, unknown>> {
+): Array<DataTableColumn<OverdueBalanceRow, unknown>> {
   return [
     { accessorKey: 'leaseNumber', header: t('columns.lease') },
-    { accessorKey: 'buildingName', header: t('columns.building') },
+    { accessorKey: 'buildingName', header: t('columns.building'), truncate: true, maxWidth: 150 },
     { accessorKey: 'roomNumber', header: t('columns.room') },
-    { accessorKey: 'tenantName', header: t('columns.tenant') },
+    { accessorKey: 'tenantName', header: t('columns.tenant'), truncate: true, maxWidth: 170 },
     { accessorKey: 'tenantPhone', header: t('columns.phone') },
     { accessorKey: 'overdueChargeCount', header: t('columns.periods') },
     {
@@ -80,10 +80,10 @@ export function buildOverdueReportColumns(
 export function buildOccupancyReportColumns(
   t: TFunction<'reports'>,
   formatMoney: FormatMoneyFn,
-): Array<LegacyColumnDef<OccupancyReportRow, unknown>> {
+): Array<DataTableColumn<OccupancyReportRow, unknown>> {
   return [
     { accessorKey: 'buildingCode', header: t('columns.code') },
-    { accessorKey: 'buildingName', header: t('columns.building') },
+    { accessorKey: 'buildingName', header: t('columns.building'), truncate: true, maxWidth: 190 },
     { accessorKey: 'totalRooms', header: t('columns.total') },
     { accessorKey: 'occupiedRooms', header: t('columns.occupied') },
     { accessorKey: 'vacantRooms', header: t('columns.vacant') },
@@ -104,9 +104,9 @@ export function buildOccupancyReportColumns(
 export function buildExpenseReportColumns(
   t: TFunction<'reports'>,
   formatMoney: FormatMoneyFn,
-): Array<LegacyColumnDef<ExpenseStatementRow, unknown>> {
+): Array<DataTableColumn<ExpenseStatementRow, unknown>> {
   return [
-    { accessorKey: 'category', header: t('columns.category') },
+    { accessorKey: 'category', header: t('columns.category'), truncate: true, maxWidth: 220 },
     { accessorKey: 'expenseCount', header: t('columns.entries') },
     {
       accessorKey: 'totalAmountCents',
@@ -119,11 +119,11 @@ export function buildExpenseReportColumns(
 export function buildTenantRosterColumns(
   t: TFunction<'reports'>,
   formatMoney: FormatMoneyFn,
-): Array<LegacyColumnDef<TenantRosterRow, unknown>> {
+): Array<DataTableColumn<TenantRosterRow, unknown>> {
   return [
-    { accessorKey: 'fullName', header: t('columns.tenant') },
+    { accessorKey: 'fullName', header: t('columns.tenant'), truncate: true, maxWidth: 165 },
     { accessorKey: 'phone', header: t('columns.phone') },
-    { accessorKey: 'buildingName', header: t('columns.building') },
+    { accessorKey: 'buildingName', header: t('columns.building'), truncate: true, maxWidth: 150 },
     { accessorKey: 'roomNumber', header: t('columns.room') },
     { accessorKey: 'leaseNumber', header: t('columns.lease') },
     {

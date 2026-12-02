@@ -15,6 +15,8 @@ export const validationEn = {
     'Address is required': 'Address is required',
     'Building is required': 'Building is required',
     'Room number is required': 'Room number is required',
+    'Room size must be greater than 0': 'Room size must be greater than 0',
+    'Room size is too large': 'Room size is too large',
     'Monthly rate must be greater than 0': 'Monthly rate must be greater than 0',
     'Tenant full name is required': 'Tenant full name is required',
     'Phone number is required': 'Phone number is required',

@@ -20,15 +20,14 @@ import {
 import type { LeaseRecord, LeaseStatus, TenantRecord } from '@rent/shared-types';
 import { formatDisplayDate } from '@rent/shared-utils';
 import { terminateLeaseSchema } from '@rent/shared-validation';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LegacyColumnDef } from '@tanstack/react-table/legacy';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ConfirmReasonDialog,
   DataTable,
+  type DataTableColumn,
   ErrorState,
-  LoadingState,
   PageHeader,
   StatusChip,
   useToast,
@@ -78,6 +77,7 @@ export function TenantsLeasesPage() {
         pageSize: 200,
         buildingId: activeBuildingId || undefined,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const leasesQuery = useQuery({
@@ -88,6 +88,7 @@ export function TenantsLeasesPage() {
         pageSize: 200,
         buildingId: activeBuildingId || undefined,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const vacantRoomsQuery = useQuery({
@@ -99,6 +100,7 @@ export function TenantsLeasesPage() {
         buildingId: activeBuildingId || undefined,
         status: 'VACANT',
       }),
+    placeholderData: keepPreviousData,
   });
 
   const refreshLeasing = useCallback(() => invalidateLeasingGraph(queryClient), [queryClient]);
@@ -135,18 +137,27 @@ export function TenantsLeasesPage() {
     [showToast, t],
   );
 
-  const tenantColumns = useMemo<Array<LegacyColumnDef<TenantRecord, unknown>>>(
+  const tenantColumns = useMemo<Array<DataTableColumn<TenantRecord, unknown>>>(
     () => [
-      { accessorKey: 'fullName', header: t('tenants:columns.tenantName') },
+      {
+        accessorKey: 'fullName',
+        header: t('tenants:columns.tenantName'),
+        truncate: true,
+        maxWidth: 190,
+      },
       { accessorKey: 'phone', header: t('tenants:columns.phone') },
       {
         accessorKey: 'email',
         header: t('tenants:columns.email'),
+        truncate: true,
+        maxWidth: 180,
         cell: (i) => i.getValue<string | null>() ?? t('common:labels.notAvailable'),
       },
       {
         accessorKey: 'idNumber',
         header: t('tenants:columns.idNumber'),
+        truncate: true,
+        maxWidth: 140,
         cell: (i) => i.getValue<string | null>() ?? t('common:labels.notAvailable'),
       },
       { accessorKey: 'activeLeaseCount', header: t('tenants:columns.activeLeases') },
@@ -192,12 +203,22 @@ export function TenantsLeasesPage() {
     [canTerminate, handleArchiveTenant, t],
   );
 
-  const leaseColumns = useMemo<Array<LegacyColumnDef<LeaseRecord, unknown>>>(
+  const leaseColumns = useMemo<Array<DataTableColumn<LeaseRecord, unknown>>>(
     () => [
       { accessorKey: 'leaseNumber', header: t('tenants:columns.leaseNumber') },
-      { accessorKey: 'buildingName', header: t('tenants:columns.building') },
+      {
+        accessorKey: 'buildingName',
+        header: t('tenants:columns.building'),
+        truncate: true,
+        maxWidth: 150,
+      },
       { accessorKey: 'roomNumber', header: t('tenants:columns.room') },
-      { accessorKey: 'tenantName', header: t('tenants:columns.tenant') },
+      {
+        accessorKey: 'tenantName',
+        header: t('tenants:columns.tenant'),
+        truncate: true,
+        maxWidth: 170,
+      },
       {
         accessorKey: 'endDate',
         header: t('tenants:columns.ends'),
@@ -298,9 +319,6 @@ export function TenantsLeasesPage() {
     [canTerminate, formatMoney, handleWordAgreement, t],
   );
 
-  if (tenantsQuery.isLoading || leasesQuery.isLoading) {
-    return <LoadingState message={t('tenants:loading')} />;
-  }
   if (tenantsQuery.isError) {
     return (
       <ErrorState
@@ -371,6 +389,8 @@ export function TenantsLeasesPage() {
         <DataTable
           data={tenants}
           columns={tenantColumns}
+          loading={tenantsQuery.isLoading}
+          fetching={tenantsQuery.isFetching}
           searchPlaceholder={t('tenants:searchTenants')}
           emptyTitle={t('tenants:noTenantsTitle')}
           emptyDescription={t('tenants:noTenantsDesc')}
@@ -379,6 +399,8 @@ export function TenantsLeasesPage() {
         <DataTable
           data={leases}
           columns={leaseColumns}
+          loading={leasesQuery.isLoading}
+          fetching={leasesQuery.isFetching}
           searchPlaceholder={t('tenants:searchLeases')}
           emptyTitle={t('tenants:noLeasesTitle')}
           emptyDescription={t('tenants:noLeasesDesc')}

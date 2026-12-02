@@ -18,8 +18,10 @@ export interface SeedRoomBlueprint {
   roomNumber: string;
   floor: number;
   roomType: string;
+  sizeSqm: number;
   monthlyRateCents: number;
   targetStatus: RoomStatus;
+  notes: string;
 }
 
 export interface SeedBuildingBlueprint {
@@ -84,85 +86,121 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
         roomNumber: 'G-01',
         floor: 0,
         roomType: 'Flagship Retail Shop',
+        sizeSqm: 145,
         monthlyRateCents: 6_500_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Street-facing double-height retail showroom with tempered glass frontage, private storage bay, and dedicated 3-phase power.',
       },
       {
         roomNumber: 'G-02',
         floor: 0,
         roomType: 'Corner Cafe Space',
+        sizeSqm: 112,
         monthlyRateCents: 5_200_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Corner ground-floor unit with outdoor patio apron, grease-trap plumbing rough-in, and high foot-traffic entrance.',
       },
       {
         roomNumber: '101',
         floor: 1,
         roomType: 'Showroom',
+        sizeSqm: 96,
         monthlyRateCents: 4_200_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Open-plan first-floor showroom overlooking Bole Atlas Road with recessed track lighting and private washroom.',
       },
       {
         roomNumber: '102',
         floor: 1,
         roomType: 'Commercial Suite',
+        sizeSqm: 78,
         monthlyRateCents: 3_600_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Partitioned reception plus two client consultation rooms, dual fiber drops, and elevator landing visibility.',
       },
       {
         roomNumber: '103',
         floor: 1,
         roomType: 'Retail Office',
+        sizeSqm: 68,
         monthlyRateCents: 3_200_000,
         targetStatus: 'VACANT',
+        notes:
+          'Ready-to-occupy office with acoustic ceiling tiles, built-in kitchenette counter, and 1 reserved basement bay.',
       },
       {
         roomNumber: '201',
         floor: 2,
         roomType: 'Executive Office',
+        sizeSqm: 84,
         monthlyRateCents: 3_800_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'South-facing corner executive suite with private glass conference room and split-unit AC pre-installed.',
       },
       {
         roomNumber: '202',
         floor: 2,
         roomType: 'Consulting Office',
+        sizeSqm: 72,
         monthlyRateCents: 3_400_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Quiet east-wing office configured for 8 workstations, lockable server closet, and shared pantry access.',
       },
       {
         roomNumber: '203',
         floor: 2,
         roomType: 'Studio Office',
+        sizeSqm: 58,
         monthlyRateCents: 2_800_000,
         targetStatus: 'MAINTENANCE',
+        notes:
+          'Compact creative studio currently undergoing HVAC duct cleaning and fresh interior repainting.',
       },
       {
         roomNumber: '301',
         floor: 3,
         roomType: 'Tech Floor Wing',
+        sizeSqm: 120,
         monthlyRateCents: 4_800_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Half-floor open workspace with raised floor cabling trays, backup UPS tie-in, and two soundproof call booths.',
       },
       {
         roomNumber: '302',
         floor: 3,
         roomType: 'Agency Suite',
+        sizeSqm: 76,
         monthlyRateCents: 3_500_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Bright open studio with full-height windows, whiteboard feature wall, and private washroom.',
       },
       {
         roomNumber: '401',
         floor: 4,
         roomType: 'Penthouse Office',
+        sizeSqm: 138,
         monthlyRateCents: 5_500_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Top-floor skyline suite featuring wrap-around terrace access, boardroom, and private kitchenette.',
       },
       {
         roomNumber: '402',
         floor: 4,
         roomType: 'Boardroom Suite',
+        sizeSqm: 88,
         monthlyRateCents: 3_900_000,
         targetStatus: 'VACANT',
+        notes:
+          'Vacant top-floor executive office with glazed meeting room, natural cross-ventilation, and 2 parking slots.',
       },
     ],
   },
@@ -201,71 +239,101 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
         roomNumber: '101',
         floor: 1,
         roomType: 'Bank Branch Space',
+        sizeSqm: 132,
         monthlyRateCents: 5_800_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'High-security ground-level annex with reinforced strongroom partition, ATM alcove, and dual entry doors.',
       },
       {
         roomNumber: '102',
         floor: 1,
         roomType: 'Travel Agency',
+        sizeSqm: 62,
         monthlyRateCents: 2_900_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Front-lobby commercial unit ideal for walk-in customer desks, fitted with glazed partition and counter cabling.',
       },
       {
         roomNumber: '201',
         floor: 2,
         roomType: 'Corporate Suite',
+        sizeSqm: 78,
         monthlyRateCents: 3_400_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Main conference room plus three enclosed manager offices overlooking Guinea Conakry Street.',
       },
       {
         roomNumber: '202',
         floor: 2,
         roomType: 'Law Office',
+        sizeSqm: 66,
         monthlyRateCents: 3_100_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Sound-insulated private chambers with built-in document shelving and reception desk nook.',
       },
       {
         roomNumber: '203',
         floor: 2,
         roomType: 'Audit Office',
+        sizeSqm: 56,
         monthlyRateCents: 2_700_000,
         targetStatus: 'VACANT',
+        notes:
+          'Vacant quiet rear-wing suite with fresh LED panel lighting, archive store room, and backup generator feed.',
       },
       {
         roomNumber: '301',
         floor: 3,
         roomType: 'NGO Country Office',
+        sizeSqm: 110,
         monthlyRateCents: 4_600_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Full east wing with open desk hall, program director office, kitchenette, and two restrooms.',
       },
       {
         roomNumber: '302',
         floor: 3,
         roomType: 'Clinic Annex',
+        sizeSqm: 74,
         monthlyRateCents: 3_300_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Washable vinyl flooring, handwash sinks in two consultation rooms, and elevator stretcher clearance.',
       },
       {
         roomNumber: '401',
         floor: 4,
         roomType: 'Executive Wing',
+        sizeSqm: 92,
         monthlyRateCents: 4_100_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Top-floor corner suite with private waiting lounge, abundant daylight, and acoustic glass partitions.',
       },
       {
         roomNumber: '402',
         floor: 4,
         roomType: 'Training Room',
+        sizeSqm: 54,
         monthlyRateCents: 2_500_000,
         targetStatus: 'MAINTENANCE',
+        notes:
+          'Seminar room temporarily closed for projector ceiling mount upgrade and power outlet rewiring.',
       },
       {
         roomNumber: '403',
         floor: 4,
         roomType: 'Compact Office',
+        sizeSqm: 44,
         monthlyRateCents: 2_200_000,
         targetStatus: 'VACANT',
+        notes:
+          'Vacant starter office for 4–5 staff, ceramic tile finish, ready for immediate key handover.',
       },
     ],
   },
@@ -304,57 +372,81 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
         roomNumber: '1A',
         floor: 1,
         roomType: 'Bookshop Unit',
+        sizeSqm: 48,
         monthlyRateCents: 2_100_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Heritage street-level shop along Churchill Avenue with timber display shelving and high ceiling.',
       },
       {
         roomNumber: '1B',
         floor: 1,
         roomType: 'Pharmacy Space',
+        sizeSqm: 58,
         monthlyRateCents: 2_600_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Dedicated dispensary backroom, cold-storage backup socket, and bright corner street signage.',
       },
       {
         roomNumber: '2A',
         floor: 2,
         roomType: '2BR Apartment',
+        sizeSqm: 76,
         monthlyRateCents: 2_400_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Renovated heritage flat with hardwood parlor floor, fitted closed kitchen, and Juliet balcony.',
       },
       {
         roomNumber: '2B',
         floor: 2,
         roomType: '1BR Apartment',
+        sizeSqm: 52,
         monthlyRateCents: 1_750_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Cozy sunlit one-bedroom residence facing the quiet inner courtyard with built-in wardrobe.',
       },
       {
         roomNumber: '2C',
         floor: 2,
         roomType: 'Studio Suite',
+        sizeSqm: 36,
         monthlyRateCents: 1_450_000,
         targetStatus: 'VACANT',
+        notes:
+          'Vacant boutique studio with open kitchenette, hot-water boiler, and fiber Wi-Fi access point.',
       },
       {
         roomNumber: '3A',
         floor: 3,
         roomType: '2BR Terrace',
+        sizeSqm: 84,
         monthlyRateCents: 2_550_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Top-floor two-bedroom apartment opening onto a private tiled terrace with mountain views.',
       },
       {
         roomNumber: '3B',
         floor: 3,
         roomType: '1BR Apartment',
+        sizeSqm: 54,
         monthlyRateCents: 1_800_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Quiet upper-floor apartment with cross-breeze windows, renovated shower room, and storage nook.',
       },
       {
         roomNumber: '3C',
         floor: 3,
         roomType: 'Studio Suite',
+        sizeSqm: 34,
         monthlyRateCents: 1_400_000,
         targetStatus: 'MAINTENANCE',
+        notes:
+          'Top-floor studio currently having bathroom tiling regrouted and water pressure valve replaced.',
       },
     ],
   },
@@ -385,57 +477,81 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
         roomNumber: '101',
         floor: 1,
         roomType: '3BR Family Apt',
+        sizeSqm: 118,
         monthlyRateCents: 3_100_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Spacious ground-floor three-bedroom family unit with garden veranda, maid room, and gated parking.',
       },
       {
         roomNumber: '102',
         floor: 1,
         roomType: '2BR Apartment',
+        sizeSqm: 84,
         monthlyRateCents: 2_300_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Bright two-bedroom apartment with open living-dining area, laundry balcony, and solar water heater.',
       },
       {
         roomNumber: '201',
         floor: 2,
         roomType: '3BR Family Apt',
+        sizeSqm: 120,
         monthlyRateCents: 3_150_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Second-floor three-bedroom residence with master en-suite bath, modern kitchen cabinetry, and store.',
       },
       {
         roomNumber: '202',
         floor: 2,
         roomType: '2BR Apartment',
+        sizeSqm: 85,
         monthlyRateCents: 2_350_000,
         targetStatus: 'VACANT',
+        notes:
+          'Vacant family flat freshly painted and inspected; dual water tank backup and 1 shaded parking bay.',
       },
       {
         roomNumber: '301',
         floor: 3,
         roomType: '3BR Family Apt',
+        sizeSqm: 122,
         monthlyRateCents: 3_200_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Upper-floor three-bedroom apartment with quiet south exposure, spacious corridor closets, and balcony.',
       },
       {
         roomNumber: '302',
         floor: 3,
         roomType: '2BR Apartment',
+        sizeSqm: 86,
         monthlyRateCents: 2_400_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Well-lit two-bedroom residence overlooking the residential compound courtyard with laundry alcove.',
       },
       {
         roomNumber: '401',
         floor: 4,
         roomType: 'Penthouse 3BR',
+        sizeSqm: 152,
         monthlyRateCents: 3_800_000,
         targetStatus: 'OCCUPIED',
+        notes:
+          'Expansive top-floor family penthouse featuring wrap-around sunset terrace and two covered parking spaces.',
       },
       {
         roomNumber: '402',
         floor: 4,
         roomType: '1BR Guest Flat',
+        sizeSqm: 55,
         monthlyRateCents: 1_750_000,
         targetStatus: 'VACANT',
+        notes:
+          'Vacant fourth-floor one-bedroom suite with sweeping Yeka hillside view and low evening noise.',
       },
     ],
   },

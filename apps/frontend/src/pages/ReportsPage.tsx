@@ -3,10 +3,10 @@ import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import { Alert, Button, Stack, Tab, Tabs, TextField } from '@mui/material';
 import type { ReportKind } from '@rent/shared-validation';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTable, ErrorState, LoadingState, PageHeader, useToast } from '../components/index.ts';
+import { DataTable, ErrorState, PageHeader, useToast } from '../components/index.ts';
 import {
   buildCollectionReportColumns,
   buildExpenseReportColumns,
@@ -38,6 +38,7 @@ export function ReportsPage() {
         month,
         buildingId: buildingId || undefined,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const handleExportExcel = async () => {
@@ -108,9 +109,6 @@ export function ReportsPage() {
   const expenseCols = useMemo(() => buildExpenseReportColumns(t, formatMoney), [formatMoney, t]);
   const rosterCols = useMemo(() => buildTenantRosterColumns(t, formatMoney), [formatMoney, t]);
 
-  if (overviewQuery.isLoading) {
-    return <LoadingState message={t('reports:loading')} />;
-  }
   if (overviewQuery.isError) {
     return (
       <ErrorState
@@ -193,19 +191,47 @@ export function ReportsPage() {
         <Tab value="tenant-roster" label={t('reports:tabs.tenantRoster')} />
       </Tabs>
 
-      {overview ? (
-        kind === 'collection-summary' ? (
-          <DataTable data={overview.collectionSummary} columns={collectionCols} />
-        ) : kind === 'overdue-balances' ? (
-          <DataTable data={overview.overdueBalances} columns={overdueCols} />
-        ) : kind === 'building-occupancy' ? (
-          <DataTable data={overview.occupancy} columns={occupancyCols} />
-        ) : kind === 'expense-statement' ? (
-          <DataTable data={overview.expenseSummary} columns={expenseCols} />
-        ) : (
-          <DataTable data={overview.tenantRoster} columns={rosterCols} />
-        )
-      ) : null}
+      {kind === 'collection-summary' ? (
+        <DataTable
+          data={overview?.collectionSummary ?? []}
+          columns={collectionCols}
+          loading={overviewQuery.isLoading}
+          fetching={overviewQuery.isFetching}
+          minBodyHeight={300}
+        />
+      ) : kind === 'overdue-balances' ? (
+        <DataTable
+          data={overview?.overdueBalances ?? []}
+          columns={overdueCols}
+          loading={overviewQuery.isLoading}
+          fetching={overviewQuery.isFetching}
+          minBodyHeight={300}
+        />
+      ) : kind === 'building-occupancy' ? (
+        <DataTable
+          data={overview?.occupancy ?? []}
+          columns={occupancyCols}
+          loading={overviewQuery.isLoading}
+          fetching={overviewQuery.isFetching}
+          minBodyHeight={300}
+        />
+      ) : kind === 'expense-statement' ? (
+        <DataTable
+          data={overview?.expenseSummary ?? []}
+          columns={expenseCols}
+          loading={overviewQuery.isLoading}
+          fetching={overviewQuery.isFetching}
+          minBodyHeight={300}
+        />
+      ) : (
+        <DataTable
+          data={overview?.tenantRoster ?? []}
+          columns={rosterCols}
+          loading={overviewQuery.isLoading}
+          fetching={overviewQuery.isFetching}
+          minBodyHeight={300}
+        />
+      )}
     </Stack>
   );
 }

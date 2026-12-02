@@ -309,8 +309,10 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
             roomNumber: rPrint.roomNumber,
             floor: rPrint.floor,
             roomType: rPrint.roomType,
+            sizeSqm: rPrint.sizeSqm,
             monthlyRateCents: rPrint.monthlyRateCents,
             status: rPrint.targetStatus,
+            notes: rPrint.notes,
             createdAt: buildingCreatedAt,
           },
         });

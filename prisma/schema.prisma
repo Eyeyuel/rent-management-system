@@ -180,6 +180,7 @@ model Room {
   roomNumber       String
   floor            Int        @default(1)
   roomType         String     @default("Standard")
+  sizeSqm          Float?
   monthlyRateCents Int
   status           RoomStatus @default(VACANT)
   notes            String?

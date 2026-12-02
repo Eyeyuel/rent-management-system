@@ -1,11 +1,10 @@
 import AddIcon from '@mui/icons-material/Add';
 import { Box, Button, MenuItem, Stack, TextField } from '@mui/material';
 import { USER_ROLES, type UserRecord, type UserRole } from '@rent/shared-types';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LegacyColumnDef } from '@tanstack/react-table/legacy';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTable, LoadingState, StatusChip, useToast } from '../../components/index.ts';
+import { DataTable, type DataTableColumn, StatusChip, useToast } from '../../components/index.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 import { usersService } from '../../services/users-audit.service.ts';
 import { ResetPasswordDialog } from './ResetPasswordDialog.tsx';
@@ -21,6 +20,7 @@ export function UsersTab() {
   const usersQuery = useQuery({
     queryKey: queryKeys.users,
     queryFn: () => usersService.listUsers(),
+    placeholderData: keepPreviousData,
   });
 
   const refreshUsersAndAudit = useCallback(
@@ -78,10 +78,20 @@ export function UsersTab() {
     [refreshUsersAndAudit, showToast, t],
   );
 
-  const userColumns = useMemo<Array<LegacyColumnDef<UserRecord, unknown>>>(
+  const userColumns = useMemo<Array<DataTableColumn<UserRecord, unknown>>>(
     () => [
-      { accessorKey: 'username', header: t('settings:users.columns.username') },
-      { accessorKey: 'fullName', header: t('settings:users.columns.fullName') },
+      {
+        accessorKey: 'username',
+        header: t('settings:users.columns.username'),
+        truncate: true,
+        maxWidth: 150,
+      },
+      {
+        accessorKey: 'fullName',
+        header: t('settings:users.columns.fullName'),
+        truncate: true,
+        maxWidth: 180,
+      },
       {
         accessorKey: 'role',
         header: t('settings:users.columns.role'),
@@ -104,7 +114,10 @@ export function UsersTab() {
           );
         },
       },
-      { accessorKey: 'activeSessionCount', header: t('settings:users.columns.activeSessions') },
+      {
+        accessorKey: 'activeSessionCount',
+        header: t('settings:users.columns.activeSessions'),
+      },
       {
         accessorKey: 'isActive',
         header: t('settings:users.columns.status'),
@@ -154,15 +167,14 @@ export function UsersTab() {
           {t('settings:users.addUser')}
         </Button>
       </Box>
-      {usersQuery.isLoading ? (
-        <LoadingState message={t('settings:users.loadingUsers')} />
-      ) : (
-        <DataTable
-          data={usersQuery.data ?? []}
-          columns={userColumns}
-          searchPlaceholder={t('settings:users.searchUsers')}
-        />
-      )}
+      <DataTable
+        data={usersQuery.data ?? []}
+        columns={userColumns}
+        loading={usersQuery.isLoading}
+        fetching={usersQuery.isFetching}
+        minBodyHeight={300}
+        searchPlaceholder={t('settings:users.searchUsers')}
+      />
 
       <UserFormDialog
         open={userDialogOpen}

@@ -1,3 +1,4 @@
+import { Grid, InputAdornment } from '@mui/material';
 import { type BuildingRecord, ROOM_STATUSES, type RoomRecord } from '@rent/shared-types';
 import { fromCents } from '@rent/shared-utils';
 import { type CreateRoomInput, createRoomSchema } from '@rent/shared-validation';
@@ -40,8 +41,10 @@ export function RoomFormDialog({
       roomNumber: '',
       floor: 1,
       roomType: 'Standard',
+      sizeSqm: '',
       monthlyRate: 15000,
       status: 'VACANT',
+      notes: '',
     },
   });
 
@@ -54,16 +57,20 @@ export function RoomFormDialog({
             roomNumber: editingRoom.roomNumber,
             floor: editingRoom.floor,
             roomType: editingRoom.roomType,
+            sizeSqm: editingRoom.sizeSqm ?? '',
             monthlyRate: fromCents(editingRoom.monthlyRateCents),
             status: editingRoom.status,
+            notes: editingRoom.notes ?? '',
           }
         : {
             buildingId: defaultBuildingId || buildings[0]?.id || '',
             roomNumber: '',
             floor: 1,
             roomType: 'Standard',
+            sizeSqm: '',
             monthlyRate: 15000,
             status: 'VACANT',
+            notes: '',
           },
     );
   }, [buildings, defaultBuildingId, editingRoom, open, reset]);
@@ -80,17 +87,26 @@ export function RoomFormDialog({
 
   const onSubmit = async (values: CreateRoomInput) => {
     try {
+      const normalizedSize = values.sizeSqm ?? null;
+      const normalizedNotes = values.notes ?? null;
+
       if (editingRoom) {
         await buildingsService.updateRoom(editingRoom.id, {
           roomNumber: values.roomNumber,
           floor: values.floor,
           roomType: values.roomType,
+          sizeSqm: normalizedSize,
           monthlyRate: values.monthlyRate,
           status: values.status,
+          notes: normalizedNotes,
         });
         showToast(t('buildings:toasts.roomUpdated'), 'success');
       } else {
-        await buildingsService.createRoom(values);
+        await buildingsService.createRoom({
+          ...values,
+          sizeSqm: normalizedSize,
+          notes: normalizedNotes,
+        });
         showToast(t('buildings:toasts.roomAdded'), 'success');
       }
       onClose();
@@ -122,31 +138,68 @@ export function RoomFormDialog({
           required
         />
       ) : null}
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <FormTextField
+            name="roomNumber"
+            control={control}
+            label={t('buildings:form.roomNumber')}
+            required
+          />
+        </Grid>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <FormTextField
+            name="floor"
+            control={control}
+            label={t('buildings:form.floor')}
+            type="number"
+          />
+        </Grid>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <FormTextField name="roomType" control={control} label={t('buildings:form.roomType')} />
+        </Grid>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <FormTextField
+            name="sizeSqm"
+            control={control}
+            label={t('buildings:form.sizeSqm')}
+            type="number"
+            slotProps={{
+              htmlInput: { min: 0.5, step: '0.5' },
+              input: {
+                endAdornment: (
+                  <InputAdornment position="end">{t('buildings:sqmUnit')}</InputAdornment>
+                ),
+              },
+            }}
+          />
+        </Grid>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <FormTextField
+            name="monthlyRate"
+            control={control}
+            label={t('buildings:form.monthlyRate')}
+            type="number"
+            required
+          />
+        </Grid>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <FormSelectField
+            name="status"
+            control={control}
+            label={t('buildings:form.roomStatus')}
+            options={statusOptions}
+          />
+        </Grid>
+      </Grid>
       <FormTextField
-        name="roomNumber"
+        name="notes"
         control={control}
-        label={t('buildings:form.roomNumber')}
-        required
-      />
-      <FormTextField
-        name="floor"
-        control={control}
-        label={t('buildings:form.floor')}
-        type="number"
-      />
-      <FormTextField name="roomType" control={control} label={t('buildings:form.roomType')} />
-      <FormTextField
-        name="monthlyRate"
-        control={control}
-        label={t('buildings:form.monthlyRate')}
-        type="number"
-        required
-      />
-      <FormSelectField
-        name="status"
-        control={control}
-        label={t('buildings:form.roomStatus')}
-        options={statusOptions}
+        label={t('buildings:form.roomDescription')}
+        placeholder={t('buildings:form.roomDescriptionPlaceholder')}
+        helperText={t('buildings:form.roomDescriptionHelper')}
+        multiline
+        minRows={3}
       />
     </FormDialog>
   );

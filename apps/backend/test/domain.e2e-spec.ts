@@ -169,12 +169,45 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         roomNumber: '201',
         floor: 2,
         roomType: '2BR Suite',
+        sizeSqm: 78.5,
         monthlyRate: 25000,
         status: 'VACANT',
+        notes: 'Corner suite overlooking landscaped courtyard with split AC.',
       })
       .expect(201);
     const room = roomRes.body as RoomRecord;
     expect(room.monthlyRateCents).toBe(2_500_000);
+    expect(room.sizeSqm).toBe(78.5);
+    expect(room.notes).toBe('Corner suite overlooking landscaped courtyard with split AC.');
+
+    const descSearchRes = await request(server)
+      .get('/rooms?search=landscaped')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    expect((descSearchRes.body as { items: RoomRecord[] }).items.map((r) => r.id)).toContain(
+      room.id,
+    );
+
+    const updatedRoomRes = await request(server)
+      .patch(`/rooms/${room.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ sizeSqm: '', notes: '' })
+      .expect(200);
+    expect((updatedRoomRes.body as RoomRecord).sizeSqm).toBeNull();
+    expect((updatedRoomRes.body as RoomRecord).notes).toBeNull();
+
+    const restoredRoomRes = await request(server)
+      .patch(`/rooms/${room.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sizeSqm: 78.5,
+        notes: 'Corner suite overlooking landscaped courtyard with split AC.',
+      })
+      .expect(200);
+    expect((restoredRoomRes.body as RoomRecord).sizeSqm).toBe(78.5);
 
     // 2. Tenant & Document Upload
     const tenantRes = await request(server)

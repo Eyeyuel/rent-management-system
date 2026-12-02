@@ -88,6 +88,7 @@ export const tenantsEn = {
     tenant: 'Tenant',
     vacantRoom: 'Vacant Room',
     roomOptionLabel: '{{buildingCode}} — Room {{roomNumber}} ({{rate}})',
+    roomOptionWithSizeLabel: '{{buildingCode}} — Room {{roomNumber}} · {{size}} m² ({{rate}})',
     createRentalLease: 'Create Rental Lease',
     createLease: 'Create Lease',
     startDate: 'Start Date',

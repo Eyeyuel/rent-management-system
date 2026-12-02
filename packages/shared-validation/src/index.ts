@@ -104,9 +104,21 @@ export const createRoomSchema = z.object({
   roomNumber: z.string().trim().min(1, 'Room number is required').max(40),
   floor: z.coerce.number().int().min(-5).max(100).default(1),
   roomType: z.string().trim().min(1).max(60).default('Standard'),
+  sizeSqm: z.preprocess(
+    (value) => (value === '' || value === undefined ? null : value),
+    z.coerce
+      .number()
+      .positive('Room size must be greater than 0')
+      .max(100000, 'Room size is too large')
+      .nullable()
+      .optional(),
+  ),
   monthlyRate: z.coerce.number().positive('Monthly rate must be greater than 0'),
   status: roomStatusSchema.default('VACANT'),
-  notes: z.string().trim().max(500).optional(),
+  notes: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+    z.string().trim().max(1000).nullable().optional(),
+  ),
 });
 
 export const updateRoomSchema = createRoomSchema.partial().omit({ buildingId: true });

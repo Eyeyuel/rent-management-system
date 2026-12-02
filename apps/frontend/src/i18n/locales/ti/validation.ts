@@ -18,6 +18,8 @@ export const validationTi: DeepWidenString<typeof validationEn> = {
     'Address is required': 'ኣድራሻ የድሊ እዩ',
     'Building is required': 'ህንጻ ምምራጽ የድሊ እዩ',
     'Room number is required': 'ቁጽሪ ክፍሊ የድሊ እዩ',
+    'Room size must be greater than 0': 'ስፍሓት ክፍሊ ካብ 0 ክዓቢ ኣለዎ',
+    'Room size is too large': 'ስፍሓት ክፍሊ ብጣዕሚ ዓቢ እዩ',
     'Monthly rate must be greater than 0': 'ወርሓዊ ዋጋ ካብ 0 ክዓቢ ኣለዎ',
     'Tenant full name is required': 'ሙሉእ ስም ተኻራዪ የድሊ እዩ',
     'Phone number is required': 'ቁጽሪ ተሌፎን የድሊ እዩ',

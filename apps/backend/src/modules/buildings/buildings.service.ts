@@ -227,6 +227,41 @@ export class BuildingsService {
     return { archived: true };
   }
 
+  private toRoomRecord(
+    room: {
+      id: string;
+      buildingId: string;
+      roomNumber: string;
+      floor: number;
+      roomType: string;
+      sizeSqm: number | null;
+      monthlyRateCents: number;
+      status: RoomRecord['status'];
+      notes: string | null;
+      createdAt: Date;
+      updatedAt: Date;
+      building: { name: string; code: string };
+    },
+    activeTenantName: string | null,
+  ): RoomRecord {
+    return {
+      id: room.id,
+      buildingId: room.buildingId,
+      buildingName: room.building.name,
+      buildingCode: room.building.code,
+      roomNumber: room.roomNumber,
+      floor: room.floor,
+      roomType: room.roomType,
+      sizeSqm: room.sizeSqm ?? null,
+      monthlyRateCents: room.monthlyRateCents,
+      status: room.status,
+      notes: room.notes,
+      activeTenantName,
+      createdAt: room.createdAt.toISOString(),
+      updatedAt: room.updatedAt.toISOString(),
+    };
+  }
+
   async listRooms(query: RoomQuery): Promise<PaginatedResult<RoomRecord>> {
     const where: {
       deletedAt: null;
@@ -245,6 +280,7 @@ export class BuildingsService {
       where.OR = [
         { roomNumber: { contains: query.search } },
         { roomType: { contains: query.search } },
+        { notes: { contains: query.search } },
         { building: { name: { contains: query.search } } },
         { building: { code: { contains: query.search } } },
       ];
@@ -270,21 +306,7 @@ export class BuildingsService {
     ]);
 
     return {
-      items: rows.map((r) => ({
-        id: r.id,
-        buildingId: r.buildingId,
-        buildingName: r.building.name,
-        buildingCode: r.building.code,
-        roomNumber: r.roomNumber,
-        floor: r.floor,
-        roomType: r.roomType,
-        monthlyRateCents: r.monthlyRateCents,
-        status: r.status,
-        notes: r.notes,
-        activeTenantName: r.leases[0]?.tenant.fullName ?? null,
-        createdAt: r.createdAt.toISOString(),
-        updatedAt: r.updatedAt.toISOString(),
-      })),
+      items: rows.map((r) => this.toRoomRecord(r, r.leases[0]?.tenant.fullName ?? null)),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -319,6 +341,7 @@ export class BuildingsService {
           roomNumber: input.roomNumber,
           floor: input.floor,
           roomType: input.roomType,
+          sizeSqm: input.sizeSqm ?? null,
           monthlyRateCents: toCents(input.monthlyRate),
           status: input.status,
           notes: input.notes ?? null,
@@ -336,6 +359,7 @@ export class BuildingsService {
           metadata: {
             buildingCode: building.code,
             roomNumber: room.roomNumber,
+            sizeSqm: room.sizeSqm,
             monthlyRateCents: room.monthlyRateCents,
           },
         },
@@ -344,21 +368,7 @@ export class BuildingsService {
       return room;
     });
 
-    return {
-      id: created.id,
-      buildingId: created.buildingId,
-      buildingName: created.building.name,
-      buildingCode: created.building.code,
-      roomNumber: created.roomNumber,
-      floor: created.floor,
-      roomType: created.roomType,
-      monthlyRateCents: created.monthlyRateCents,
-      status: created.status,
-      notes: created.notes,
-      activeTenantName: null,
-      createdAt: created.createdAt.toISOString(),
-      updatedAt: created.updatedAt.toISOString(),
-    };
+    return this.toRoomRecord(created, null);
   }
 
   async updateRoom(id: string, input: UpdateRoomInput, actorId: string): Promise<RoomRecord> {
@@ -389,6 +399,7 @@ export class BuildingsService {
           roomNumber: input.roomNumber,
           floor: input.floor,
           roomType: input.roomType,
+          sizeSqm: input.sizeSqm,
           monthlyRateCents:
             input.monthlyRate !== undefined ? toCents(input.monthlyRate) : undefined,
           status: input.status,
@@ -404,28 +415,14 @@ export class BuildingsService {
           entityType: 'Room',
           entityId: id,
           performedByUserId: actorId,
-          metadata: { roomNumber: room.roomNumber, status: room.status },
+          metadata: { roomNumber: room.roomNumber, sizeSqm: room.sizeSqm, status: room.status },
         },
         tx,
       );
       return room;
     });
 
-    return {
-      id: updated.id,
-      buildingId: updated.buildingId,
-      buildingName: updated.building.name,
-      buildingCode: updated.building.code,
-      roomNumber: updated.roomNumber,
-      floor: updated.floor,
-      roomType: updated.roomType,
-      monthlyRateCents: updated.monthlyRateCents,
-      status: updated.status,
-      notes: updated.notes,
-      activeTenantName: existing.leases[0]?.tenant.fullName ?? null,
-      createdAt: updated.createdAt.toISOString(),
-      updatedAt: updated.updatedAt.toISOString(),
-    };
+    return this.toRoomRecord(updated, existing.leases[0]?.tenant.fullName ?? null);
   }
 
   async archiveRoom(id: string, actorId: string): Promise<{ archived: true }> {

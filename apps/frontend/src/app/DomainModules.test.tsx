@@ -62,9 +62,10 @@ describe('Phase 8 Domain UI Modules', () => {
           roomNumber: '101',
           floor: 1,
           roomType: '1BR',
+          sizeSqm: 45,
           monthlyRateCents: 1500000,
           status: 'VACANT',
-          notes: null,
+          notes: 'Sunny corner flat overlooking the inner courtyard.',
           activeTenantName: null,
           createdAt: '2026-11-30T10:00:00.000Z',
           updatedAt: '2026-11-30T10:00:00.000Z',
@@ -77,9 +78,10 @@ describe('Phase 8 Domain UI Modules', () => {
           roomNumber: '202',
           floor: 2,
           roomType: 'Shop',
+          sizeSqm: 85,
           monthlyRateCents: 3000000,
           status: 'OCCUPIED',
-          notes: null,
+          notes: 'Street-level retail storefront with double glass entrance.',
           activeTenantName: 'Selam Trading',
           createdAt: '2026-11-30T10:00:00.000Z',
           updatedAt: '2026-11-30T10:00:00.000Z',
@@ -105,11 +107,20 @@ describe('Phase 8 Domain UI Modules', () => {
 
     expect(await screen.findByText('Selam Trading', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText('101')).toBeInTheDocument();
+    expect(screen.getByText('45 m²')).toBeInTheDocument();
+    expect(screen.getByText('85 m²')).toBeInTheDocument();
 
     const searchInput = screen.getByPlaceholderText(/Search rooms/i);
     await user.type(searchInput, 'Shop');
     expect(screen.getByText('Selam Trading')).toBeInTheDocument();
     expect(screen.queryByText('101')).not.toBeInTheDocument();
+
+    // Opening the Room Details drawer shows size, computed rate/m², and full description without crowding the table
+    await user.click(screen.getByRole('button', { name: 'View details for room 202' }));
+    expect(await screen.findByText('Room 202 Details')).toBeInTheDocument();
+    expect(
+      screen.getByText('Street-level retail storefront with double glass entrance.'),
+    ).toBeInTheDocument();
   });
 
   it('renders Finance overview KPIs and Charges table', async () => {

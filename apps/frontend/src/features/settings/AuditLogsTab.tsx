@@ -1,10 +1,9 @@
 import type { AuditLogRecord } from '@rent/shared-types';
 import { formatDisplayDate } from '@rent/shared-utils';
-import { useQuery } from '@tanstack/react-query';
-import type { LegacyColumnDef } from '@tanstack/react-table/legacy';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTable, LoadingState } from '../../components/index.ts';
+import { DataTable, type DataTableColumn } from '../../components/index.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 import { auditService } from '../../services/users-audit.service.ts';
 
@@ -13,9 +12,10 @@ export function AuditLogsTab() {
   const auditQuery = useQuery({
     queryKey: queryKeys.auditLogs,
     queryFn: () => auditService.listLogs({ page: 1, pageSize: 100 }),
+    placeholderData: keepPreviousData,
   });
 
-  const auditColumns = useMemo<Array<LegacyColumnDef<AuditLogRecord, unknown>>>(
+  const auditColumns = useMemo<Array<DataTableColumn<AuditLogRecord, unknown>>>(
     () => [
       {
         accessorKey: 'createdAt',
@@ -32,20 +32,21 @@ export function AuditLogsTab() {
       {
         accessorKey: 'metadata',
         header: t('settings:audit.columns.details'),
+        truncate: true,
+        maxWidth: 280,
         cell: (i) => i.getValue<string | null>() ?? t('common:labels.notAvailable'),
       },
     ],
     [t],
   );
 
-  if (auditQuery.isLoading) {
-    return <LoadingState message={t('settings:audit.loading')} />;
-  }
-
   return (
     <DataTable
       data={auditQuery.data?.items ?? []}
       columns={auditColumns}
+      loading={auditQuery.isLoading}
+      fetching={auditQuery.isFetching}
+      minBodyHeight={300}
       searchPlaceholder={t('settings:audit.searchPlaceholder')}
     />
   );
