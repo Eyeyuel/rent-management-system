@@ -310,21 +310,34 @@ export interface CollectionSummaryRow {
   buildingId: string;
   buildingName: string;
   buildingCode: string;
+  roomCount: number;
+  baseRentCents: number;
+  vatCents: number;
+  withholdingCents: number;
+  utilitiesTotalCents: number;
+  lateFeeCents: number;
   billedCents: number;
   collectedCents: number;
   outstandingCents: number;
-  collectionRatePercent: number;
+  expensesCents: number;
+  netOperatingCents: number;
+  collectionRatePercent: number | null;
 }
+
+export type OverdueAgingBucket = '1-30' | '31-60' | '61-90' | '90+';
 
 export interface OverdueBalanceRow {
   leaseId: string;
   leaseNumber: string;
   buildingName: string;
+  floor: number;
   roomNumber: string;
   tenantName: string;
   tenantPhone: string;
   overdueChargeCount: number;
   earliestDueDate: string;
+  daysOverdue: number;
+  agingBucket: OverdueAgingBucket;
   overdueAmountCents: number;
 }
 
@@ -339,6 +352,8 @@ export interface OccupancyReportRow {
   occupancyRatePercent: number;
   monthlyPotentialCents: number;
   activeContractRentCents: number;
+  totalSizeSqm: number;
+  occupiedSizeSqm: number;
 }
 
 export interface ExpenseStatementRow {
@@ -349,24 +364,214 @@ export interface ExpenseStatementRow {
 
 export interface TenantRosterRow {
   tenantId: string;
+  leaseId: string;
   fullName: string;
   phone: string;
   email: string | null;
   buildingName: string;
+  floor: number;
   roomNumber: string;
+  roomType: string;
+  sizeSqm: number | null;
   leaseNumber: string;
-  monthlyRentCents: number;
-  balanceCents: number;
+  leaseStatus: LeaseStatus;
+  startDate: string;
   leaseEndDate: string;
+  monthlyRentCents: number;
+  vatEnabled: boolean;
+  withholdingRateBps: number;
+  utilityCount: number;
+  balanceCents: number;
+}
+
+export interface UtilityUsageReportRow {
+  lineItemId: string;
+  periodMonth: string;
+  buildingId: string;
+  buildingCode: string;
+  buildingName: string;
+  floor: number;
+  roomId: string;
+  roomNumber: string;
+  tenantId: string;
+  tenantName: string;
+  leaseId: string;
+  leaseNumber: string;
+  utilityName: string;
+  lineType: ChargeLineType;
+  billingMode: UtilityBillingMode | null;
+  unitLabel: string | null;
+  previousReading: number | null;
+  currentReading: number | null;
+  quantity: number | null;
+  unitRateCents: number | null;
+  amountCents: number;
+}
+
+export interface UtilitySubtotalRow {
+  utilityName: string;
+  lineType: ChargeLineType;
+  billingMode: UtilityBillingMode | null;
+  unitLabel: string | null;
+  entryCount: number;
+  totalQuantity: number;
+  totalAmountCents: number;
+}
+
+export interface InvoiceTaxDetailRow {
+  chargeId: string;
+  periodMonth: string;
+  dueDate: string;
+  buildingId: string;
+  buildingCode: string;
+  buildingName: string;
+  floor: number;
+  roomId: string;
+  roomNumber: string;
+  tenantId: string;
+  tenantName: string;
+  leaseId: string;
+  leaseNumber: string;
+  baseRentCents: number;
+  vatRateBps: number;
+  vatCents: number;
+  withholdingRateBps: number;
+  withholdingCents: number;
+  utilitiesTotalCents: number;
+  lateFeeCents: number;
+  amountCents: number;
+  paidCents: number;
+  outstandingCents: number;
+  status: ChargeStatus;
+  lateFeeDecision: LateFeeDecisionStatus;
+}
+
+export interface UnitPerformanceRow {
+  roomId: string;
+  buildingId: string;
+  buildingCode: string;
+  buildingName: string;
+  floor: number;
+  roomNumber: string;
+  roomType: string;
+  sizeSqm: number | null;
+  monthlyRateCents: number;
+  ratePerSqmCents: number | null;
+  status: RoomStatus;
+  activeTenantName: string | null;
+  leaseCount: number;
+  billedCents: number;
+  utilitiesBilledCents: number;
+  collectedCents: number;
+  outstandingCents: number;
+}
+
+export interface AccountStatementRow {
+  entryId: string;
+  entryDate: string;
+  periodOrRef: string;
+  entryCategory: 'CHARGE' | LedgerEntryType;
+  buildingCode: string;
+  buildingName: string;
+  floor: number;
+  roomNumber: string;
+  leaseId: string;
+  leaseNumber: string;
+  tenantId: string;
+  tenantName: string;
+  methodOrStatus: string;
+  description: string;
+  debitCents: number;
+  creditCents: number;
+  runningBalanceCents: number;
+}
+
+export interface ExpenseLedgerRow {
+  id: string;
+  expenseNumber: string;
+  expenseDate: string;
+  buildingId: string | null;
+  buildingName: string;
+  category: string;
+  title: string;
+  vendor: string | null;
+  receiptRef: string | null;
+  notes: string | null;
+  amountCents: number;
+}
+
+export interface ReportsSummaryMetrics {
+  totalBaseRentCents: number;
+  totalVatCents: number;
+  totalWithholdingCents: number;
+  totalUtilitiesCents: number;
+  totalLateFeesCents: number;
+  totalBilledCents: number;
+  totalCollectedCents: number;
+  totalOutstandingCents: number;
+  totalExpensesCents: number;
+  netOperatingCents: number;
+  collectionRatePercent: number | null;
+  utilityEntryCount: number;
+  invoiceCount: number;
+  overdueLeaseCount: number;
+}
+
+export interface ReportFilterOptions {
+  buildings: Array<{ id: string; code: string; name: string }>;
+  floors: number[];
+  rooms: Array<{
+    id: string;
+    buildingId: string;
+    floor: number;
+    roomNumber: string;
+    roomType: string;
+  }>;
+  tenants: Array<{ id: string; fullName: string; phone: string }>;
+  leases: Array<{
+    id: string;
+    leaseNumber: string;
+    buildingId: string;
+    floor: number;
+    roomId: string;
+    roomNumber: string;
+    tenantId: string;
+    tenantName: string;
+    status: LeaseStatus;
+  }>;
+  utilityNames: string[];
+}
+
+export interface ReportAppliedFilters {
+  fromMonth: string;
+  toMonth: string;
+  buildingId?: string;
+  floor?: number;
+  roomId?: string;
+  tenantId?: string;
+  leaseId?: string;
+  utilityName?: string;
+  leaseStatus?: LeaseStatus;
 }
 
 export interface ReportsOverview {
   generatedAt: string;
   month: string;
+  fromMonth: string;
+  toMonth: string;
+  appliedFilters: ReportAppliedFilters;
+  summary: ReportsSummaryMetrics;
+  filterOptions: ReportFilterOptions;
   collectionSummary: CollectionSummaryRow[];
-  overdueBalances: OverdueBalanceRow[];
+  utilityUsage: UtilityUsageReportRow[];
+  utilitySubtotals: UtilitySubtotalRow[];
+  invoiceTaxDetails: InvoiceTaxDetailRow[];
   occupancy: OccupancyReportRow[];
+  unitPerformance: UnitPerformanceRow[];
+  accountStatement: AccountStatementRow[];
+  overdueBalances: OverdueBalanceRow[];
   expenseSummary: ExpenseStatementRow[];
+  expenseEntries: ExpenseLedgerRow[];
   tenantRoster: TenantRosterRow[];
 }
 

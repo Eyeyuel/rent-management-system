@@ -6,11 +6,13 @@ import { AppProviders } from './AppProviders.tsx';
 import { AppShell } from '../layouts/AppShell.tsx';
 import { BuildingsPage } from '../pages/BuildingsPage.tsx';
 import { FinancePage } from '../pages/FinancePage.tsx';
+import { ReportsPage } from '../pages/ReportsPage.tsx';
 import { SettingsPage } from '../pages/SettingsPage.tsx';
 import { buildingsService } from '../services/buildings.service.ts';
 import { backupsService } from '../services/backups-notifications.service.ts';
 import { financeService } from '../services/finance.service.ts';
 import { healthService } from '../services/health.service.ts';
+import { reportsService } from '../services/reports.service.ts';
 import { tenantsLeasesService } from '../services/tenants-leases.service.ts';
 import { auditService } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
@@ -251,5 +253,186 @@ describe('Phase 8 Domain UI Modules', () => {
     expect(screen.getByRole('tab', { name: /System Status/i })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /Users & Roles/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /Notifications Boundary/i })).not.toBeInTheDocument();
+  });
+
+  it('renders ReportsPage scope filters, KPI strip, Utility & Meters, and scoped Excel export', async () => {
+    useAppStore.getState().setAuthSession('tok', {
+      id: 'u1',
+      username: 'admin',
+      fullName: 'Admin',
+      role: 'ADMIN',
+      isActive: true,
+    });
+    useAppStore.getState().setActiveBuildingId('b1');
+
+    const getOverviewSpy = vi.spyOn(reportsService, 'getOverview').mockResolvedValue({
+      generatedAt: '2026-12-02T10:00:00.000Z',
+      month: '2026-12',
+      fromMonth: '2026-12',
+      toMonth: '2026-12',
+      appliedFilters: {
+        fromMonth: '2026-12',
+        toMonth: '2026-12',
+        buildingId: 'b1',
+      },
+      summary: {
+        totalBaseRentCents: 1200000,
+        totalVatCents: 180000,
+        totalWithholdingCents: 24000,
+        totalUtilitiesCents: 144000,
+        totalLateFeesCents: 0,
+        totalBilledCents: 1500000,
+        totalCollectedCents: 1200000,
+        totalOutstandingCents: 300000,
+        totalExpensesCents: 200000,
+        netOperatingCents: 1000000,
+        collectionRatePercent: 80,
+        utilityEntryCount: 1,
+        invoiceCount: 1,
+        overdueLeaseCount: 0,
+      },
+      filterOptions: {
+        buildings: [{ id: 'b1', code: 'BLD-A', name: 'Bole Tower' }],
+        floors: [2],
+        rooms: [
+          {
+            id: 'r1',
+            buildingId: 'b1',
+            floor: 2,
+            roomNumber: '204',
+            roomType: 'Office',
+          },
+        ],
+        tenants: [{ id: 't1', fullName: 'Dawit Tesfaye', phone: '+251911223344' }],
+        leases: [
+          {
+            id: 'l1',
+            leaseNumber: 'LSE-001',
+            buildingId: 'b1',
+            floor: 2,
+            roomId: 'r1',
+            roomNumber: '204',
+            tenantId: 't1',
+            tenantName: 'Dawit Tesfaye',
+            status: 'ACTIVE',
+          },
+        ],
+        utilityNames: ['Electricity'],
+      },
+      collectionSummary: [
+        {
+          buildingId: 'b1',
+          buildingName: 'Bole Tower',
+          buildingCode: 'BLD-A',
+          roomCount: 1,
+          baseRentCents: 1200000,
+          vatCents: 180000,
+          withholdingCents: 24000,
+          utilitiesTotalCents: 144000,
+          lateFeeCents: 0,
+          billedCents: 1500000,
+          collectedCents: 1200000,
+          outstandingCents: 300000,
+          expensesCents: 200000,
+          netOperatingCents: 1000000,
+          collectionRatePercent: 80,
+        },
+      ],
+      utilityUsage: [
+        {
+          lineItemId: 'li1',
+          periodMonth: '2026-12',
+          buildingId: 'b1',
+          buildingCode: 'BLD-A',
+          buildingName: 'Bole Tower',
+          floor: 2,
+          roomId: 'r1',
+          roomNumber: '204',
+          tenantId: 't1',
+          tenantName: 'Dawit Tesfaye',
+          leaseId: 'l1',
+          leaseNumber: 'LSE-001',
+          utilityName: 'Electricity',
+          lineType: 'UTILITY',
+          billingMode: 'METERED',
+          unitLabel: 'kWh',
+          previousReading: 1250,
+          currentReading: 1500,
+          quantity: 250,
+          unitRateCents: 576,
+          amountCents: 144000,
+        },
+      ],
+      utilitySubtotals: [
+        {
+          utilityName: 'Electricity',
+          lineType: 'UTILITY',
+          billingMode: 'METERED',
+          unitLabel: 'kWh',
+          entryCount: 1,
+          totalQuantity: 250,
+          totalAmountCents: 144000,
+        },
+      ],
+      invoiceTaxDetails: [],
+      occupancy: [],
+      unitPerformance: [],
+      accountStatement: [],
+      overdueBalances: [],
+      expenseSummary: [],
+      expenseEntries: [],
+      tenantRoster: [],
+    });
+
+    const exportExcelSpy = vi.spyOn(reportsService, 'exportDomainExcel').mockResolvedValue({
+      filePath: '/tmp/utility-usage.xlsx',
+      fileName: 'utility-usage.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      sizeBytes: 5120,
+    });
+
+    const user = userEvent.setup();
+    render(
+      <AppProviders
+        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <AppShell>
+          <ReportsPage />
+        </AppShell>
+      </AppProviders>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/BLD-A · Bole Tower/i)).toBeInTheDocument();
+    });
+    expect(screen.getAllByText('80%').length).toBeGreaterThanOrEqual(2);
+
+    // Switch to Utility & Meters tab
+    await user.click(screen.getByRole('tab', { name: /Utility & Meters/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Electricity \(1 · 250 kWh\)/i)).toBeInTheDocument();
+    });
+    expect(screen.getAllByText(/250 kWh/i).length).toBeGreaterThanOrEqual(2);
+
+    // Select Last 6M preset -> re-queries overview with wider range
+    await user.click(screen.getByRole('button', { name: 'Last 6M' }));
+    await waitFor(() => {
+      expect(getOverviewSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          buildingId: 'b1',
+        }),
+      );
+    });
+
+    // Export Excel on active Utility & Meters tab
+    await user.click(screen.getByRole('button', { name: /Export Excel/i }));
+    await waitFor(() => {
+      expect(exportExcelSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'utility-usage',
+          buildingId: 'b1',
+        }),
+      );
+    });
   });
 });

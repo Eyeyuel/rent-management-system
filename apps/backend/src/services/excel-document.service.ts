@@ -14,104 +14,373 @@ import ExcelJS from 'exceljs';
 import { fileTypeFromBuffer } from 'file-type';
 import { getBackendTranslations } from '../common/i18n/backend-i18n.js';
 import { resolveExportsDir, type SampleReportData } from './report-document.types.js';
+import { buildScopeMetaPairs, formatPeriodLabel } from './report-scope-formatter.js';
 
 const XLSX_FALLBACK_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const ZEBRA_FILL_ARGB = 'FFF8FAFC';
+const TOTAL_FILL_ARGB = 'FFF1F5F9';
+const BORDER_ARGB = 'FFE2E8F0';
+const BORDER_DARK_ARGB = 'FFCBD5E1';
 
-interface DomainSheetSpec {
+interface WorksheetTableSpec {
+  sheetName: string;
   title: string;
-  filePrefix: string;
+  subtitle: string;
   headers: string[];
-  rows: Array<Array<string | number>>;
-  currencyCols: number[];
+  rows: Array<Array<string | number | null>>;
+  currencyCols?: number[];
+  decimalSumCols?: number[];
+  integerSumCols?: number[];
+  decimalFormatCols?: number[];
 }
 
-function buildDomainSheetSpec(
+interface DomainWorkbookSpec {
+  filePrefix: string;
+  sheets: WorksheetTableSpec[];
+}
+
+function sanitizeSheetName(raw: string): string {
+  const cleaned = raw.replace(/[*?:\\/[\]]/g, '').trim();
+  return (cleaned || 'Report').slice(0, 31);
+}
+
+function buildDomainWorkbookSpec(
   kind: ReportKind,
   overview: ReportsOverview,
   locale: AppLanguage,
-): DomainSheetSpec {
+): DomainWorkbookSpec {
   const dict = getBackendTranslations(locale);
+  const periodLabel = formatPeriodLabel(overview);
+  const translateStatus = (key: string | null | undefined): string =>
+    key ? (dict.statusMap[key] ?? key) : '—';
+
   switch (kind) {
     case 'collection-summary':
       return {
-        title: dict.reports.collectionTitle(overview.month),
-        filePrefix: `rent-collection-${overview.month}`,
-        headers: [...dict.reports.collectionHeaders],
-        rows: overview.collectionSummary.map((r) => [
-          r.buildingCode,
-          r.buildingName,
-          fromCents(r.billedCents),
-          fromCents(r.collectedCents),
-          fromCents(r.outstandingCents),
-          r.collectionRatePercent,
-        ]),
-        currencyCols: [3, 4, 5],
+        filePrefix: `rent-collection-${periodLabel.replaceAll(/\s+/g, '')}`,
+        sheets: [
+          {
+            sheetName: dict.reports.collectionTitle(periodLabel),
+            title: dict.reports.collectionTitle(periodLabel),
+            subtitle: dict.reports.collectionSubtitle,
+            headers: [...dict.reports.collectionHeaders],
+            rows: overview.collectionSummary.map((r) => [
+              r.buildingCode,
+              r.buildingName,
+              r.roomCount,
+              fromCents(r.baseRentCents),
+              fromCents(r.vatCents),
+              fromCents(r.withholdingCents),
+              fromCents(r.utilitiesTotalCents),
+              fromCents(r.lateFeeCents),
+              fromCents(r.billedCents),
+              fromCents(r.collectedCents),
+              fromCents(r.outstandingCents),
+              fromCents(r.expensesCents),
+              fromCents(r.netOperatingCents),
+              r.collectionRatePercent ?? '—',
+            ]),
+            integerSumCols: [3],
+            currencyCols: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+          },
+        ],
       };
+
+    case 'utility-usage':
+      return {
+        filePrefix: `utility-usage-${periodLabel.replaceAll(/\s+/g, '')}`,
+        sheets: [
+          {
+            sheetName: dict.reports.utilityTitle(periodLabel),
+            title: dict.reports.utilityTitle(periodLabel),
+            subtitle: dict.reports.utilitySubtitle,
+            headers: [...dict.reports.utilityHeaders],
+            rows: overview.utilityUsage.map((r) => [
+              r.periodMonth,
+              r.buildingName,
+              r.floor,
+              r.roomNumber,
+              r.tenantName,
+              r.leaseNumber,
+              r.utilityName,
+              translateStatus(r.lineType),
+              translateStatus(r.billingMode),
+              r.previousReading,
+              r.currentReading,
+              r.quantity,
+              r.unitRateCents !== null ? fromCents(r.unitRateCents) : null,
+              fromCents(r.amountCents),
+            ]),
+            decimalFormatCols: [10, 11, 12],
+            decimalSumCols: [12],
+            currencyCols: [13, 14],
+          },
+          {
+            sheetName: dict.reports.utilitySummaryTitle,
+            title: dict.reports.utilitySummaryTitle,
+            subtitle: dict.reports.utilitySubtitle,
+            headers: [...dict.reports.utilitySummaryHeaders],
+            rows: overview.utilitySubtotals.map((s) => [
+              s.utilityName,
+              translateStatus(s.lineType),
+              translateStatus(s.billingMode),
+              s.unitLabel ?? '—',
+              s.entryCount,
+              s.totalQuantity,
+              fromCents(s.totalAmountCents),
+            ]),
+            integerSumCols: [5],
+            decimalFormatCols: [6],
+            decimalSumCols: [6],
+            currencyCols: [7],
+          },
+        ],
+      };
+
+    case 'invoice-tax-detail':
+      return {
+        filePrefix: `invoices-taxes-${periodLabel.replaceAll(/\s+/g, '')}`,
+        sheets: [
+          {
+            sheetName: dict.reports.invoiceTaxTitle(periodLabel),
+            title: dict.reports.invoiceTaxTitle(periodLabel),
+            subtitle: dict.reports.invoiceTaxSubtitle,
+            headers: [...dict.reports.invoiceTaxHeaders],
+            rows: overview.invoiceTaxDetails.map((r) => [
+              r.periodMonth,
+              r.dueDate.slice(0, 10),
+              r.buildingName,
+              r.floor,
+              r.roomNumber,
+              r.tenantName,
+              r.leaseNumber,
+              fromCents(r.baseRentCents),
+              fromCents(r.vatCents),
+              fromCents(r.withholdingCents),
+              fromCents(r.utilitiesTotalCents),
+              fromCents(r.lateFeeCents),
+              fromCents(r.amountCents),
+              fromCents(r.paidCents),
+              fromCents(r.outstandingCents),
+              translateStatus(r.status),
+            ]),
+            currencyCols: [8, 9, 10, 11, 12, 13, 14, 15],
+          },
+        ],
+      };
+
     case 'overdue-balances':
       return {
-        title: dict.reports.overdueTitle,
-        filePrefix: `overdue-balances-${overview.month}`,
-        headers: [...dict.reports.overdueExcelHeaders],
-        rows: overview.overdueBalances.map((r) => [
-          r.leaseNumber,
-          r.buildingName,
-          r.roomNumber,
-          r.tenantName,
-          r.tenantPhone,
-          r.overdueChargeCount,
-          r.earliestDueDate.slice(0, 10),
-          fromCents(r.overdueAmountCents),
-        ]),
-        currencyCols: [8],
+        filePrefix: `overdue-balances-${periodLabel.replaceAll(/\s+/g, '')}`,
+        sheets: [
+          {
+            sheetName: dict.reports.overdueTitle,
+            title: dict.reports.overdueTitle,
+            subtitle: dict.reports.overdueSubtitle(periodLabel),
+            headers: [...dict.reports.overdueExcelHeaders],
+            rows: overview.overdueBalances.map((r) => [
+              r.leaseNumber,
+              r.buildingName,
+              r.floor,
+              r.roomNumber,
+              r.tenantName,
+              r.tenantPhone,
+              r.overdueChargeCount,
+              r.earliestDueDate.slice(0, 10),
+              r.daysOverdue,
+              r.agingBucket,
+              fromCents(r.overdueAmountCents),
+              `${r.buildingName} #${r.roomNumber}`,
+            ]),
+            integerSumCols: [7],
+            currencyCols: [11],
+          },
+        ],
       };
+
     case 'building-occupancy':
       return {
-        title: dict.reports.occupancyTitle,
-        filePrefix: `building-occupancy-${overview.month}`,
-        headers: [...dict.reports.occupancyExcelHeaders],
-        rows: overview.occupancy.map((r) => [
-          r.buildingCode,
-          r.buildingName,
-          r.totalRooms,
-          r.occupiedRooms,
-          r.vacantRooms,
-          r.maintenanceRooms,
-          r.occupancyRatePercent,
-          fromCents(r.monthlyPotentialCents),
-          fromCents(r.activeContractRentCents),
-        ]),
-        currencyCols: [8, 9],
+        filePrefix: `building-occupancy-${periodLabel.replaceAll(/\s+/g, '')}`,
+        sheets: [
+          {
+            sheetName: dict.reports.occupancyTitle,
+            title: dict.reports.occupancyTitle,
+            subtitle: dict.reports.occupancySubtitle,
+            headers: [...dict.reports.occupancyExcelHeaders],
+            rows: overview.occupancy.map((r) => [
+              r.buildingCode,
+              r.buildingName,
+              r.totalRooms,
+              r.occupiedRooms,
+              r.vacantRooms,
+              r.maintenanceRooms,
+              r.occupancyRatePercent,
+              r.totalSizeSqm,
+              r.occupiedSizeSqm,
+              fromCents(r.monthlyPotentialCents),
+              fromCents(r.activeContractRentCents),
+            ]),
+            integerSumCols: [3, 4, 5, 6],
+            decimalFormatCols: [8, 9],
+            decimalSumCols: [8, 9],
+            currencyCols: [10, 11],
+          },
+          {
+            sheetName: dict.reports.unitPerformanceTitle,
+            title: dict.reports.unitPerformanceTitle,
+            subtitle: dict.reports.occupancySubtitle,
+            headers: [...dict.reports.unitPerformanceHeaders],
+            rows: overview.unitPerformance.map((r) => [
+              r.buildingCode,
+              r.buildingName,
+              r.floor,
+              r.roomNumber,
+              r.roomType,
+              r.sizeSqm,
+              fromCents(r.monthlyRateCents),
+              r.ratePerSqmCents !== null ? fromCents(r.ratePerSqmCents) : null,
+              translateStatus(r.status),
+              r.activeTenantName ?? '—',
+              r.leaseCount,
+              fromCents(r.billedCents),
+              fromCents(r.utilitiesBilledCents),
+              fromCents(r.collectedCents),
+              fromCents(r.outstandingCents),
+            ]),
+            decimalFormatCols: [6],
+            decimalSumCols: [6],
+            integerSumCols: [11],
+            currencyCols: [7, 8, 12, 13, 14, 15],
+          },
+        ],
       };
+
+    case 'account-statement':
+      return {
+        filePrefix: `account-statement-${periodLabel.replaceAll(/\s+/g, '')}`,
+        sheets: [
+          {
+            sheetName: dict.reports.statementTitle(periodLabel),
+            title: dict.reports.statementTitle(periodLabel),
+            subtitle: dict.reports.statementSubtitle,
+            headers: [...dict.reports.statementHeaders],
+            rows: overview.accountStatement.map((r) => [
+              r.entryDate.slice(0, 10),
+              r.periodOrRef,
+              translateStatus(r.entryCategory),
+              r.buildingName,
+              r.floor,
+              r.roomNumber,
+              r.leaseNumber,
+              r.tenantName,
+              translateStatus(r.methodOrStatus),
+              r.description,
+              r.debitCents > 0 ? fromCents(r.debitCents) : 0,
+              r.creditCents > 0 ? fromCents(r.creditCents) : 0,
+              fromCents(r.runningBalanceCents),
+            ]),
+            currencyCols: [11, 12, 13],
+            // Exclude running balance col 13 from vertical SUM (sum debits & credits only)
+            decimalFormatCols: [],
+          },
+        ],
+      };
+
     case 'expense-statement':
       return {
-        title: dict.reports.expenseTitle(overview.month),
-        filePrefix: `expense-statement-${overview.month}`,
-        headers: [...dict.reports.expenseHeaders],
-        rows: overview.expenseSummary.map((r) => [
-          r.category,
-          r.expenseCount,
-          fromCents(r.totalAmountCents),
-        ]),
-        currencyCols: [3],
+        filePrefix: `expense-statement-${periodLabel.replaceAll(/\s+/g, '')}`,
+        sheets: [
+          {
+            sheetName: dict.reports.expenseLedgerTitle,
+            title: dict.reports.expenseTitle(periodLabel),
+            subtitle: dict.reports.expenseSubtitle,
+            headers: [...dict.reports.expenseLedgerHeaders],
+            rows: overview.expenseEntries.map((r) => [
+              r.expenseNumber,
+              r.expenseDate.slice(0, 10),
+              r.buildingName,
+              r.category,
+              r.title,
+              r.vendor ?? '—',
+              r.receiptRef ?? '—',
+              fromCents(r.amountCents),
+            ]),
+            currencyCols: [8],
+          },
+          {
+            sheetName: dict.reports.expenseTitle(periodLabel),
+            title: dict.reports.expenseTitle(periodLabel),
+            subtitle: dict.reports.expenseSubtitle,
+            headers: [...dict.reports.expenseHeaders],
+            rows: overview.expenseSummary.map((r) => [
+              r.category,
+              r.expenseCount,
+              fromCents(r.totalAmountCents),
+            ]),
+            integerSumCols: [2],
+            currencyCols: [3],
+          },
+        ],
       };
+
     case 'tenant-roster':
       return {
-        title: dict.reports.rosterTitle,
-        filePrefix: `tenant-roster-${overview.month}`,
-        headers: [...dict.reports.rosterExcelHeaders],
-        rows: overview.tenantRoster.map((r) => [
-          r.fullName,
-          r.phone,
-          r.buildingName,
-          r.roomNumber,
-          r.leaseNumber,
-          fromCents(r.monthlyRentCents),
-          fromCents(r.balanceCents),
-          r.leaseEndDate.slice(0, 10),
-        ]),
-        currencyCols: [6, 7],
+        filePrefix: `tenant-roster-${periodLabel.replaceAll(/\s+/g, '')}`,
+        sheets: [
+          {
+            sheetName: dict.reports.rosterTitle,
+            title: dict.reports.rosterTitle,
+            subtitle: dict.reports.rosterSubtitle,
+            headers: [...dict.reports.rosterExcelHeaders],
+            rows: overview.tenantRoster.map((r) => [
+              r.fullName,
+              r.phone,
+              r.email ?? '—',
+              r.buildingName,
+              r.floor,
+              r.roomNumber,
+              r.roomType,
+              r.sizeSqm,
+              r.leaseNumber,
+              translateStatus(r.leaseStatus),
+              r.vatEnabled ? '15%' : '—',
+              r.withholdingRateBps > 0 ? Number((r.withholdingRateBps / 100).toFixed(2)) : 0,
+              r.utilityCount,
+              fromCents(r.monthlyRentCents),
+              fromCents(r.balanceCents),
+            ]),
+            decimalFormatCols: [8, 12],
+            decimalSumCols: [8],
+            integerSumCols: [13],
+            currencyCols: [14, 15],
+          },
+        ],
       };
   }
+}
+
+function resolveFormulaColsForSheet(
+  kind: ReportKind,
+  spec: WorksheetTableSpec,
+  sheetIdx: number,
+): number[] {
+  const cols = new Set<number>([
+    ...(spec.integerSumCols ?? []),
+    ...(spec.decimalSumCols ?? []),
+    ...(spec.currencyCols ?? []),
+  ]);
+
+  if (kind === 'utility-usage' && sheetIdx === 0) {
+    cols.delete(13); // Do not SUM unit rate column
+  }
+  if (kind === 'building-occupancy' && sheetIdx === 1) {
+    cols.delete(8); // Do not SUM rate per m²
+  }
+  if (kind === 'account-statement') {
+    cols.delete(13); // Do not SUM running balance
+  }
+
+  return Array.from(cols).sort((a, b) => a - b);
 }
 
 /**
@@ -198,48 +467,178 @@ export class ExcelDocumentService {
     kind: ReportKind,
     overview: ReportsOverview,
     locale: AppLanguage = 'en',
+    generatedBy?: string,
   ): Promise<GeneratedDocumentResult> {
     const dict = getBackendTranslations(locale);
-    const spec = buildDomainSheetSpec(kind, overview, locale);
+    const spec = buildDomainWorkbookSpec(kind, overview, locale);
+    const scopePairs = buildScopeMetaPairs(overview, locale);
+    if (generatedBy) {
+      scopePairs.push([dict.generatedByLabel, generatedBy]);
+    }
+    const scopeSummary = scopePairs.map(([k, v]) => `${k}: ${v}`).join('   |   ');
+
     const workbook = new ExcelJS.Workbook();
     workbook.creator = dict.appName;
     workbook.created = new Date(overview.generatedAt);
 
-    const sheet = workbook.addWorksheet(spec.title.replace(/[*?:\\/[\]]/g, '').slice(0, 31));
-    sheet.addRow(spec.headers);
+    const usedSheetNames = new Set<string>();
 
-    const headerRow = sheet.getRow(1);
-    headerRow.font = { bold: true, color: { argb: BRAND_THEME_COLORS.whiteArgb } };
-    headerRow.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: BRAND_THEME_COLORS.primaryArgb },
-    };
+    spec.sheets.forEach((sheetSpec, sheetIdx) => {
+      let sheetTitle = sanitizeSheetName(sheetSpec.sheetName);
+      if (usedSheetNames.has(sheetTitle)) {
+        sheetTitle = sanitizeSheetName(`${sheetTitle.slice(0, 27)}-${sheetIdx + 1}`);
+      }
+      usedSheetNames.add(sheetTitle);
 
-    for (const row of spec.rows) {
-      sheet.addRow(row);
-    }
-
-    if (spec.rows.length > 0 && spec.currencyCols.length > 0) {
-      const lastRow = 1 + spec.rows.length;
-      const totalCells: Array<string | { formula: string }> = spec.headers.map((_, idx) => {
-        const colNum = idx + 1;
-        if (idx === 0) return dict.totalLabel;
-        if (spec.currencyCols.includes(colNum)) {
-          const letter = sheet.getColumn(colNum).letter;
-          return { formula: `SUM(${letter}2:${letter}${lastRow})` };
-        }
-        return '';
+      const sheet = workbook.addWorksheet(sheetTitle, {
+        views: [{ state: 'frozen', ySplit: 4 }],
       });
-      const totalRow = sheet.addRow(totalCells);
-      totalRow.font = { bold: true };
-    }
 
-    for (const colNum of spec.currencyCols) {
-      sheet.getColumn(colNum).numFmt = '#,##0.00';
-    }
-    sheet.columns.forEach((col) => {
-      col.width = Math.max(col.width ?? 14, 16);
+      const lastColLetter = sheet.getColumn(sheetSpec.headers.length).letter;
+
+      // Row 1: Title banner
+      const titleRow = sheet.addRow([sheetSpec.title]);
+      sheet.mergeCells(`A1:${lastColLetter}1`);
+      titleRow.height = 24;
+      const titleCell = sheet.getCell('A1');
+      titleCell.font = {
+        bold: true,
+        size: 13,
+        color: { argb: BRAND_THEME_COLORS.primaryArgb },
+      };
+      titleCell.alignment = { vertical: 'middle' };
+
+      // Row 2: Subtitle & Active Scope
+      const metaRow = sheet.addRow([`${sheetSpec.subtitle}  •  ${scopeSummary}`]);
+      sheet.mergeCells(`A2:${lastColLetter}2`);
+      metaRow.height = 19;
+      const metaCell = sheet.getCell('A2');
+      metaCell.font = { size: 9.5, color: { argb: 'FF475569' } };
+      metaCell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: ZEBRA_FILL_ARGB },
+      };
+      metaCell.alignment = { vertical: 'middle', wrapText: true };
+
+      // Row 3: Spacer
+      const spacerRow = sheet.addRow([]);
+      spacerRow.height = 8;
+
+      // Row 4: Table Headers
+      const headerRowIdx = 4;
+      const headerRow = sheet.addRow(sheetSpec.headers);
+      headerRow.height = 24;
+      headerRow.font = { bold: true, size: 10, color: { argb: BRAND_THEME_COLORS.whiteArgb } };
+      headerRow.alignment = { vertical: 'middle', wrapText: true };
+      headerRow.eachCell((cell, colNumber) => {
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: BRAND_THEME_COLORS.primaryArgb },
+        };
+        if (
+          sheetSpec.currencyCols?.includes(colNumber) ||
+          sheetSpec.integerSumCols?.includes(colNumber) ||
+          sheetSpec.decimalFormatCols?.includes(colNumber)
+        ) {
+          cell.alignment = { vertical: 'middle', horizontal: 'right', wrapText: true };
+        }
+      });
+
+      sheet.autoFilter = `A${headerRowIdx}:${lastColLetter}${headerRowIdx}`;
+
+      // Data Rows
+      const dataStartRow = headerRowIdx + 1;
+      sheetSpec.rows.forEach((rawRow, idx) => {
+        const normalized = rawRow.map((val) => (val === null ? '—' : val));
+        const excelRow = sheet.addRow(normalized);
+        excelRow.height = 19;
+        const isEven = idx % 2 === 1;
+        excelRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+          cell.border = {
+            top: { style: 'thin', color: { argb: BORDER_ARGB } },
+            bottom: { style: 'thin', color: { argb: BORDER_ARGB } },
+            left: { style: 'thin', color: { argb: BORDER_ARGB } },
+            right: { style: 'thin', color: { argb: BORDER_ARGB } },
+          };
+          if (isEven) {
+            cell.fill = {
+              type: 'pattern',
+              pattern: 'solid',
+              fgColor: { argb: ZEBRA_FILL_ARGB },
+            };
+          }
+          if (
+            sheetSpec.currencyCols?.includes(colNumber) ||
+            sheetSpec.integerSumCols?.includes(colNumber) ||
+            sheetSpec.decimalFormatCols?.includes(colNumber)
+          ) {
+            cell.alignment = { vertical: 'middle', horizontal: 'right' };
+          } else {
+            cell.alignment = { vertical: 'middle' };
+          }
+        });
+      });
+
+      // Totals Row with Excel SUM formulas
+      const formulaCols = resolveFormulaColsForSheet(kind, sheetSpec, sheetIdx);
+      if (sheetSpec.rows.length > 0 && formulaCols.length > 0) {
+        const lastDataRow = headerRowIdx + sheetSpec.rows.length;
+        const totalCells: Array<string | { formula: string }> = sheetSpec.headers.map((_, idx) => {
+          const colNum = idx + 1;
+          if (idx === 0) return dict.totalLabel;
+          if (formulaCols.includes(colNum)) {
+            const letter = sheet.getColumn(colNum).letter;
+            return { formula: `SUM(${letter}${dataStartRow}:${letter}${lastDataRow})` };
+          }
+          return '';
+        });
+
+        const totalRow = sheet.addRow(totalCells);
+        totalRow.height = 22;
+        totalRow.font = { bold: true, size: 10 };
+        totalRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+          cell.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: TOTAL_FILL_ARGB },
+          };
+          cell.border = {
+            top: { style: 'thin', color: { argb: BORDER_DARK_ARGB } },
+            bottom: { style: 'double', color: { argb: BORDER_DARK_ARGB } },
+          };
+          if (formulaCols.includes(colNumber)) {
+            cell.alignment = { vertical: 'middle', horizontal: 'right' };
+          }
+        });
+      }
+
+      // Apply Number Formats
+      for (const colNum of sheetSpec.currencyCols ?? []) {
+        sheet.getColumn(colNum).numFmt = '#,##0.00';
+      }
+      for (const colNum of sheetSpec.decimalFormatCols ?? []) {
+        sheet.getColumn(colNum).numFmt = '#,##0.##';
+      }
+      for (const colNum of sheetSpec.integerSumCols ?? []) {
+        sheet.getColumn(colNum).numFmt = '#,##0';
+      }
+
+      // Compute balanced column widths from headers + cell data
+      sheetSpec.headers.forEach((headerText, colIdx) => {
+        const colNum = colIdx + 1;
+        let maxLen = headerText.length + 3;
+        for (const r of sheetSpec.rows) {
+          const val = r[colIdx];
+          const strLen = val === null || val === undefined ? 1 : String(val).length;
+          if (strLen > maxLen) {
+            maxLen = strLen;
+          }
+        }
+        const minW = sheetSpec.currencyCols?.includes(colNum) ? 15 : 11;
+        sheet.getColumn(colNum).width = Math.min(42, Math.max(minW, maxLen + 3));
+      });
     });
 
     const timestamp = overview.generatedAt.replaceAll(/[:.]/g, '-');

@@ -27,6 +27,7 @@ import type {
   UpdateUtilityTemplateInput,
 } from '@rent/shared-validation';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
+import { computeOverdueDaysAndBucket } from '../../services/report-scope-formatter.js';
 import { AuditService } from '../audit/audit.service.js';
 
 @Injectable()
@@ -520,7 +521,7 @@ export class BuildingsService {
         },
         include: {
           tenant: { select: { fullName: true, phone: true } },
-          room: { select: { roomNumber: true } },
+          room: { select: { roomNumber: true, floor: true } },
           charges: {
             where: { status: { not: 'VOID' } },
             include: { payments: { select: { amountCents: true } } },
@@ -709,15 +710,19 @@ export class BuildingsService {
         }
       }
 
+      const { daysOverdue, agingBucket } = computeOverdueDaysAndBucket(earliestDueDate, now);
       overdueBalances.push({
         leaseId: lease.id,
         leaseNumber: lease.leaseNumber,
         buildingName: building.name,
+        floor: lease.room.floor,
         roomNumber: lease.room.roomNumber,
         tenantName: lease.tenant.fullName,
         tenantPhone: lease.tenant.phone,
         overdueChargeCount: overdueCharges.length,
         earliestDueDate: earliestDueDate.toISOString(),
+        daysOverdue,
+        agingBucket,
         overdueAmountCents,
       });
     }

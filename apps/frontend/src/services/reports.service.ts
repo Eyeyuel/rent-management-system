@@ -4,34 +4,38 @@ import type {
   PdfTemplatePayload,
   ReportsOverview,
 } from '@rent/shared-types';
-import type { ReportKind } from '@rent/shared-validation';
+import type { ExportDomainReportInput, ReportFilterInput } from '@rent/shared-validation';
 import { apiRequest } from './api-client.ts';
 
+function serializeReportFilters(params: ReportFilterInput): URLSearchParams {
+  const query = new URLSearchParams();
+  if (params.month) query.set('month', params.month);
+  if (params.fromMonth) query.set('fromMonth', params.fromMonth);
+  if (params.toMonth) query.set('toMonth', params.toMonth);
+  if (params.buildingId) query.set('buildingId', params.buildingId);
+  if (params.floor !== undefined) query.set('floor', String(params.floor));
+  if (params.roomId) query.set('roomId', params.roomId);
+  if (params.tenantId) query.set('tenantId', params.tenantId);
+  if (params.leaseId) query.set('leaseId', params.leaseId);
+  if (params.utilityName) query.set('utilityName', params.utilityName);
+  if (params.leaseStatus) query.set('leaseStatus', params.leaseStatus);
+  return query;
+}
+
 export const reportsService = {
-  getOverview(params: { month?: string; buildingId?: string } = {}): Promise<ReportsOverview> {
-    const query = new URLSearchParams();
-    if (params.month) query.set('month', params.month);
-    if (params.buildingId) query.set('buildingId', params.buildingId);
-    const qs = query.toString();
+  getOverview(params: ReportFilterInput = {}): Promise<ReportsOverview> {
+    const qs = serializeReportFilters(params).toString();
     return apiRequest<ReportsOverview>(`/reports/overview${qs ? `?${qs}` : ''}`);
   },
 
-  exportDomainExcel(params: {
-    kind: ReportKind;
-    month?: string;
-    buildingId?: string;
-  }): Promise<GeneratedDocumentResult> {
+  exportDomainExcel(params: ExportDomainReportInput): Promise<GeneratedDocumentResult> {
     return apiRequest<GeneratedDocumentResult>('/reports/export-excel', {
       method: 'POST',
       body: JSON.stringify(params),
     });
   },
 
-  exportDomainPdfHtml(params: {
-    kind: ReportKind;
-    month?: string;
-    buildingId?: string;
-  }): Promise<PdfTemplatePayload> {
+  exportDomainPdfHtml(params: ExportDomainReportInput): Promise<PdfTemplatePayload> {
     return apiRequest<PdfTemplatePayload>('/reports/export-pdf-html', {
       method: 'POST',
       body: JSON.stringify(params),

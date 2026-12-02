@@ -290,13 +290,32 @@ export const reportFilterSchema = z.object({
     .trim()
     .regex(/^\d{4}-\d{2}$/)
     .optional(),
+  fromMonth: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}$/)
+    .optional(),
+  toMonth: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}$/)
+    .optional(),
   buildingId: z.string().trim().optional(),
+  floor: z.coerce.number().int().min(-5).max(100).optional(),
+  roomId: z.string().trim().optional(),
+  tenantId: z.string().trim().optional(),
+  leaseId: z.string().trim().optional(),
+  utilityName: z.string().trim().max(100).optional(),
+  leaseStatus: z.enum(['ACTIVE', 'ENDED', 'TERMINATED']).optional(),
 });
 
 export const reportKindSchema = z.enum([
   'collection-summary',
-  'overdue-balances',
+  'utility-usage',
+  'invoice-tax-detail',
   'building-occupancy',
+  'account-statement',
+  'overdue-balances',
   'expense-statement',
   'tenant-roster',
 ]);

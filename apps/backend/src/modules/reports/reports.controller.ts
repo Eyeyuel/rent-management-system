@@ -57,10 +57,16 @@ export class ReportsController {
   @HttpCode(HttpStatus.OK)
   async exportDomainExcel(
     @Body() body: ExportDomainReportDto,
+    @CurrentUser() user: AuthUserSummary,
     @RequestLocale() locale: AppLanguage,
   ): Promise<GeneratedDocumentResult> {
     const overview = await this.reportDataService.getReportsOverview(body);
-    return this.excelDocumentService.generateDomainReportWorkbook(body.kind, overview, locale);
+    return this.excelDocumentService.generateDomainReportWorkbook(
+      body.kind,
+      overview,
+      locale,
+      user.fullName || user.username,
+    );
   }
 
   @Post('export-pdf-html')

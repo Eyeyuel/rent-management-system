@@ -1,13 +1,16 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
+import { BRAND_THEME_COLORS } from '@rent/shared-config';
 import type { AppLanguage, GeneratedDocumentResult } from '@rent/shared-types';
 import { formatCents } from '@rent/shared-utils';
 import {
+  BorderStyle,
   Document,
   HeadingLevel,
   Packer,
   Paragraph,
+  ShadingType,
   Table,
   TableCell,
   TableRow,
@@ -22,30 +25,70 @@ import { resolveExportsDir, type SampleReportData } from './report-document.type
 const DOCX_FALLBACK_MIME =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
+const CELL_MARGINS = {
+  top: 90,
+  bottom: 90,
+  left: 120,
+  right: 120,
+} as const;
+
+const TABLE_BORDERS = {
+  top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
+  bottom: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
+  left: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
+  right: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
+  insideHorizontal: { style: BorderStyle.SINGLE, size: 4, color: 'E2E8F0' },
+  insideVertical: { style: BorderStyle.SINGLE, size: 4, color: 'E2E8F0' },
+} as const;
+
 function buildParagraphTable(headers: string[], rows: string[][]): Table {
+  const primaryFill = BRAND_THEME_COLORS.primaryHex.replace('#', '');
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
+    borders: TABLE_BORDERS,
     rows: [
       new TableRow({
         tableHeader: true,
         children: headers.map(
           (header) =>
             new TableCell({
+              margins: CELL_MARGINS,
+              shading: {
+                fill: primaryFill,
+                type: ShadingType.CLEAR,
+                color: 'auto',
+              },
               children: [
                 new Paragraph({
-                  children: [new TextRun({ text: header, bold: true })],
+                  children: [
+                    new TextRun({
+                      text: header,
+                      bold: true,
+                      color: 'FFFFFF',
+                      size: 20,
+                    }),
+                  ],
                 }),
               ],
             }),
         ),
       }),
       ...rows.map(
-        (cells) =>
+        (cells, rowIdx) =>
           new TableRow({
             children: cells.map(
               (cellText) =>
                 new TableCell({
-                  children: [new Paragraph(cellText)],
+                  margins: CELL_MARGINS,
+                  shading:
+                    rowIdx % 2 === 1
+                      ? { fill: 'F8FAFC', type: ShadingType.CLEAR, color: 'auto' }
+                      : undefined,
+                  children: [
+                    new Paragraph({
+                      children: [new TextRun({ text: cellText, size: 19 })],
+                    }),
+                  ],
                 }),
             ),
           }),
@@ -56,7 +99,11 @@ function buildParagraphTable(headers: string[], rows: string[][]): Table {
 
 function labeledLine(label: string, value: string): Paragraph {
   return new Paragraph({
-    children: [new TextRun({ text: `${label}: `, bold: true }), new TextRun(value)],
+    spacing: { after: 60 },
+    children: [
+      new TextRun({ text: `${label}: `, bold: true, size: 20 }),
+      new TextRun({ text: value, size: 20 }),
+    ],
   });
 }
 
@@ -144,17 +191,48 @@ export class WordDocumentService {
         [dict.word.buildingAddress, `${data.buildingName} (${data.buildingAddress})`],
         [
           dict.word.premisesRoom,
-          `${dict.roomPrefix} ${data.roomNumber} (${dict.word.floorLabel(data.floor, data.roomType)})`,
+          `${dict.roomPrefix} ${data.roomNumber} (${dict.word.floorLabel(data.floor, data.roomType, data.sizeSqm)})`,
         ],
         [dict.word.tenantName, data.tenantName],
         [dict.word.tenantPhone, data.tenantPhone],
         [dict.word.idPassportRef, data.tenantIdNumber ?? dict.word.idOnFile],
         [dict.word.leaseTerm, dict.word.leaseTermRange(data.startDate, data.endDate)],
         [dict.word.monthlyRent, formatCents(data.monthlyRentCents, 'ETB', intlLocale)],
+        [
+          dict.word.taxTermsLabel,
+          dict.word.taxTermsValue(data.vatEnabled, data.withholdingRateBps),
+        ],
         [dict.word.securityDeposit, formatCents(data.depositCents, 'ETB', intlLocale)],
         [dict.word.monthlyBillingDay, dict.word.billingDayText(data.billingDay)],
       ],
     );
+
+    const utilitiesSection: Array<Paragraph | Table> = [
+      new Paragraph({
+        text: dict.word.utilitiesHeading,
+        heading: HeadingLevel.HEADING_2,
+        spacing: { before: 180, after: 80 },
+      }),
+    ];
+
+    if (data.utilities.length > 0) {
+      utilitiesSection.push(
+        buildParagraphTable(
+          [...dict.word.utilitiesHeaders],
+          data.utilities.map((u) => [
+            u.name,
+            dict.statusMap[u.lineType] ?? u.lineType,
+            dict.statusMap[u.billingMode] ?? u.billingMode,
+            u.billingMode === 'METERED'
+              ? formatCents(u.unitRateCents, 'ETB', intlLocale)
+              : formatCents(u.fixedAmountCents, 'ETB', intlLocale),
+            u.unitLabel ?? '—',
+          ]),
+        ),
+      );
+    } else {
+      utilitiesSection.push(new Paragraph({ text: dict.word.noUtilitiesNote }));
+    }
 
     const document = new Document({
       sections: [
@@ -163,6 +241,7 @@ export class WordDocumentService {
             new Paragraph({
               text: dict.word.agreementHeading,
               heading: HeadingLevel.HEADING_1,
+              spacing: { after: 120 },
             }),
             labeledLine(dict.word.agreementRef, data.leaseNumber),
             labeledLine(dict.word.issuedOn, data.generatedAt.slice(0, 10)),
@@ -172,15 +251,15 @@ export class WordDocumentService {
             ),
             new Paragraph({ text: '' }),
             termsTable,
-            new Paragraph({ text: '' }),
+            ...utilitiesSection,
             new Paragraph({
               text: dict.word.covenantsHeading,
               heading: HeadingLevel.HEADING_2,
+              spacing: { before: 200, after: 80 },
             }),
-            new Paragraph(cov1),
-            new Paragraph(cov2),
-            new Paragraph(cov3),
-            new Paragraph({ text: '' }),
+            new Paragraph({ text: cov1, spacing: { after: 60 } }),
+            new Paragraph({ text: cov2, spacing: { after: 60 } }),
+            new Paragraph({ text: cov3, spacing: { after: 120 } }),
             labeledLine(dict.word.preparedBy, data.generatedBy),
           ],
         },
@@ -218,6 +297,19 @@ export class WordDocumentService {
             ],
           ];
 
+    if (data.overdueCharges.length > 0) {
+      const totalOverdueBilled = data.overdueCharges.reduce((s, c) => s + c.amountCents, 0);
+      const totalOverduePaid = data.overdueCharges.reduce((s, c) => s + c.paidCents, 0);
+      const totalOverdueOut = data.overdueCharges.reduce((s, c) => s + c.outstandingCents, 0);
+      rows.push([
+        dict.word.overdueSummaryLabel,
+        '',
+        formatCents(totalOverdueBilled, 'ETB', intlLocale),
+        formatCents(totalOverduePaid, 'ETB', intlLocale),
+        formatCents(totalOverdueOut, 'ETB', intlLocale),
+      ]);
+    }
+
     const breakdownTable = buildParagraphTable([...dict.word.overdueHeaders], rows);
 
     const document = new Document({
@@ -227,6 +319,7 @@ export class WordDocumentService {
             new Paragraph({
               text: dict.word.overdueHeading,
               heading: HeadingLevel.HEADING_1,
+              spacing: { after: 120 },
             }),
             labeledLine(dict.word.noticeDate, data.generatedAt.slice(0, 10)),
             labeledLine(dict.word.tenantLabel, `${data.tenantName} (${data.tenantPhone})`),

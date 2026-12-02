@@ -1,15 +1,34 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type {
+  AccountStatementRow,
   CollectionSummaryRow,
+  ExpenseLedgerRow,
   ExpenseStatementRow,
+  InvoiceTaxDetailRow,
   OccupancyReportRow,
   OverdueBalanceRow,
+  ReportAppliedFilters,
+  ReportFilterOptions,
   ReportsOverview,
+  ReportsSummaryMetrics,
   TenantRosterRow,
+  UnitPerformanceRow,
+  UtilitySubtotalRow,
+  UtilityUsageReportRow,
 } from '@rent/shared-types';
 import type { ReportFilterInput } from '@rent/shared-validation';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import type { SampleReportData } from '../../services/report-document.types.js';
+import { computeOverdueDaysAndBucket } from '../../services/report-scope-formatter.js';
+
+export interface LeaseNoticeUtilityItem {
+  name: string;
+  lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE' | 'LATE_FEE';
+  billingMode: 'FIXED' | 'VARIABLE' | 'METERED';
+  fixedAmountCents: number;
+  unitLabel: string | null;
+  unitRateCents: number;
+}
 
 export interface LeaseNoticeData {
   leaseId: string;
@@ -21,6 +40,7 @@ export interface LeaseNoticeData {
   roomNumber: string;
   roomType: string;
   floor: number;
+  sizeSqm: number | null;
   tenantName: string;
   tenantPhone: string;
   tenantEmail: string | null;
@@ -30,6 +50,9 @@ export interface LeaseNoticeData {
   monthlyRentCents: number;
   depositCents: number;
   billingDay: number;
+  vatEnabled: boolean;
+  withholdingRateBps: number;
+  utilities: LeaseNoticeUtilityItem[];
   totalChargedCents: number;
   totalPaidCents: number;
   balanceCents: number;
@@ -40,6 +63,33 @@ export interface LeaseNoticeData {
     paidCents: number;
     outstandingCents: number;
   }>;
+}
+
+function resolvePeriodRange(filter: ReportFilterInput): {
+  fromMonth: string;
+  toMonth: string;
+  fromStart: Date;
+  toEnd: Date;
+} {
+  const fallbackMonth = new Date().toISOString().slice(0, 7);
+  const rawFrom = filter.fromMonth || filter.month || fallbackMonth;
+  const rawTo = filter.toMonth || filter.month || rawFrom;
+  const [fromMonth, toMonth] = rawFrom <= rawTo ? [rawFrom, rawTo] : [rawTo, rawFrom];
+
+  const [fromYear, fromM] = fromMonth.split('-').map(Number);
+  const [toYear, toM] = toMonth.split('-').map(Number);
+
+  const fromStart = new Date(Date.UTC(fromYear!, fromM! - 1, 1, 0, 0, 0, 0));
+  const toEnd = new Date(Date.UTC(toYear!, toM!, 0, 23, 59, 59, 999));
+
+  return { fromMonth, toMonth, fromStart, toEnd };
+}
+
+function formatRatioPercent(numerator: number, denominator: number): number | null {
+  if (denominator <= 0) {
+    return null;
+  }
+  return Math.round((numerator / denominator) * 1000) / 10;
 }
 
 /**
@@ -92,32 +142,132 @@ export class ReportDataService {
     };
   }
 
+  private async fetchFilterOptions(): Promise<ReportFilterOptions> {
+    const [buildings, rooms, tenants, leases, utilityConfigs, utilityLineLabels] =
+      await Promise.all([
+        this.prisma.building.findMany({
+          where: { deletedAt: null },
+          select: { id: true, code: true, name: true },
+          orderBy: [{ code: 'asc' }, { name: 'asc' }],
+        }),
+        this.prisma.room.findMany({
+          where: { deletedAt: null, building: { deletedAt: null } },
+          select: { id: true, buildingId: true, floor: true, roomNumber: true, roomType: true },
+          orderBy: [{ buildingId: 'asc' }, { floor: 'asc' }, { roomNumber: 'asc' }],
+        }),
+        this.prisma.tenant.findMany({
+          where: { deletedAt: null },
+          select: { id: true, fullName: true, phone: true },
+          orderBy: [{ fullName: 'asc' }],
+        }),
+        this.prisma.lease.findMany({
+          where: { deletedAt: null, room: { deletedAt: null } },
+          select: {
+            id: true,
+            leaseNumber: true,
+            status: true,
+            tenantId: true,
+            roomId: true,
+            tenant: { select: { fullName: true } },
+            room: { select: { buildingId: true, floor: true, roomNumber: true } },
+          },
+          orderBy: [{ leaseNumber: 'asc' }],
+        }),
+        this.prisma.leaseUtilityConfig.findMany({
+          where: { lease: { deletedAt: null } },
+          select: { name: true },
+          distinct: ['name'],
+        }),
+        this.prisma.chargeLineItem.findMany({
+          where: {
+            lineType: { in: ['UTILITY', 'SERVICE_FEE'] },
+            charge: { status: { not: 'VOID' }, lease: { deletedAt: null } },
+          },
+          select: { label: true },
+          distinct: ['label'],
+        }),
+      ]);
+
+    const floorSet = new Set<number>(rooms.map((r) => r.floor));
+    const utilityNameSet = new Set<string>([
+      ...utilityConfigs.map((u) => u.name.trim()).filter(Boolean),
+      ...utilityLineLabels.map((l) => l.label.trim()).filter(Boolean),
+    ]);
+
+    return {
+      buildings,
+      floors: Array.from(floorSet).sort((a, b) => a - b),
+      rooms,
+      tenants,
+      leases: leases.map((l) => ({
+        id: l.id,
+        leaseNumber: l.leaseNumber,
+        buildingId: l.room.buildingId,
+        floor: l.room.floor,
+        roomId: l.roomId,
+        roomNumber: l.room.roomNumber,
+        tenantId: l.tenantId,
+        tenantName: l.tenant.fullName,
+        status: l.status,
+      })),
+      utilityNames: Array.from(utilityNameSet).sort((a, b) => a.localeCompare(b)),
+    };
+  }
+
   async getReportsOverview(filter: ReportFilterInput): Promise<ReportsOverview> {
-    const month = filter.month || new Date().toISOString().slice(0, 7);
-    const [yearStr, monthStr] = month.split('-');
-    const year = Number(yearStr);
-    const monthIdx = Number(monthStr) - 1;
-    const monthStart = new Date(Date.UTC(year, monthIdx, 1, 0, 0, 0));
-    const monthEnd = new Date(Date.UTC(year, monthIdx + 1, 0, 23, 59, 59));
+    const { fromMonth, toMonth, fromStart, toEnd } = resolvePeriodRange(filter);
     const now = new Date();
+    const utilityFilterLower = filter.utilityName?.trim().toLowerCase() || undefined;
+    const hasEntityNarrowing = Boolean(
+      filter.floor !== undefined || filter.roomId || filter.tenantId || filter.leaseId,
+    );
 
-    const buildingFilter = filter.buildingId ? { id: filter.buildingId } : {};
+    const roomWhere = {
+      deletedAt: null as null,
+      ...(filter.buildingId ? { buildingId: filter.buildingId } : {}),
+      ...(filter.floor !== undefined ? { floor: filter.floor } : {}),
+      ...(filter.roomId ? { id: filter.roomId } : {}),
+    };
 
-    const [buildings, activeLeases, expenses] = await Promise.all([
+    const leaseWhere = {
+      deletedAt: null as null,
+      ...(filter.leaseId ? { id: filter.leaseId } : {}),
+      ...(filter.tenantId ? { tenantId: filter.tenantId } : {}),
+      ...(filter.leaseStatus ? { status: filter.leaseStatus } : {}),
+      room: roomWhere,
+    };
+
+    const [filterOptions, buildings, matchingLeases, rangePayments] = await Promise.all([
+      this.fetchFilterOptions(),
       this.prisma.building.findMany({
-        where: { deletedAt: null, ...buildingFilter },
+        where: {
+          deletedAt: null,
+          ...(filter.buildingId ? { id: filter.buildingId } : {}),
+        },
         orderBy: [{ code: 'asc' }, { name: 'asc' }],
         include: {
           rooms: {
-            where: { deletedAt: null },
+            where: roomWhere,
+            orderBy: [{ floor: 'asc' }, { roomNumber: 'asc' }],
             include: {
               leases: {
-                where: { deletedAt: null },
+                where: {
+                  deletedAt: null,
+                  ...(filter.leaseId ? { id: filter.leaseId } : {}),
+                  ...(filter.tenantId ? { tenantId: filter.tenantId } : {}),
+                  ...(filter.leaseStatus ? { status: filter.leaseStatus } : {}),
+                },
                 include: {
+                  tenant: { select: { id: true, fullName: true } },
                   charges: {
-                    include: { payments: { select: { amountCents: true } } },
+                    where: {
+                      status: { not: 'VOID' },
+                      periodMonth: { gte: fromMonth, lte: toMonth },
+                    },
+                    include: {
+                      payments: { select: { amountCents: true } },
+                    },
                   },
-                  payments: { select: { amountCents: true } },
                 },
               },
             },
@@ -125,74 +275,209 @@ export class ReportDataService {
         },
       }),
       this.prisma.lease.findMany({
-        where: {
-          status: 'ACTIVE',
-          deletedAt: null,
-          ...(filter.buildingId ? { room: { buildingId: filter.buildingId } } : {}),
-        },
+        where: leaseWhere,
         include: {
           tenant: true,
           room: { include: { building: true } },
+          utilities: {
+            where: { isEnabled: true },
+            select: { id: true, billingMode: true, unitLabel: true },
+          },
           charges: {
             where: { status: { not: 'VOID' } },
-            include: { payments: { select: { amountCents: true } } },
+            include: {
+              payments: { select: { amountCents: true } },
+              lineItems: {
+                where: { lineType: { in: ['UTILITY', 'SERVICE_FEE'] } },
+                include: {
+                  leaseUtilityConfig: {
+                    select: { billingMode: true, unitLabel: true },
+                  },
+                },
+              },
+            },
+            orderBy: [{ periodMonth: 'asc' }, { dueDate: 'asc' }],
           },
           payments: { select: { amountCents: true } },
         },
-        orderBy: [{ room: { building: { code: 'asc' } } }, { room: { roomNumber: 'asc' } }],
+        orderBy: [
+          { room: { building: { code: 'asc' } } },
+          { room: { floor: 'asc' } },
+          { room: { roomNumber: 'asc' } },
+          { startDate: 'desc' },
+        ],
       }),
-      this.prisma.expense.findMany({
+      this.prisma.paymentEntry.findMany({
         where: {
-          isVoided: false,
-          expenseDate: { gte: monthStart, lte: monthEnd },
-          ...(filter.buildingId ? { buildingId: filter.buildingId } : {}),
+          paidAt: { gte: fromStart, lte: toEnd },
+          lease: leaseWhere,
         },
+        include: {
+          lease: {
+            include: {
+              tenant: { select: { id: true, fullName: true } },
+              room: { include: { building: true } },
+            },
+          },
+        },
+        orderBy: [{ paidAt: 'asc' }, { createdAt: 'asc' }],
       }),
     ]);
 
+    const narrowedBuildingIds = new Set(matchingLeases.map((l) => l.room.buildingId));
+    const buildingIdsFromRooms = new Set(
+      buildings.flatMap((b) => (b.rooms.length > 0 ? [b.id] : [])),
+    );
+    const effectiveExpenseBuildingIds =
+      filter.buildingId !== undefined
+        ? [filter.buildingId]
+        : hasEntityNarrowing
+          ? Array.from(narrowedBuildingIds.size > 0 ? narrowedBuildingIds : buildingIdsFromRooms)
+          : null;
+
+    const expenses = await this.prisma.expense.findMany({
+      where: {
+        isVoided: false,
+        expenseDate: { gte: fromStart, lte: toEnd },
+        ...(effectiveExpenseBuildingIds
+          ? effectiveExpenseBuildingIds.length > 0
+            ? { buildingId: { in: effectiveExpenseBuildingIds } }
+            : { buildingId: '__none__' }
+          : {}),
+      },
+      include: {
+        building: { select: { id: true, name: true } },
+      },
+      orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    const expensesByBuilding = new Map<string, number>();
+    for (const exp of expenses) {
+      if (!exp.buildingId) continue;
+      expensesByBuilding.set(
+        exp.buildingId,
+        (expensesByBuilding.get(exp.buildingId) ?? 0) + exp.amountCents,
+      );
+    }
+
     const collectionSummary: CollectionSummaryRow[] = [];
     const occupancy: OccupancyReportRow[] = [];
+    const unitPerformance: UnitPerformanceRow[] = [];
 
     for (const building of buildings) {
+      const relevantRooms = hasEntityNarrowing
+        ? building.rooms.filter((room) => {
+            if (filter.tenantId || filter.leaseId || filter.leaseStatus) {
+              return room.leases.length > 0;
+            }
+            return true;
+          })
+        : building.rooms;
+
+      if (hasEntityNarrowing && relevantRooms.length === 0) {
+        continue;
+      }
+
+      let baseRentCents = 0;
+      let vatCents = 0;
+      let withholdingCents = 0;
+      let utilitiesTotalCents = 0;
+      let lateFeeCents = 0;
       let billedCents = 0;
       let collectedCents = 0;
+
       let occupiedRooms = 0;
       let vacantRooms = 0;
       let maintenanceRooms = 0;
       let monthlyPotentialCents = 0;
       let activeContractRentCents = 0;
+      let totalSizeSqm = 0;
+      let occupiedSizeSqm = 0;
 
-      for (const room of building.rooms) {
+      for (const room of relevantRooms) {
         monthlyPotentialCents += room.monthlyRateCents;
-        if (room.status === 'OCCUPIED') occupiedRooms += 1;
-        else if (room.status === 'MAINTENANCE') maintenanceRooms += 1;
-        else vacantRooms += 1;
+        const sizeVal = room.sizeSqm ?? 0;
+        totalSizeSqm += sizeVal;
+
+        if (room.status === 'OCCUPIED') {
+          occupiedRooms += 1;
+          occupiedSizeSqm += sizeVal;
+        } else if (room.status === 'MAINTENANCE') {
+          maintenanceRooms += 1;
+        } else {
+          vacantRooms += 1;
+        }
+
+        let roomBilledCents = 0;
+        let roomUtilitiesBilledCents = 0;
+        let roomCollectedCents = 0;
+        let activeTenantName: string | null = null;
 
         for (const lease of room.leases) {
           if (lease.status === 'ACTIVE') {
             activeContractRentCents += lease.monthlyRentCents;
+            activeTenantName = lease.tenant.fullName;
           }
           for (const charge of lease.charges) {
-            if (charge.status === 'VOID' || charge.periodMonth !== month) {
-              continue;
-            }
+            baseRentCents += charge.baseRentCents;
+            vatCents += charge.vatCents;
+            withholdingCents += charge.withholdingCents;
+            utilitiesTotalCents += charge.utilitiesTotalCents;
+            lateFeeCents += charge.lateFeeCents;
             billedCents += charge.amountCents;
+
             const chargePaid = charge.payments.reduce((sum, p) => sum + p.amountCents, 0);
-            collectedCents += Math.min(charge.amountCents, Math.max(0, chargePaid));
+            const boundedPaid = Math.min(charge.amountCents, Math.max(0, chargePaid));
+            collectedCents += boundedPaid;
+
+            roomBilledCents += charge.amountCents;
+            roomUtilitiesBilledCents += charge.utilitiesTotalCents;
+            roomCollectedCents += boundedPaid;
           }
         }
+
+        unitPerformance.push({
+          roomId: room.id,
+          buildingId: building.id,
+          buildingCode: building.code,
+          buildingName: building.name,
+          floor: room.floor,
+          roomNumber: room.roomNumber,
+          roomType: room.roomType,
+          sizeSqm: room.sizeSqm,
+          monthlyRateCents: room.monthlyRateCents,
+          ratePerSqmCents:
+            room.sizeSqm && room.sizeSqm > 0
+              ? Math.round(room.monthlyRateCents / room.sizeSqm)
+              : null,
+          status: room.status,
+          activeTenantName,
+          leaseCount: room.leases.length,
+          billedCents: roomBilledCents,
+          utilitiesBilledCents: roomUtilitiesBilledCents,
+          collectedCents: roomCollectedCents,
+          outstandingCents: Math.max(0, roomBilledCents - roomCollectedCents),
+        });
       }
 
-      const totalRooms = building.rooms.length;
+      const buildingExpenses = expensesByBuilding.get(building.id) ?? 0;
+      const totalRooms = relevantRooms.length;
       collectionSummary.push({
         buildingId: building.id,
         buildingName: building.name,
         buildingCode: building.code,
+        roomCount: totalRooms,
+        baseRentCents,
+        vatCents,
+        withholdingCents,
+        utilitiesTotalCents,
+        lateFeeCents,
         billedCents,
         collectedCents,
         outstandingCents: Math.max(0, billedCents - collectedCents),
-        collectionRatePercent:
-          billedCents > 0 ? Math.round((collectedCents / billedCents) * 1000) / 10 : 100,
+        expensesCents: buildingExpenses,
+        netOperatingCents: collectedCents - buildingExpenses,
+        collectionRatePercent: formatRatioPercent(collectedCents, billedCents),
       });
 
       occupancy.push({
@@ -207,29 +492,67 @@ export class ReportDataService {
           totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 1000) / 10 : 0,
         monthlyPotentialCents,
         activeContractRentCents,
+        totalSizeSqm: Math.round(totalSizeSqm * 100) / 100,
+        occupiedSizeSqm: Math.round(occupiedSizeSqm * 100) / 100,
       });
     }
 
+    const utilityUsage: UtilityUsageReportRow[] = [];
+    const utilityAgg = new Map<string, UtilitySubtotalRow>();
+    const invoiceTaxDetails: InvoiceTaxDetailRow[] = [];
     const overdueBalances: OverdueBalanceRow[] = [];
     const tenantRoster: TenantRosterRow[] = [];
 
-    for (const lease of activeLeases) {
-      const totalCharged = lease.charges.reduce((sum, c) => sum + c.amountCents, 0);
-      const totalPaid = lease.payments.reduce((sum, p) => sum + p.amountCents, 0);
-      const balanceCents = totalCharged - totalPaid;
+    interface RawStatementEvent {
+      entryId: string;
+      entryDate: string;
+      periodOrRef: string;
+      entryCategory: AccountStatementRow['entryCategory'];
+      buildingCode: string;
+      buildingName: string;
+      floor: number;
+      roomNumber: string;
+      leaseId: string;
+      leaseNumber: string;
+      tenantId: string;
+      tenantName: string;
+      methodOrStatus: string;
+      description: string;
+      debitCents: number;
+      creditCents: number;
+    }
 
-      tenantRoster.push({
-        tenantId: lease.tenantId,
-        fullName: lease.tenant.fullName,
-        phone: lease.tenant.phone,
-        email: lease.tenant.email,
-        buildingName: lease.room.building.name,
-        roomNumber: lease.room.roomNumber,
-        leaseNumber: lease.leaseNumber,
-        monthlyRentCents: lease.monthlyRentCents,
-        balanceCents,
-        leaseEndDate: lease.endDate.toISOString(),
-      });
+    const rawStatementEvents: RawStatementEvent[] = [];
+
+    for (const lease of matchingLeases) {
+      const totalChargedAll = lease.charges.reduce((sum, c) => sum + c.amountCents, 0);
+      const totalPaidAll = lease.payments.reduce((sum, p) => sum + p.amountCents, 0);
+      const balanceCents = totalChargedAll - totalPaidAll;
+
+      const showInRoster = filter.leaseStatus ? true : lease.status === 'ACTIVE';
+      if (showInRoster) {
+        tenantRoster.push({
+          tenantId: lease.tenantId,
+          leaseId: lease.id,
+          fullName: lease.tenant.fullName,
+          phone: lease.tenant.phone,
+          email: lease.tenant.email,
+          buildingName: lease.room.building.name,
+          floor: lease.room.floor,
+          roomNumber: lease.room.roomNumber,
+          roomType: lease.room.roomType,
+          sizeSqm: lease.room.sizeSqm,
+          leaseNumber: lease.leaseNumber,
+          leaseStatus: lease.status,
+          startDate: lease.startDate.toISOString(),
+          leaseEndDate: lease.endDate.toISOString(),
+          monthlyRentCents: lease.monthlyRentCents,
+          vatEnabled: lease.vatEnabled,
+          withholdingRateBps: lease.withholdingRateBps,
+          utilityCount: lease.utilities.length,
+          balanceCents,
+        });
+      }
 
       const overdueCharges = lease.charges.filter((c) => {
         if (c.status === 'PAID' || c.dueDate > now) {
@@ -247,30 +570,219 @@ export class ReportDataService {
         const earliest = overdueCharges
           .map((c) => c.dueDate)
           .sort((a, b) => a.getTime() - b.getTime())[0]!;
+        const { daysOverdue, agingBucket } = computeOverdueDaysAndBucket(earliest, now);
 
         overdueBalances.push({
           leaseId: lease.id,
           leaseNumber: lease.leaseNumber,
           buildingName: lease.room.building.name,
+          floor: lease.room.floor,
           roomNumber: lease.room.roomNumber,
           tenantName: lease.tenant.fullName,
           tenantPhone: lease.tenant.phone,
           overdueChargeCount: overdueCharges.length,
           earliestDueDate: earliest.toISOString(),
+          daysOverdue,
+          agingBucket,
           overdueAmountCents,
         });
       }
+
+      for (const charge of lease.charges) {
+        if (charge.periodMonth < fromMonth || charge.periodMonth > toMonth) {
+          continue;
+        }
+
+        const chargePaid = charge.payments.reduce((sum, p) => sum + p.amountCents, 0);
+        const boundedPaid = Math.min(charge.amountCents, Math.max(0, chargePaid));
+
+        invoiceTaxDetails.push({
+          chargeId: charge.id,
+          periodMonth: charge.periodMonth,
+          dueDate: charge.dueDate.toISOString(),
+          buildingId: lease.room.buildingId,
+          buildingCode: lease.room.building.code,
+          buildingName: lease.room.building.name,
+          floor: lease.room.floor,
+          roomId: lease.roomId,
+          roomNumber: lease.room.roomNumber,
+          tenantId: lease.tenantId,
+          tenantName: lease.tenant.fullName,
+          leaseId: lease.id,
+          leaseNumber: lease.leaseNumber,
+          baseRentCents: charge.baseRentCents,
+          vatRateBps: charge.vatRateBps,
+          vatCents: charge.vatCents,
+          withholdingRateBps: charge.withholdingRateBps,
+          withholdingCents: charge.withholdingCents,
+          utilitiesTotalCents: charge.utilitiesTotalCents,
+          lateFeeCents: charge.lateFeeCents,
+          amountCents: charge.amountCents,
+          paidCents: boundedPaid,
+          outstandingCents: Math.max(0, charge.amountCents - boundedPaid),
+          status: charge.status,
+          lateFeeDecision: charge.lateFeeDecision,
+        });
+
+        rawStatementEvents.push({
+          entryId: `chg:${charge.id}`,
+          entryDate: charge.dueDate.toISOString(),
+          periodOrRef: charge.periodMonth,
+          entryCategory: 'CHARGE',
+          buildingCode: lease.room.building.code,
+          buildingName: lease.room.building.name,
+          floor: lease.room.floor,
+          roomNumber: lease.room.roomNumber,
+          leaseId: lease.id,
+          leaseNumber: lease.leaseNumber,
+          tenantId: lease.tenantId,
+          tenantName: lease.tenant.fullName,
+          methodOrStatus: charge.status,
+          description: charge.notes || `Rent & utilities charge (${charge.periodMonth})`,
+          debitCents: charge.amountCents,
+          creditCents: 0,
+        });
+
+        for (const item of charge.lineItems) {
+          if (utilityFilterLower && item.label.trim().toLowerCase() !== utilityFilterLower) {
+            continue;
+          }
+          const inferredBillingMode =
+            item.leaseUtilityConfig?.billingMode ??
+            (item.previousReading !== null || item.currentReading !== null ? 'METERED' : null);
+          const unitLabel = item.leaseUtilityConfig?.unitLabel ?? null;
+
+          utilityUsage.push({
+            lineItemId: item.id,
+            periodMonth: charge.periodMonth,
+            buildingId: lease.room.buildingId,
+            buildingCode: lease.room.building.code,
+            buildingName: lease.room.building.name,
+            floor: lease.room.floor,
+            roomId: lease.roomId,
+            roomNumber: lease.room.roomNumber,
+            tenantId: lease.tenantId,
+            tenantName: lease.tenant.fullName,
+            leaseId: lease.id,
+            leaseNumber: lease.leaseNumber,
+            utilityName: item.label,
+            lineType: item.lineType,
+            billingMode: inferredBillingMode,
+            unitLabel,
+            previousReading: item.previousReading,
+            currentReading: item.currentReading,
+            quantity: item.quantity,
+            unitRateCents: item.unitRateCents,
+            amountCents: item.amountCents,
+          });
+
+          const subtotalKey = `${item.label.trim().toLowerCase()}::${item.lineType}::${inferredBillingMode ?? ''}::${unitLabel ?? ''}`;
+          const prevSub = utilityAgg.get(subtotalKey) ?? {
+            utilityName: item.label,
+            lineType: item.lineType,
+            billingMode: inferredBillingMode,
+            unitLabel,
+            entryCount: 0,
+            totalQuantity: 0,
+            totalAmountCents: 0,
+          };
+          prevSub.entryCount += 1;
+          prevSub.totalQuantity += item.quantity ?? 0;
+          prevSub.totalAmountCents += item.amountCents;
+          utilityAgg.set(subtotalKey, prevSub);
+        }
+      }
     }
+
+    for (const payment of rangePayments) {
+      const isCredit = payment.amountCents >= 0;
+      rawStatementEvents.push({
+        entryId: `pay:${payment.id}`,
+        entryDate: payment.paidAt.toISOString(),
+        periodOrRef: payment.entryNumber,
+        entryCategory: payment.entryType,
+        buildingCode: payment.lease.room.building.code,
+        buildingName: payment.lease.room.building.name,
+        floor: payment.lease.room.floor,
+        roomNumber: payment.lease.room.roomNumber,
+        leaseId: payment.leaseId,
+        leaseNumber: payment.lease.leaseNumber,
+        tenantId: payment.lease.tenantId,
+        tenantName: payment.lease.tenant.fullName,
+        methodOrStatus: payment.paymentMethod,
+        description: payment.reason || payment.referenceNumber || payment.entryType,
+        debitCents: isCredit ? 0 : Math.abs(payment.amountCents),
+        creditCents: isCredit ? payment.amountCents : 0,
+      });
+    }
+
+    rawStatementEvents.sort((a, b) => {
+      const dateCmp = a.entryDate.localeCompare(b.entryDate);
+      if (dateCmp !== 0) return dateCmp;
+      if (a.entryCategory === 'CHARGE' && b.entryCategory !== 'CHARGE') return -1;
+      if (a.entryCategory !== 'CHARGE' && b.entryCategory === 'CHARGE') return 1;
+      return a.entryId.localeCompare(b.entryId);
+    });
+
+    const runningByLease = new Map<string, number>();
+    const accountStatement: AccountStatementRow[] = rawStatementEvents.map((event) => {
+      const nextBalance =
+        (runningByLease.get(event.leaseId) ?? 0) + event.debitCents - event.creditCents;
+      runningByLease.set(event.leaseId, nextBalance);
+      return {
+        ...event,
+        runningBalanceCents: nextBalance,
+      };
+    });
+
+    utilityUsage.sort((a, b) => {
+      const periodCmp = b.periodMonth.localeCompare(a.periodMonth);
+      if (periodCmp !== 0) return periodCmp;
+      const bldCmp = a.buildingCode.localeCompare(b.buildingCode);
+      if (bldCmp !== 0) return bldCmp;
+      const roomCmp = a.roomNumber.localeCompare(b.roomNumber);
+      if (roomCmp !== 0) return roomCmp;
+      return a.utilityName.localeCompare(b.utilityName);
+    });
+
+    const utilitySubtotals = Array.from(utilityAgg.values())
+      .map((row) => ({
+        ...row,
+        totalQuantity: Math.round(row.totalQuantity * 100) / 100,
+      }))
+      .sort((a, b) => b.totalAmountCents - a.totalAmountCents);
+
+    invoiceTaxDetails.sort((a, b) => {
+      const periodCmp = b.periodMonth.localeCompare(a.periodMonth);
+      if (periodCmp !== 0) return periodCmp;
+      const bldCmp = a.buildingCode.localeCompare(b.buildingCode);
+      if (bldCmp !== 0) return bldCmp;
+      return a.roomNumber.localeCompare(b.roomNumber);
+    });
 
     overdueBalances.sort((a, b) => b.overdueAmountCents - a.overdueAmountCents);
 
     const expenseByCategory = new Map<string, { count: number; totalCents: number }>();
-    for (const exp of expenses) {
+    const expenseEntries: ExpenseLedgerRow[] = expenses.map((exp) => {
       const prev = expenseByCategory.get(exp.category) ?? { count: 0, totalCents: 0 };
       prev.count += 1;
       prev.totalCents += exp.amountCents;
       expenseByCategory.set(exp.category, prev);
-    }
+
+      return {
+        id: exp.id,
+        expenseNumber: exp.expenseNumber,
+        expenseDate: exp.expenseDate.toISOString(),
+        buildingId: exp.buildingId,
+        buildingName: exp.building?.name ?? 'General',
+        category: exp.category,
+        title: exp.title,
+        vendor: exp.vendor,
+        receiptRef: exp.receiptRef,
+        notes: exp.notes,
+        amountCents: exp.amountCents,
+      };
+    });
 
     const expenseSummary: ExpenseStatementRow[] = Array.from(expenseByCategory.entries())
       .map(([category, agg]) => ({
@@ -280,13 +792,63 @@ export class ReportDataService {
       }))
       .sort((a, b) => b.totalAmountCents - a.totalAmountCents);
 
+    const totalBaseRentCents = invoiceTaxDetails.reduce((s, r) => s + r.baseRentCents, 0);
+    const totalVatCents = invoiceTaxDetails.reduce((s, r) => s + r.vatCents, 0);
+    const totalWithholdingCents = invoiceTaxDetails.reduce((s, r) => s + r.withholdingCents, 0);
+    const totalLateFeesCents = invoiceTaxDetails.reduce((s, r) => s + r.lateFeeCents, 0);
+    const totalBilledCents = invoiceTaxDetails.reduce((s, r) => s + r.amountCents, 0);
+    const totalCollectedCents = invoiceTaxDetails.reduce((s, r) => s + r.paidCents, 0);
+    const totalOutstandingCents = invoiceTaxDetails.reduce((s, r) => s + r.outstandingCents, 0);
+    const totalUtilitiesCents = utilityUsage.reduce((s, r) => s + r.amountCents, 0);
+    const totalExpensesCents = expenseEntries.reduce((s, e) => s + e.amountCents, 0);
+
+    const summary: ReportsSummaryMetrics = {
+      totalBaseRentCents,
+      totalVatCents,
+      totalWithholdingCents,
+      totalUtilitiesCents,
+      totalLateFeesCents,
+      totalBilledCents,
+      totalCollectedCents,
+      totalOutstandingCents,
+      totalExpensesCents,
+      netOperatingCents: totalCollectedCents - totalExpensesCents,
+      collectionRatePercent: formatRatioPercent(totalCollectedCents, totalBilledCents),
+      utilityEntryCount: utilityUsage.length,
+      invoiceCount: invoiceTaxDetails.length,
+      overdueLeaseCount: overdueBalances.length,
+    };
+
+    const appliedFilters: ReportAppliedFilters = {
+      fromMonth,
+      toMonth,
+      ...(filter.buildingId ? { buildingId: filter.buildingId } : {}),
+      ...(filter.floor !== undefined ? { floor: filter.floor } : {}),
+      ...(filter.roomId ? { roomId: filter.roomId } : {}),
+      ...(filter.tenantId ? { tenantId: filter.tenantId } : {}),
+      ...(filter.leaseId ? { leaseId: filter.leaseId } : {}),
+      ...(filter.utilityName ? { utilityName: filter.utilityName } : {}),
+      ...(filter.leaseStatus ? { leaseStatus: filter.leaseStatus } : {}),
+    };
+
     return {
       generatedAt: now.toISOString(),
-      month,
+      month: fromMonth === toMonth ? fromMonth : toMonth,
+      fromMonth,
+      toMonth,
+      appliedFilters,
+      summary,
+      filterOptions,
       collectionSummary,
-      overdueBalances,
+      utilityUsage,
+      utilitySubtotals,
+      invoiceTaxDetails,
       occupancy,
+      unitPerformance,
+      accountStatement,
+      overdueBalances,
       expenseSummary,
+      expenseEntries,
       tenantRoster,
     };
   }
@@ -297,6 +859,10 @@ export class ReportDataService {
       include: {
         room: { include: { building: true } },
         tenant: true,
+        utilities: {
+          where: { isEnabled: true },
+          orderBy: { name: 'asc' },
+        },
         charges: {
           where: { status: { not: 'VOID' } },
           include: { payments: { select: { amountCents: true } } },
@@ -338,6 +904,7 @@ export class ReportDataService {
       roomNumber: lease.room.roomNumber,
       roomType: lease.room.roomType,
       floor: lease.room.floor,
+      sizeSqm: lease.room.sizeSqm,
       tenantName: lease.tenant.fullName,
       tenantPhone: lease.tenant.phone,
       tenantEmail: lease.tenant.email,
@@ -347,6 +914,16 @@ export class ReportDataService {
       monthlyRentCents: lease.monthlyRentCents,
       depositCents: lease.depositCents,
       billingDay: lease.billingDay,
+      vatEnabled: lease.vatEnabled,
+      withholdingRateBps: lease.withholdingRateBps,
+      utilities: lease.utilities.map((u) => ({
+        name: u.name,
+        lineType: u.lineType,
+        billingMode: u.billingMode,
+        fixedAmountCents: u.fixedAmountCents,
+        unitLabel: u.unitLabel,
+        unitRateCents: u.unitRateCents,
+      })),
       totalChargedCents,
       totalPaidCents,
       balanceCents: totalChargedCents - totalPaidCents,

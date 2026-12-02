@@ -1,4 +1,5 @@
 import type { RoomStatus } from '@rent/shared-types';
+import type { ReportFilterInput } from '@rent/shared-validation';
 import type { QueryClient } from '@tanstack/react-query';
 
 export const queryKeys = {
@@ -22,8 +23,19 @@ export const queryKeys = {
   overduePrompts: (buildingId?: string | null) => ['overdue-prompts', buildingId ?? ''] as const,
   financePayments: (buildingId?: string | null) => ['finance-payments', buildingId ?? ''] as const,
   financeExpenses: (buildingId?: string | null) => ['finance-expenses', buildingId ?? ''] as const,
-  reportsOverview: (month: string, buildingId?: string) =>
-    ['reports-overview', month, buildingId ?? ''] as const,
+  reportsOverview: (filters: ReportFilterInput) =>
+    [
+      'reports-overview',
+      filters.fromMonth ?? filters.month ?? '',
+      filters.toMonth ?? filters.month ?? '',
+      filters.buildingId ?? '',
+      filters.floor ?? '',
+      filters.roomId ?? '',
+      filters.tenantId ?? '',
+      filters.leaseId ?? '',
+      filters.utilityName ?? '',
+      filters.leaseStatus ?? '',
+    ] as const,
   backups: ['backups'] as const,
   users: ['users'] as const,
   auditLogs: ['audit-logs'] as const,

@@ -1,18 +1,36 @@
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
-import { Alert, Button, Stack, Tab, Tabs, TextField } from '@mui/material';
-import type { ReportKind } from '@rent/shared-validation';
+import {
+  Alert,
+  Button,
+  Chip,
+  Paper,
+  Stack,
+  Tab,
+  Tabs,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from '@mui/material';
+import type { ReportFilterInput, ReportKind } from '@rent/shared-validation';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable, ErrorState, PageHeader, useToast } from '../components/index.ts';
+import { ReportsFilterBar } from '../features/reports/ReportsFilterBar.tsx';
+import { ReportsSummaryStrip } from '../features/reports/ReportsSummaryStrip.tsx';
 import {
+  buildAccountStatementColumns,
   buildCollectionReportColumns,
+  buildExpenseLedgerColumns,
   buildExpenseReportColumns,
+  buildInvoiceTaxColumns,
   buildOccupancyReportColumns,
   buildOverdueReportColumns,
   buildTenantRosterColumns,
+  buildUnitPerformanceColumns,
+  buildUtilityUsageColumns,
 } from '../features/reports/report-columns.tsx';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { queryKeys } from '../services/query-keys.ts';
@@ -25,19 +43,37 @@ export function ReportsPage() {
   const formatMoney = useFormatMoney();
   const { showToast } = useToast();
   const activeBuildingId = useAppStore((s) => s.activeBuildingId);
-  const buildingId = activeBuildingId || '';
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const currentMonth = useMemo(() => new Date().toISOString().slice(0, 7), []);
+
+  const [filters, setFilters] = useState<ReportFilterInput>(() => ({
+    fromMonth: currentMonth,
+    toMonth: currentMonth,
+    buildingId: activeBuildingId || undefined,
+  }));
+
+  useEffect(() => {
+    setFilters((prev) => {
+      const nextBld = activeBuildingId || undefined;
+      if (prev.buildingId === nextBld) return prev;
+      return {
+        ...prev,
+        buildingId: nextBld,
+        floor: undefined,
+        roomId: undefined,
+        leaseId: undefined,
+      };
+    });
+  }, [activeBuildingId]);
+
   const [kind, setKind] = useState<ReportKind>('collection-summary');
+  const [occupancyView, setOccupancyView] = useState<'summary' | 'rooms'>('summary');
+  const [expenseView, setExpenseView] = useState<'ledger' | 'categories'>('ledger');
   const [busy, setBusy] = useState<'excel' | 'pdf' | null>(null);
   const [lastFile, setLastFile] = useState<{ fileName: string; filePath: string } | null>(null);
 
   const overviewQuery = useQuery({
-    queryKey: queryKeys.reportsOverview(month, buildingId),
-    queryFn: () =>
-      reportsService.getOverview({
-        month,
-        buildingId: buildingId || undefined,
-      }),
+    queryKey: queryKeys.reportsOverview(filters),
+    queryFn: () => reportsService.getOverview(filters),
     placeholderData: keepPreviousData,
   });
 
@@ -45,9 +81,8 @@ export function ReportsPage() {
     setBusy('excel');
     try {
       const res = await reportsService.exportDomainExcel({
+        ...filters,
         kind,
-        month,
-        buildingId: buildingId || undefined,
       });
       setLastFile({ fileName: res.fileName, filePath: res.filePath });
       showToast(t('reports:toasts.exportedExcel', { fileName: res.fileName }), 'success');
@@ -62,9 +97,8 @@ export function ReportsPage() {
     setBusy('pdf');
     try {
       const payload = await reportsService.exportDomainPdfHtml({
+        ...filters,
         kind,
-        month,
-        buildingId: buildingId || undefined,
       });
       const saved = await printPdfViaDesktop(payload, showToast);
       if (saved) {
@@ -93,8 +127,41 @@ export function ReportsPage() {
     [showToast, t],
   );
 
+  const handleLeaseAgreementWord = useCallback(
+    async (leaseId: string) => {
+      try {
+        const res = await reportsService.exportLeaseAgreementWord(leaseId);
+        setLastFile({ fileName: res.fileName, filePath: res.filePath });
+        showToast(
+          t('reports:toasts.generatedWordAgreement', { fileName: res.fileName }),
+          'success',
+        );
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t('reports:toasts.exportWordAgreementError'),
+          'error',
+        );
+      }
+    },
+    [showToast, t],
+  );
+
   const collectionCols = useMemo(
     () => buildCollectionReportColumns(t, formatMoney),
+    [formatMoney, t],
+  );
+  const utilityCols = useMemo(() => buildUtilityUsageColumns(t, formatMoney), [formatMoney, t]);
+  const invoiceTaxCols = useMemo(() => buildInvoiceTaxColumns(t, formatMoney), [formatMoney, t]);
+  const occupancyCols = useMemo(
+    () => buildOccupancyReportColumns(t, formatMoney),
+    [formatMoney, t],
+  );
+  const unitPerformanceCols = useMemo(
+    () => buildUnitPerformanceColumns(t, formatMoney),
+    [formatMoney, t],
+  );
+  const statementCols = useMemo(
+    () => buildAccountStatementColumns(t, formatMoney),
     [formatMoney, t],
   );
   const overdueCols = useMemo(
@@ -102,12 +169,19 @@ export function ReportsPage() {
       buildOverdueReportColumns((leaseId) => void handleOverdueWordNotice(leaseId), t, formatMoney),
     [formatMoney, handleOverdueWordNotice, t],
   );
-  const occupancyCols = useMemo(
-    () => buildOccupancyReportColumns(t, formatMoney),
+  const expenseSummaryCols = useMemo(
+    () => buildExpenseReportColumns(t, formatMoney),
     [formatMoney, t],
   );
-  const expenseCols = useMemo(() => buildExpenseReportColumns(t, formatMoney), [formatMoney, t]);
-  const rosterCols = useMemo(() => buildTenantRosterColumns(t, formatMoney), [formatMoney, t]);
+  const expenseLedgerCols = useMemo(
+    () => buildExpenseLedgerColumns(t, formatMoney),
+    [formatMoney, t],
+  );
+  const rosterCols = useMemo(
+    () =>
+      buildTenantRosterColumns((leaseId) => void handleLeaseAgreementWord(leaseId), t, formatMoney),
+    [formatMoney, handleLeaseAgreementWord, t],
+  );
 
   if (overviewQuery.isError) {
     return (
@@ -126,20 +200,12 @@ export function ReportsPage() {
   const overview = overviewQuery.data;
 
   return (
-    <Stack spacing={3}>
+    <Stack spacing={2.5}>
       <PageHeader
         title={t('reports:title')}
         subtitle={t('reports:subtitle')}
         actions={
           <>
-            <TextField
-              size="small"
-              type="month"
-              label={t('reports:month')}
-              value={month}
-              onChange={(e) => setMonth(e.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
-            />
             <Button
               variant="contained"
               startIcon={<TableChartOutlinedIcon />}
@@ -178,6 +244,16 @@ export function ReportsPage() {
         </Alert>
       ) : null}
 
+      <ReportsFilterBar
+        filters={filters}
+        currentMonth={currentMonth}
+        defaultBuildingId={activeBuildingId || undefined}
+        filterOptions={overview?.filterOptions}
+        onChange={setFilters}
+      />
+
+      <ReportsSummaryStrip summary={overview?.summary} formatMoney={formatMoney} />
+
       <Tabs
         value={kind}
         onChange={(_e, next: ReportKind) => setKind(next)}
@@ -185,8 +261,11 @@ export function ReportsPage() {
         scrollButtons="auto"
       >
         <Tab value="collection-summary" label={t('reports:tabs.collectionSummary')} />
-        <Tab value="overdue-balances" label={t('reports:tabs.overdueBalances')} />
+        <Tab value="utility-usage" label={t('reports:tabs.utilityUsage')} />
+        <Tab value="invoice-tax-detail" label={t('reports:tabs.invoiceTaxDetail')} />
         <Tab value="building-occupancy" label={t('reports:tabs.buildingOccupancy')} />
+        <Tab value="account-statement" label={t('reports:tabs.accountStatement')} />
+        <Tab value="overdue-balances" label={t('reports:tabs.overdueBalances')} />
         <Tab value="expense-statement" label={t('reports:tabs.expenseStatement')} />
         <Tab value="tenant-roster" label={t('reports:tabs.tenantRoster')} />
       </Tabs>
@@ -199,6 +278,104 @@ export function ReportsPage() {
           fetching={overviewQuery.isFetching}
           minBodyHeight={300}
         />
+      ) : kind === 'utility-usage' ? (
+        <Stack spacing={1.5}>
+          {(overview?.utilitySubtotals?.length ?? 0) > 0 ? (
+            <Paper variant="outlined" sx={{ p: 1.5 }}>
+              <Stack
+                direction="row"
+                spacing={1}
+                useFlexGap
+                sx={{ flexWrap: 'wrap', alignItems: 'center' }}
+              >
+                {overview?.utilitySubtotals.map((sub) => {
+                  const qtyStr =
+                    sub.totalQuantity > 0
+                      ? ` · ${sub.totalQuantity.toLocaleString()}${sub.unitLabel ? ` ${sub.unitLabel}` : ''}`
+                      : '';
+                  return (
+                    <Chip
+                      key={`${sub.utilityName}-${sub.billingMode ?? ''}-${sub.unitLabel ?? ''}`}
+                      variant={
+                        filters.utilityName?.toLowerCase() === sub.utilityName.toLowerCase()
+                          ? 'filled'
+                          : 'outlined'
+                      }
+                      color="primary"
+                      clickable
+                      onClick={() =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          utilityName:
+                            prev.utilityName?.toLowerCase() === sub.utilityName.toLowerCase()
+                              ? undefined
+                              : sub.utilityName,
+                        }))
+                      }
+                      label={`${sub.utilityName} (${sub.entryCount}${qtyStr}): ${formatMoney(sub.totalAmountCents)}`}
+                    />
+                  );
+                })}
+              </Stack>
+            </Paper>
+          ) : null}
+          <DataTable
+            data={overview?.utilityUsage ?? []}
+            columns={utilityCols}
+            loading={overviewQuery.isLoading}
+            fetching={overviewQuery.isFetching}
+            minBodyHeight={300}
+          />
+        </Stack>
+      ) : kind === 'invoice-tax-detail' ? (
+        <DataTable
+          data={overview?.invoiceTaxDetails ?? []}
+          columns={invoiceTaxCols}
+          loading={overviewQuery.isLoading}
+          fetching={overviewQuery.isFetching}
+          minBodyHeight={300}
+        />
+      ) : kind === 'building-occupancy' ? (
+        <Stack spacing={1.5}>
+          <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={occupancyView}
+              onChange={(_e, next: 'summary' | 'rooms' | null) => {
+                if (next) setOccupancyView(next);
+              }}
+            >
+              <ToggleButton value="summary">{t('reports:subViews.buildingOccupancy')}</ToggleButton>
+              <ToggleButton value="rooms">{t('reports:subViews.roomPerformance')}</ToggleButton>
+            </ToggleButtonGroup>
+          </Stack>
+          {occupancyView === 'summary' ? (
+            <DataTable
+              data={overview?.occupancy ?? []}
+              columns={occupancyCols}
+              loading={overviewQuery.isLoading}
+              fetching={overviewQuery.isFetching}
+              minBodyHeight={300}
+            />
+          ) : (
+            <DataTable
+              data={overview?.unitPerformance ?? []}
+              columns={unitPerformanceCols}
+              loading={overviewQuery.isLoading}
+              fetching={overviewQuery.isFetching}
+              minBodyHeight={300}
+            />
+          )}
+        </Stack>
+      ) : kind === 'account-statement' ? (
+        <DataTable
+          data={overview?.accountStatement ?? []}
+          columns={statementCols}
+          loading={overviewQuery.isLoading}
+          fetching={overviewQuery.isFetching}
+          minBodyHeight={300}
+        />
       ) : kind === 'overdue-balances' ? (
         <DataTable
           data={overview?.overdueBalances ?? []}
@@ -207,22 +384,64 @@ export function ReportsPage() {
           fetching={overviewQuery.isFetching}
           minBodyHeight={300}
         />
-      ) : kind === 'building-occupancy' ? (
-        <DataTable
-          data={overview?.occupancy ?? []}
-          columns={occupancyCols}
-          loading={overviewQuery.isLoading}
-          fetching={overviewQuery.isFetching}
-          minBodyHeight={300}
-        />
       ) : kind === 'expense-statement' ? (
-        <DataTable
-          data={overview?.expenseSummary ?? []}
-          columns={expenseCols}
-          loading={overviewQuery.isLoading}
-          fetching={overviewQuery.isFetching}
-          minBodyHeight={300}
-        />
+        <Stack spacing={1.5}>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1}
+            sx={{
+              justifyContent: 'space-between',
+              alignItems: { xs: 'flex-start', sm: 'center' },
+            }}
+          >
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={expenseView}
+              onChange={(_e, next: 'ledger' | 'categories' | null) => {
+                if (next) setExpenseView(next);
+              }}
+            >
+              <ToggleButton value="ledger">{t('reports:subViews.expenseLedger')}</ToggleButton>
+              <ToggleButton value="categories">
+                {t('reports:subViews.expenseCategories')}
+              </ToggleButton>
+            </ToggleButtonGroup>
+            {(overview?.expenseSummary?.length ?? 0) > 0 ? (
+              <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                {overview?.expenseSummary.map((cat) => (
+                  <Chip
+                    key={cat.category}
+                    size="small"
+                    variant="outlined"
+                    label={
+                      <Typography variant="caption">
+                        {cat.category} ({cat.expenseCount}): {formatMoney(cat.totalAmountCents)}
+                      </Typography>
+                    }
+                  />
+                ))}
+              </Stack>
+            ) : null}
+          </Stack>
+          {expenseView === 'ledger' ? (
+            <DataTable
+              data={overview?.expenseEntries ?? []}
+              columns={expenseLedgerCols}
+              loading={overviewQuery.isLoading}
+              fetching={overviewQuery.isFetching}
+              minBodyHeight={300}
+            />
+          ) : (
+            <DataTable
+              data={overview?.expenseSummary ?? []}
+              columns={expenseSummaryCols}
+              loading={overviewQuery.isLoading}
+              fetching={overviewQuery.isFetching}
+              minBodyHeight={300}
+            />
+          )}
+        </Stack>
       ) : (
         <DataTable
           data={overview?.tenantRoster ?? []}
