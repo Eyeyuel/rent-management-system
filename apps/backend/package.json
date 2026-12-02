@@ -16,6 +16,8 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "seed": "pnpm build && node dist/database/seed-demo.js",
+    "seed:reset": "pnpm build && node dist/database/seed-demo.js --reset",
     "lint": "oxlint --type-aware src/ test/",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

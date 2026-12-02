@@ -17,7 +17,9 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "prisma:generate": "prisma generate --schema=prisma/schema.prisma",
-    "prisma:migrate": "prisma migrate dev --schema=prisma/schema.prisma"
+    "prisma:migrate": "prisma migrate dev --schema=prisma/schema.prisma",
+    "db:seed": "pnpm --filter @rent/backend seed",
+    "db:seed:reset": "pnpm --filter @rent/backend seed:reset"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
