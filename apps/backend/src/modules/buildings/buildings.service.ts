@@ -10,17 +10,21 @@ import type {
   BuildingRecord,
   ExpenseRecord,
   OverdueBalanceRow,
+  OverdueChargePromptRecord,
   PaginatedResult,
   PaymentEntryRecord,
   RoomRecord,
+  UtilityTemplateRecord,
 } from '@rent/shared-types';
 import { toCents } from '@rent/shared-utils';
 import type {
   CreateBuildingInput,
   CreateRoomInput,
+  CreateUtilityTemplateInput,
   RoomQuery,
   UpdateBuildingInput,
   UpdateRoomInput,
+  UpdateUtilityTemplateInput,
 } from '@rent/shared-validation';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -50,6 +54,8 @@ export class BuildingsService {
       code: b.code,
       address: b.address,
       totalFloors: b.totalFloors,
+      defaultVatEnabled: b.defaultVatEnabled,
+      defaultWithholdingRateBps: b.defaultWithholdingRateBps,
       notes: b.notes,
       roomCount: b.rooms.length,
       occupiedRoomCount: b.rooms.filter((r) => r.status === 'OCCUPIED').length,
@@ -74,6 +80,8 @@ export class BuildingsService {
           code: input.code,
           address: input.address,
           totalFloors: input.totalFloors,
+          defaultVatEnabled: input.defaultVatEnabled ?? false,
+          defaultWithholdingRateBps: Math.round((input.defaultWithholdingRatePercent ?? 0) * 100),
           notes: input.notes ?? null,
         },
       });
@@ -96,6 +104,8 @@ export class BuildingsService {
       code: created.code,
       address: created.address,
       totalFloors: created.totalFloors,
+      defaultVatEnabled: created.defaultVatEnabled,
+      defaultWithholdingRateBps: created.defaultWithholdingRateBps,
       notes: created.notes,
       roomCount: 0,
       occupiedRoomCount: 0,
@@ -132,6 +142,11 @@ export class BuildingsService {
           code: input.code,
           address: input.address,
           totalFloors: input.totalFloors,
+          defaultVatEnabled: input.defaultVatEnabled,
+          defaultWithholdingRateBps:
+            input.defaultWithholdingRatePercent !== undefined
+              ? Math.round(input.defaultWithholdingRatePercent * 100)
+              : undefined,
           notes: input.notes,
         },
         include: {
@@ -157,6 +172,8 @@ export class BuildingsService {
       code: updated.code,
       address: updated.address,
       totalFloors: updated.totalFloors,
+      defaultVatEnabled: updated.defaultVatEnabled,
+      defaultWithholdingRateBps: updated.defaultWithholdingRateBps,
       notes: updated.notes,
       roomCount: updated.rooms.length,
       occupiedRoomCount: updated.rooms.filter((r) => r.status === 'OCCUPIED').length,
@@ -629,6 +646,7 @@ export class BuildingsService {
     }));
 
     const overdueBalances: OverdueBalanceRow[] = [];
+    const pendingLateFeePrompts: OverdueChargePromptRecord[] = [];
     for (const lease of activeLeases) {
       const overdueCharges = lease.charges.filter((c) => {
         const paid = c.payments.reduce((s, p) => s + p.amountCents, 0);
@@ -642,9 +660,34 @@ export class BuildingsService {
       let earliestDueDate = overdueCharges[0]!.dueDate;
       for (const c of overdueCharges) {
         const paid = c.payments.reduce((s, p) => s + p.amountCents, 0);
-        overdueAmountCents += Math.max(0, c.amountCents - paid);
+        const outstanding = Math.max(0, c.amountCents - paid);
+        overdueAmountCents += outstanding;
         if (c.dueDate < earliestDueDate) {
           earliestDueDate = c.dueDate;
+        }
+        if (c.lateFeeDecision === 'PENDING') {
+          const daysOverdue = Math.max(
+            1,
+            Math.floor((now.getTime() - c.dueDate.getTime()) / (24 * 60 * 60 * 1000)),
+          );
+          pendingLateFeePrompts.push({
+            chargeId: c.id,
+            leaseId: lease.id,
+            leaseNumber: lease.leaseNumber,
+            buildingId: building.id,
+            buildingName: building.name,
+            roomNumber: lease.room.roomNumber,
+            tenantName: lease.tenant.fullName,
+            tenantPhone: lease.tenant.phone,
+            periodMonth: c.periodMonth,
+            dueDate: c.dueDate.toISOString(),
+            daysOverdue,
+            totalAmountCents: c.amountCents,
+            paidCents: paid,
+            outstandingCents: outstanding,
+            lateFeeCents: c.lateFeeCents,
+            lateFeeDecision: c.lateFeeDecision,
+          });
         }
       }
 
@@ -710,6 +753,8 @@ export class BuildingsService {
         code: building.code,
         address: building.address,
         totalFloors: building.totalFloors,
+        defaultVatEnabled: building.defaultVatEnabled,
+        defaultWithholdingRateBps: building.defaultWithholdingRateBps,
         notes: building.notes,
         roomCount: totalRooms,
         occupiedRoomCount: occupied,
@@ -739,8 +784,189 @@ export class BuildingsService {
       dailyBilledSparkline: dayKeys.map((d) => billedByDay.get(d) ?? 0),
       dailyExpenseSparkline: dayKeys.map((d) => expensesByDay.get(d) ?? 0),
       overdueBalances,
+      pendingLateFeePrompts,
       recentPayments,
       recentExpenses,
     };
+  }
+
+  async listUtilities(buildingId: string): Promise<UtilityTemplateRecord[]> {
+    const building = await this.prisma.building.findFirst({
+      where: { id: buildingId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!building) {
+      throw new NotFoundException('Building not found');
+    }
+
+    const rows = await this.prisma.utilityTemplate.findMany({
+      where: { buildingId, deletedAt: null },
+      orderBy: [{ name: 'asc' }],
+    });
+
+    return rows.map((u) => ({
+      id: u.id,
+      buildingId: u.buildingId,
+      name: u.name,
+      lineType: u.lineType,
+      billingMode: u.billingMode,
+      defaultAmountCents: u.defaultAmountCents,
+      unitLabel: u.unitLabel,
+      unitRateCents: u.unitRateCents,
+      isActive: u.isActive,
+      createdAt: u.createdAt.toISOString(),
+      updatedAt: u.updatedAt.toISOString(),
+    }));
+  }
+
+  async createUtility(
+    buildingId: string,
+    input: CreateUtilityTemplateInput,
+    actorId: string,
+  ): Promise<UtilityTemplateRecord> {
+    const building = await this.prisma.building.findFirst({
+      where: { id: buildingId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!building) {
+      throw new NotFoundException('Building not found');
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const utility = await tx.utilityTemplate.create({
+        data: {
+          buildingId,
+          name: input.name,
+          lineType: input.lineType,
+          billingMode: input.billingMode,
+          defaultAmountCents: input.billingMode === 'FIXED' ? toCents(input.defaultAmount ?? 0) : 0,
+          unitLabel: input.billingMode === 'METERED' ? (input.unitLabel ?? 'unit') : null,
+          unitRateCents: input.billingMode === 'METERED' ? toCents(input.unitRate ?? 0) : 0,
+          isActive: input.isActive ?? true,
+        },
+      });
+      await this.auditService.record(
+        {
+          action: 'UTILITY_TEMPLATE_CREATE',
+          entityType: 'UtilityTemplate',
+          entityId: utility.id,
+          performedByUserId: actorId,
+          metadata: { buildingId, name: utility.name, billingMode: utility.billingMode },
+        },
+        tx,
+      );
+      return utility;
+    });
+
+    return {
+      id: created.id,
+      buildingId: created.buildingId,
+      name: created.name,
+      lineType: created.lineType,
+      billingMode: created.billingMode,
+      defaultAmountCents: created.defaultAmountCents,
+      unitLabel: created.unitLabel,
+      unitRateCents: created.unitRateCents,
+      isActive: created.isActive,
+      createdAt: created.createdAt.toISOString(),
+      updatedAt: created.updatedAt.toISOString(),
+    };
+  }
+
+  async updateUtility(
+    id: string,
+    input: UpdateUtilityTemplateInput,
+    actorId: string,
+  ): Promise<UtilityTemplateRecord> {
+    const existing = await this.prisma.utilityTemplate.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!existing) {
+      throw new NotFoundException('Utility template not found');
+    }
+
+    const nextMode = input.billingMode ?? existing.billingMode;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const utility = await tx.utilityTemplate.update({
+        where: { id },
+        data: {
+          name: input.name,
+          lineType: input.lineType,
+          billingMode: input.billingMode,
+          defaultAmountCents:
+            nextMode === 'FIXED'
+              ? input.defaultAmount !== undefined
+                ? toCents(input.defaultAmount)
+                : existing.defaultAmountCents
+              : 0,
+          unitLabel:
+            nextMode === 'METERED' ? (input.unitLabel ?? existing.unitLabel ?? 'unit') : null,
+          unitRateCents:
+            nextMode === 'METERED'
+              ? input.unitRate !== undefined
+                ? toCents(input.unitRate)
+                : existing.unitRateCents
+              : 0,
+          isActive: input.isActive,
+        },
+      });
+      await this.auditService.record(
+        {
+          action: 'UTILITY_TEMPLATE_UPDATE',
+          entityType: 'UtilityTemplate',
+          entityId: id,
+          performedByUserId: actorId,
+          metadata: {
+            name: utility.name,
+            billingMode: utility.billingMode,
+            isActive: utility.isActive,
+          },
+        },
+        tx,
+      );
+      return utility;
+    });
+
+    return {
+      id: updated.id,
+      buildingId: updated.buildingId,
+      name: updated.name,
+      lineType: updated.lineType,
+      billingMode: updated.billingMode,
+      defaultAmountCents: updated.defaultAmountCents,
+      unitLabel: updated.unitLabel,
+      unitRateCents: updated.unitRateCents,
+      isActive: updated.isActive,
+      createdAt: updated.createdAt.toISOString(),
+      updatedAt: updated.updatedAt.toISOString(),
+    };
+  }
+
+  async archiveUtility(id: string, actorId: string): Promise<{ archived: true }> {
+    const existing = await this.prisma.utilityTemplate.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!existing) {
+      throw new NotFoundException('Utility template not found');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.utilityTemplate.update({
+        where: { id },
+        data: { deletedAt: new Date(), isActive: false },
+      });
+      await this.auditService.record(
+        {
+          action: 'UTILITY_TEMPLATE_ARCHIVE',
+          entityType: 'UtilityTemplate',
+          entityId: id,
+          performedByUserId: actorId,
+          metadata: { name: existing.name },
+        },
+        tx,
+      );
+    });
+
+    return { archived: true };
   }
 }

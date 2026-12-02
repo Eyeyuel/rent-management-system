@@ -41,5 +41,9 @@ export const validationEn = {
     'Void reason is required': 'Void reason is required',
     'Lease ID is required': 'Lease ID is required',
     'Backup file path is required': 'Backup file path is required',
+    'Utility name is required': 'Utility name is required',
+    'Line description is required': 'Line description is required',
+    'Amount must be greater than 0': 'Amount must be greater than 0',
+    'Late fee amount must be greater than 0': 'Late fee amount must be greater than 0',
   },
 } as const;

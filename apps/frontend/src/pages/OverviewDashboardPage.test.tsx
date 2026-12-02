@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 import { AppProviders } from '../app/AppProviders.tsx';
 import { AppShell } from '../layouts/AppShell.tsx';
 import { buildingsService } from '../services/buildings.service.ts';
+import { financeService } from '../services/finance.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
 import { OverviewDashboardPage } from './OverviewDashboardPage.tsx';
 
@@ -17,6 +18,8 @@ function makeDashboard(
     code: 'BLD-A',
     address: 'Bole Road, Addis Ababa',
     totalFloors: 5,
+    defaultVatEnabled: false,
+    defaultWithholdingRateBps: 0,
     notes: null,
     roomCount: 10,
     occupiedRoomCount: 7,
@@ -98,6 +101,7 @@ function makeDashboard(
         overdueAmountCents: 2_500_000,
       },
     ],
+    pendingLateFeePrompts: [],
     recentPayments: [
       {
         id: 'p1',
@@ -129,6 +133,7 @@ function makeDashboard(
 
 describe('OverviewDashboardPage', () => {
   beforeEach(() => {
+    vi.spyOn(financeService, 'listOverduePrompts').mockResolvedValue([]);
     useAppStore.getState().setAuthSession('tok', {
       id: 'u1',
       username: 'admin',
@@ -184,6 +189,8 @@ describe('OverviewDashboardPage', () => {
         code: 'FRS-1',
         address: 'Kazanchis',
         totalFloors: 2,
+        defaultVatEnabled: false,
+        defaultWithholdingRateBps: 0,
         notes: null,
         roomCount: 0,
         occupiedRoomCount: 0,

@@ -7,6 +7,8 @@ export const queryKeys = {
   buildings: ['buildings'] as const,
   buildingDashboard: (buildingId?: string | null) =>
     ['building-dashboard', buildingId ?? ''] as const,
+  buildingUtilities: (buildingId?: string | null) =>
+    ['building-utilities', buildingId ?? ''] as const,
   rooms: (buildingId?: string, status?: RoomStatus | '') =>
     ['rooms', buildingId ?? '', status ?? ''] as const,
   vacantRooms: (buildingId?: string | null) => ['vacant-rooms', buildingId ?? ''] as const,
@@ -15,6 +17,9 @@ export const queryKeys = {
   leases: (buildingId?: string | null) => ['leases', buildingId ?? ''] as const,
   financeOverview: (buildingId?: string | null) => ['finance-overview', buildingId ?? ''] as const,
   financeCharges: (buildingId?: string | null) => ['finance-charges', buildingId ?? ''] as const,
+  monthlyBillingPreview: (periodMonth: string, buildingId?: string | null) =>
+    ['monthly-billing-preview', periodMonth, buildingId ?? ''] as const,
+  overduePrompts: (buildingId?: string | null) => ['overdue-prompts', buildingId ?? ''] as const,
   financePayments: (buildingId?: string | null) => ['finance-payments', buildingId ?? ''] as const,
   financeExpenses: (buildingId?: string | null) => ['finance-expenses', buildingId ?? ''] as const,
   reportsOverview: (month: string, buildingId?: string) =>
@@ -29,6 +34,7 @@ export async function invalidatePropertyGraph(queryClient: QueryClient): Promise
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: queryKeys.buildings }),
     queryClient.invalidateQueries({ queryKey: ['building-dashboard'] }),
+    queryClient.invalidateQueries({ queryKey: ['building-utilities'] }),
     queryClient.invalidateQueries({ queryKey: ['rooms'] }),
     queryClient.invalidateQueries({ queryKey: ['vacant-rooms'] }),
   ]);
@@ -46,9 +52,12 @@ export async function invalidateFinanceGraph(queryClient: QueryClient): Promise<
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ['finance-overview'] }),
     queryClient.invalidateQueries({ queryKey: ['finance-charges'] }),
+    queryClient.invalidateQueries({ queryKey: ['monthly-billing-preview'] }),
+    queryClient.invalidateQueries({ queryKey: ['overdue-prompts'] }),
     queryClient.invalidateQueries({ queryKey: ['finance-payments'] }),
     queryClient.invalidateQueries({ queryKey: ['finance-expenses'] }),
     queryClient.invalidateQueries({ queryKey: ['leases'] }),
     queryClient.invalidateQueries({ queryKey: ['building-dashboard'] }),
+    queryClient.invalidateQueries({ queryKey: ['reports-overview'] }),
   ]);
 }

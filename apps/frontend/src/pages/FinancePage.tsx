@@ -1,12 +1,25 @@
 import AddIcon from '@mui/icons-material/Add';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
+import GavelOutlinedIcon from '@mui/icons-material/GavelOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import UndoIcon from '@mui/icons-material/Undo';
-import { Button, IconButton, Stack, Tab, Tabs, TextField, Tooltip } from '@mui/material';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import {
+  Alert,
+  Button,
+  Chip,
+  IconButton,
+  Stack,
+  Tab,
+  Tabs,
+  TextField,
+  Tooltip,
+} from '@mui/material';
 import type {
   ChargeStatus,
   ExpenseRecord,
+  OverdueChargePromptRecord,
   PaymentEntryRecord,
   RentChargeRecord,
 } from '@rent/shared-types';
@@ -25,7 +38,10 @@ import {
   StatusChip,
   useToast,
 } from '../components/index.ts';
+import { ChargeDetailsDrawer } from '../features/finance/ChargeDetailsDrawer.tsx';
 import { FinanceKpiStrip } from '../features/finance/FinanceKpiStrip.tsx';
+import { GenerateChargesDialog } from '../features/finance/GenerateChargesDialog.tsx';
+import { LateFeeDecisionDialog } from '../features/finance/LateFeeDecisionDialog.tsx';
 import { PostAdjustmentDialog } from '../features/finance/PostAdjustmentDialog.tsx';
 import { RecordExpenseDialog } from '../features/finance/RecordExpenseDialog.tsx';
 import {
@@ -42,7 +58,7 @@ import { useAppStore } from '../stores/app-store.ts';
 import { printPdfViaDesktop } from '../utils/desktop-files.ts';
 
 export function FinancePage() {
-  const { t } = useTranslation(['finance', 'common']);
+  const { t } = useTranslation(['finance', 'dashboard', 'common']);
   const formatMoney = useFormatMoney();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
@@ -52,6 +68,9 @@ export function FinancePage() {
 
   const [tab, setTab] = useState<'charges' | 'ledger' | 'expenses'>('charges');
   const [periodMonth, setPeriodMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [generateDialogOpen, setGenerateDialogOpen] = useState(false);
+  const [selectedChargeId, setSelectedChargeId] = useState<string | null>(null);
+  const [lateFeePrompt, setLateFeePrompt] = useState<OverdueChargePromptRecord | null>(null);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [paymentPreset, setPaymentPreset] = useState<PaymentDialogPreset | null>(null);
   const [adjustmentDialogOpen, setAdjustmentDialogOpen] = useState(false);
@@ -71,6 +90,11 @@ export function FinancePage() {
         pageSize: 200,
         buildingId: activeBuildingId || undefined,
       }),
+  });
+  const overduePromptsQuery = useQuery({
+    queryKey: queryKeys.overduePrompts(activeBuildingId),
+    queryFn: () => financeService.listOverduePrompts(activeBuildingId || undefined),
+    enabled: canAdjust,
   });
   const paymentsQuery = useQuery({
     queryKey: queryKeys.financePayments(activeBuildingId),
@@ -106,28 +130,45 @@ export function FinancePage() {
 
   const refreshFinance = useCallback(() => invalidateFinanceGraph(queryClient), [queryClient]);
 
-  const handleGenerateCharges = async () => {
-    try {
-      const res = await financeService.generateCharges({
-        periodMonth,
-        buildingId: activeBuildingId || undefined,
-      });
-      showToast(
-        t('finance:toasts.generatedCharges', {
-          createdCount: res.createdCount,
-          periodMonth,
-          skippedCount: res.skippedCount,
-        }),
-        'success',
-      );
-      await refreshFinance();
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t('finance:toasts.generateChargesError'),
-        'error',
-      );
-    }
-  };
+  const toOverduePrompt = useCallback(
+    (ch: RentChargeRecord): OverdueChargePromptRecord => ({
+      chargeId: ch.id,
+      leaseId: ch.leaseId,
+      leaseNumber: ch.leaseNumber,
+      buildingId: activeBuildingId ?? '',
+      buildingName: ch.buildingName,
+      roomNumber: ch.roomNumber,
+      tenantName: ch.tenantName,
+      tenantPhone: '',
+      periodMonth: ch.periodMonth,
+      dueDate: ch.dueDate,
+      daysOverdue: Math.max(
+        1,
+        Math.floor((Date.now() - new Date(ch.dueDate).getTime()) / 86_400_000),
+      ),
+      totalAmountCents: ch.amountCents,
+      paidCents: ch.paidCents,
+      outstandingCents: ch.outstandingCents,
+      lateFeeCents: ch.lateFeeCents,
+      lateFeeDecision: ch.lateFeeDecision,
+    }),
+    [activeBuildingId],
+  );
+
+  const handlePrintInvoice = useCallback(
+    async (ch: RentChargeRecord) => {
+      try {
+        const payload = await financeService.getInvoiceHtml(ch.id);
+        await printPdfViaDesktop(payload, showToast);
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t('finance:toasts.unableToRenderInvoice'),
+          'error',
+        );
+      }
+    },
+    [showToast, t],
+  );
 
   const handlePrintReceipt = useCallback(
     async (entry: PaymentEntryRecord) => {
@@ -153,7 +194,37 @@ export function FinancePage() {
       {
         accessorKey: 'amountCents',
         header: t('finance:columns.billed'),
-        cell: (i) => formatMoney(i.getValue<number>()),
+        cell: (i) => {
+          const ch = i.row.original;
+          return (
+            <Stack spacing={0.5}>
+              <span>{formatMoney(i.getValue<number>())}</span>
+              {ch.vatCents > 0 || ch.utilitiesTotalCents > 0 || ch.lateFeeCents > 0 ? (
+                <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }} useFlexGap>
+                  {ch.vatCents > 0 ? (
+                    <Chip size="small" label={t('finance:generate.vatLabel')} variant="outlined" />
+                  ) : null}
+                  {ch.utilitiesTotalCents > 0 ? (
+                    <Chip
+                      size="small"
+                      label={`+${formatMoney(ch.utilitiesTotalCents)}`}
+                      color="info"
+                      variant="outlined"
+                    />
+                  ) : null}
+                  {ch.lateFeeCents > 0 ? (
+                    <Chip
+                      size="small"
+                      label={`+${formatMoney(ch.lateFeeCents)}`}
+                      color="warning"
+                      variant="outlined"
+                    />
+                  ) : null}
+                </Stack>
+              ) : null}
+            </Stack>
+          );
+        },
       },
       {
         accessorKey: 'outstandingCents',
@@ -166,32 +237,62 @@ export function FinancePage() {
         cell: (i) => <StatusChip status={i.getValue<ChargeStatus>()} />,
       },
       {
-        id: 'pay',
-        header: t('finance:columns.pay'),
+        id: 'actions',
+        header: t('finance:columns.actions'),
         enableSorting: false,
         cell: (info) => {
           const ch = info.row.original;
-          if (ch.status === 'PAID' || ch.status === 'VOID') return t('common:actions.settled');
+          const isOverduePending =
+            canAdjust &&
+            (ch.status === 'OPEN' || ch.status === 'PARTIAL') &&
+            ch.lateFeeDecision === 'PENDING' &&
+            new Date(ch.dueDate).getTime() < Date.now() &&
+            ch.outstandingCents > 0;
           return (
-            <Button
-              size="small"
-              startIcon={<ReceiptLongOutlinedIcon />}
-              onClick={() => {
-                setPaymentPreset({
-                  leaseId: ch.leaseId,
-                  chargeId: ch.id,
-                  amount: ch.outstandingCents / 100,
-                });
-                setPaymentDialogOpen(true);
-              }}
-            >
-              {t('common:actions.pay')}
-            </Button>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+              <Tooltip title={t('finance:tooltips.viewInvoice')}>
+                <IconButton size="small" onClick={() => setSelectedChargeId(ch.id)}>
+                  <VisibilityOutlinedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title={t('finance:tooltips.printInvoice')}>
+                <IconButton size="small" onClick={() => void handlePrintInvoice(ch)}>
+                  <PrintOutlinedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              {isOverduePending ? (
+                <Tooltip title={t('finance:tooltips.reviewLateFee')}>
+                  <IconButton
+                    size="small"
+                    color="warning"
+                    onClick={() => setLateFeePrompt(toOverduePrompt(ch))}
+                  >
+                    <GavelOutlinedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              ) : null}
+              {ch.status !== 'PAID' && ch.status !== 'VOID' ? (
+                <Button
+                  size="small"
+                  startIcon={<ReceiptLongOutlinedIcon />}
+                  onClick={() => {
+                    setPaymentPreset({
+                      leaseId: ch.leaseId,
+                      chargeId: ch.id,
+                      amount: ch.outstandingCents / 100,
+                    });
+                    setPaymentDialogOpen(true);
+                  }}
+                >
+                  {t('common:actions.pay')}
+                </Button>
+              ) : null}
+            </Stack>
           );
         },
       },
     ],
-    [formatMoney, t],
+    [canAdjust, formatMoney, handlePrintInvoice, t, toOverduePrompt],
   );
 
   const ledgerColumns = useMemo<Array<LegacyColumnDef<PaymentEntryRecord, unknown>>>(
@@ -322,6 +423,11 @@ export function FinancePage() {
   const overview = overviewQuery.data;
   const leases = leasesQuery.data?.items ?? [];
   const buildings = buildingsQuery.data ?? [];
+  const charges = chargesQuery.data?.items ?? [];
+  const selectedCharge = selectedChargeId
+    ? (charges.find((c) => c.id === selectedChargeId) ?? null)
+    : null;
+  const pendingOverduePrompts = overduePromptsQuery.data ?? [];
 
   return (
     <Stack spacing={3}>
@@ -338,7 +444,7 @@ export function FinancePage() {
               onChange={(e) => setPeriodMonth(e.target.value)}
               slotProps={{ inputLabel: { shrink: true } }}
             />
-            <Button variant="outlined" onClick={() => void handleGenerateCharges()}>
+            <Button variant="outlined" onClick={() => setGenerateDialogOpen(true)}>
               {t('finance:generateCharges')}
             </Button>
             <Button
@@ -374,6 +480,31 @@ export function FinancePage() {
       />
 
       {overview ? <FinanceKpiStrip overview={overview} /> : null}
+
+      {canAdjust && pendingOverduePrompts.length > 0 ? (
+        <Alert
+          severity="warning"
+          variant="outlined"
+          action={
+            <Button
+              size="small"
+              color="warning"
+              variant="contained"
+              onClick={() => setLateFeePrompt(pendingOverduePrompts[0]!)}
+            >
+              {t('dashboard:overview.sections.reviewFee')}
+            </Button>
+          }
+        >
+          <strong>
+            {t('dashboard:overview.sections.pendingLateFeesTitle', {
+              count: pendingOverduePrompts.length,
+            })}
+          </strong>
+          {' — '}
+          {t('dashboard:overview.sections.pendingLateFeesDesc')}
+        </Alert>
+      ) : null}
 
       <Tabs value={tab} onChange={(_e, next: 'charges' | 'ledger' | 'expenses') => setTab(next)}>
         <Tab
@@ -419,6 +550,28 @@ export function FinancePage() {
           setPaymentPreset(null);
         }}
         onSaved={refreshFinance}
+      />
+
+      <GenerateChargesDialog
+        open={generateDialogOpen}
+        periodMonth={periodMonth}
+        buildingId={activeBuildingId || undefined}
+        onClose={() => setGenerateDialogOpen(false)}
+        onGenerated={refreshFinance}
+      />
+
+      <ChargeDetailsDrawer
+        charge={selectedCharge}
+        canEdit={canAdjust}
+        onClose={() => setSelectedChargeId(null)}
+        onOpenLateFee={(ch) => setLateFeePrompt(toOverduePrompt(ch))}
+        onChanged={refreshFinance}
+      />
+
+      <LateFeeDecisionDialog
+        prompt={lateFeePrompt}
+        onClose={() => setLateFeePrompt(null)}
+        onCompleted={refreshFinance}
       />
 
       <RecordExpenseDialog

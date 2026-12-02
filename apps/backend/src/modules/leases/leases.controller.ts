@@ -1,10 +1,21 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import type { AuthUserSummary, LeaseRecord, PaginatedResult } from '@rent/shared-types';
 import {
   createLeaseSchema,
   leaseQuerySchema,
   renewLeaseSchema,
   terminateLeaseSchema,
+  updateLeaseBillingSchema,
 } from '@rent/shared-validation';
 import { createZodDto } from 'nestjs-zod';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -15,6 +26,7 @@ class LeaseQueryDto extends createZodDto(leaseQuerySchema) {}
 class CreateLeaseDto extends createZodDto(createLeaseSchema) {}
 class RenewLeaseDto extends createZodDto(renewLeaseSchema) {}
 class TerminateLeaseDto extends createZodDto(terminateLeaseSchema) {}
+class UpdateLeaseBillingDto extends createZodDto(updateLeaseBillingSchema) {}
 
 @Controller('leases')
 export class LeasesController {
@@ -32,6 +44,16 @@ export class LeasesController {
     @CurrentUser() user: AuthUserSummary,
   ): Promise<LeaseRecord> {
     return this.leasesService.createLease(body, user.id);
+  }
+
+  @Put(':id/billing')
+  @Roles('ADMIN', 'ACCOUNTANT', 'STAFF')
+  updateLeaseBilling(
+    @Param('id') id: string,
+    @Body() body: UpdateLeaseBillingDto,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<LeaseRecord> {
+    return this.leasesService.updateLeaseBilling(id, body, user.id);
   }
 
   @Post(':id/renew')

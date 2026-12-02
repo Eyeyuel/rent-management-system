@@ -4,12 +4,15 @@ import type {
   PaginatedResult,
   RoomRecord,
   RoomStatus,
+  UtilityTemplateRecord,
 } from '@rent/shared-types';
 import type {
   CreateBuildingInput,
   CreateRoomInput,
+  CreateUtilityTemplateInput,
   UpdateBuildingInput,
   UpdateRoomInput,
+  UpdateUtilityTemplateInput,
 } from '@rent/shared-validation';
 import { apiRequest } from './api-client.ts';
 
@@ -38,6 +41,33 @@ export const buildingsService = {
 
   archiveBuilding(id: string): Promise<{ archived: true }> {
     return apiRequest<{ archived: true }>(`/buildings/${id}`, {
+      method: 'DELETE',
+    });
+  },
+
+  listUtilities(buildingId: string): Promise<UtilityTemplateRecord[]> {
+    return apiRequest<UtilityTemplateRecord[]>(`/buildings/${buildingId}/utilities`);
+  },
+
+  createUtility(
+    buildingId: string,
+    input: CreateUtilityTemplateInput,
+  ): Promise<UtilityTemplateRecord> {
+    return apiRequest<UtilityTemplateRecord>(`/buildings/${buildingId}/utilities`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateUtility(id: string, input: UpdateUtilityTemplateInput): Promise<UtilityTemplateRecord> {
+    return apiRequest<UtilityTemplateRecord>(`/utilities/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  archiveUtility(id: string): Promise<{ archived: true }> {
+    return apiRequest<{ archived: true }>(`/utilities/${id}`, {
       method: 'DELETE',
     });
   },

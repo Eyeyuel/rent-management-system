@@ -18,6 +18,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
+import type { OverdueChargePromptRecord } from '@rent/shared-types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,9 +28,11 @@ import { RoomFormDialog } from '../features/buildings/RoomFormDialog.tsx';
 import { DashboardKpiCard } from '../features/dashboard/DashboardKpiCard.tsx';
 import { RevenueChartsSection } from '../features/dashboard/RevenueChartsSection.tsx';
 import { RoomOccupancyMixCard } from '../features/dashboard/RoomOccupancyMixCard.tsx';
+import { LateFeeDecisionDialog } from '../features/finance/LateFeeDecisionDialog.tsx';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
 import { invalidatePropertyGraph, queryKeys } from '../services/query-keys.ts';
+import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
 
 export function OverviewDashboardPage() {
@@ -38,7 +41,11 @@ export function OverviewDashboardPage() {
   const queryClient = useQueryClient();
   const formatMoney = useFormatMoney();
   const activeBuildingId = useAppStore((state) => state.activeBuildingId);
+  const userRole = useAppStore((state) => state.currentUser?.role);
+  const canDecideLateFees = hasRole(userRole, ['ADMIN', 'ACCOUNTANT']);
   const [roomDialogOpen, setRoomDialogOpen] = useState(false);
+  const [selectedLateFeePrompt, setSelectedLateFeePrompt] =
+    useState<OverdueChargePromptRecord | null>(null);
 
   const buildingsQuery = useQuery({
     queryKey: queryKeys.buildings,
@@ -147,6 +154,32 @@ export function OverviewDashboardPage() {
           </Typography>
           <Typography variant="body2">
             {t('dashboard:overview.emptyRoomsDesc', { name: building.name })}
+          </Typography>
+        </Alert>
+      ) : null}
+
+      {canDecideLateFees && dashboard.pendingLateFeePrompts.length > 0 ? (
+        <Alert
+          severity="warning"
+          variant="outlined"
+          action={
+            <Button
+              size="small"
+              color="warning"
+              variant="contained"
+              onClick={() => setSelectedLateFeePrompt(dashboard.pendingLateFeePrompts[0]!)}
+            >
+              {t('dashboard:overview.sections.reviewFee')}
+            </Button>
+          }
+        >
+          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+            {t('dashboard:overview.sections.pendingLateFeesTitle', {
+              count: dashboard.pendingLateFeePrompts.length,
+            })}
+          </Typography>
+          <Typography variant="body2">
+            {t('dashboard:overview.sections.pendingLateFeesDesc')}
           </Typography>
         </Alert>
       ) : null}
@@ -323,6 +356,12 @@ export function OverviewDashboardPage() {
         onSaved={async () => {
           await invalidatePropertyGraph(queryClient);
         }}
+      />
+
+      <LateFeeDecisionDialog
+        prompt={selectedLateFeePrompt}
+        onClose={() => setSelectedLateFeePrompt(null)}
+        onCompleted={() => invalidatePropertyGraph(queryClient)}
       />
     </Stack>
   );

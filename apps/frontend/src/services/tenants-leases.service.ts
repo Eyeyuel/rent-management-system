@@ -10,6 +10,7 @@ import type {
   CreateTenantInput,
   RenewLeaseInput,
   TerminateLeaseInput,
+  UpdateLeaseBillingInput,
   UpdateTenantInput,
   UploadTenantDocumentInput,
 } from '@rent/shared-validation';
@@ -103,6 +104,13 @@ export const tenantsLeasesService = {
   terminateLease(id: string, input: TerminateLeaseInput): Promise<LeaseRecord> {
     return apiRequest<LeaseRecord>(`/leases/${id}/terminate`, {
       method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateLeaseBilling(id: string, input: UpdateLeaseBillingInput): Promise<LeaseRecord> {
+    return apiRequest<LeaseRecord>(`/leases/${id}/billing`, {
+      method: 'PUT',
       body: JSON.stringify(input),
     });
   },

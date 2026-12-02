@@ -98,6 +98,18 @@ export function BuildingSummaryCards({
                     label={t('summary.vacantBadge', { count: building.vacantRoomCount })}
                     color="success"
                   />
+                  {building.defaultVatEnabled ? (
+                    <Chip size="small" label={t('summary.vatBadge')} variant="outlined" />
+                  ) : null}
+                  {building.defaultWithholdingRateBps > 0 ? (
+                    <Chip
+                      size="small"
+                      label={t('summary.withholdingBadge', {
+                        rate: building.defaultWithholdingRateBps / 100,
+                      })}
+                      variant="outlined"
+                    />
+                  ) : null}
                 </Stack>
               </CardContent>
             </Card>

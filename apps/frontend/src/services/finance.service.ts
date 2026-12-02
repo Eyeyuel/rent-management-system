@@ -1,17 +1,22 @@
 import type {
   ExpenseRecord,
   FinanceOverview,
+  MonthlyBillingPreviewLeaseRow,
+  OverdueChargePromptRecord,
   PaginatedResult,
   PaymentEntryRecord,
   PdfTemplatePayload,
   RentChargeRecord,
 } from '@rent/shared-types';
 import type {
+  ApplyLateFeeInput,
   CreateAdjustmentInput,
+  CreateChargeLineItemInput,
   CreateExpenseInput,
   GenerateChargesInput,
   RecordPaymentInput,
   ReversePaymentInput,
+  SkipLateFeeInput,
   VoidExpenseInput,
 } from '@rent/shared-validation';
 import { apiRequest } from './api-client.ts';
@@ -41,6 +46,17 @@ export const financeService = {
     return apiRequest<PaginatedResult<RentChargeRecord>>(`/finance/charges${qs ? `?${qs}` : ''}`);
   },
 
+  previewCharges(
+    periodMonth: string,
+    buildingId?: string,
+  ): Promise<MonthlyBillingPreviewLeaseRow[]> {
+    const query = new URLSearchParams({ periodMonth });
+    if (buildingId) query.set('buildingId', buildingId);
+    return apiRequest<MonthlyBillingPreviewLeaseRow[]>(
+      `/finance/charges/preview?${query.toString()}`,
+    );
+  },
+
   generateCharges(
     input: GenerateChargesInput,
   ): Promise<{ createdCount: number; skippedCount: number }> {
@@ -48,6 +64,42 @@ export const financeService = {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  },
+
+  addChargeLineItem(chargeId: string, input: CreateChargeLineItemInput): Promise<RentChargeRecord> {
+    return apiRequest<RentChargeRecord>(`/finance/charges/${chargeId}/line-items`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  removeChargeLineItem(chargeId: string, itemId: string): Promise<RentChargeRecord> {
+    return apiRequest<RentChargeRecord>(`/finance/charges/${chargeId}/line-items/${itemId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  listOverduePrompts(buildingId?: string): Promise<OverdueChargePromptRecord[]> {
+    const qs = buildingId ? `?buildingId=${encodeURIComponent(buildingId)}` : '';
+    return apiRequest<OverdueChargePromptRecord[]>(`/finance/overdue-prompts${qs}`);
+  },
+
+  applyLateFee(chargeId: string, input: ApplyLateFeeInput): Promise<RentChargeRecord> {
+    return apiRequest<RentChargeRecord>(`/finance/charges/${chargeId}/late-fee`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  skipLateFee(chargeId: string, input: SkipLateFeeInput = {}): Promise<RentChargeRecord> {
+    return apiRequest<RentChargeRecord>(`/finance/charges/${chargeId}/late-fee/skip`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  getInvoiceHtml(chargeId: string): Promise<PdfTemplatePayload> {
+    return apiRequest<PdfTemplatePayload>(`/finance/charges/${chargeId}/invoice-html`);
   },
 
   listPayments(

@@ -5,13 +5,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { LeaseRecord, PaginatedResult } from '@rent/shared-types';
+import type { LeaseRecord, LeaseUtilityConfigRecord, PaginatedResult } from '@rent/shared-types';
 import { toCents } from '@rent/shared-utils';
 import type {
   CreateLeaseInput,
   LeaseQuery,
   RenewLeaseInput,
   TerminateLeaseInput,
+  UpdateLeaseBillingInput,
 } from '@rent/shared-validation';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -41,6 +42,8 @@ export class LeasesService {
     monthlyRentCents: number;
     depositCents: number;
     billingDay: number;
+    vatEnabled: boolean;
+    withholdingRateBps: number;
     status: LeaseRecord['status'];
     notes: string | null;
     terminatedAt: Date | null;
@@ -51,6 +54,21 @@ export class LeasesService {
     tenant: { fullName: string; phone: string };
     charges: Array<{ amountCents: number; status: string }>;
     payments: Array<{ amountCents: number }>;
+    utilities: Array<{
+      id: string;
+      leaseId: string;
+      utilityTemplateId: string | null;
+      name: string;
+      lineType: LeaseUtilityConfigRecord['lineType'];
+      billingMode: LeaseUtilityConfigRecord['billingMode'];
+      fixedAmountCents: number;
+      unitLabel: string | null;
+      unitRateCents: number;
+      lastMeterReading: number | null;
+      isEnabled: boolean;
+      createdAt: Date;
+      updatedAt: Date;
+    }>;
   }): LeaseRecord {
     const totalChargedCents = row.charges
       .filter((c) => c.status !== 'VOID')
@@ -72,6 +90,23 @@ export class LeasesService {
       monthlyRentCents: row.monthlyRentCents,
       depositCents: row.depositCents,
       billingDay: row.billingDay,
+      vatEnabled: row.vatEnabled,
+      withholdingRateBps: row.withholdingRateBps,
+      utilities: row.utilities.map((u) => ({
+        id: u.id,
+        leaseId: u.leaseId,
+        utilityTemplateId: u.utilityTemplateId,
+        name: u.name,
+        lineType: u.lineType,
+        billingMode: u.billingMode,
+        fixedAmountCents: u.fixedAmountCents,
+        unitLabel: u.unitLabel,
+        unitRateCents: u.unitRateCents,
+        lastMeterReading: u.lastMeterReading,
+        isEnabled: u.isEnabled,
+        createdAt: u.createdAt.toISOString(),
+        updatedAt: u.updatedAt.toISOString(),
+      })),
       status: row.status,
       notes: row.notes,
       terminatedAt: row.terminatedAt?.toISOString() ?? null,
@@ -116,6 +151,7 @@ export class LeasesService {
           tenant: { select: { fullName: true, phone: true } },
           charges: { select: { amountCents: true, status: true } },
           payments: { select: { amountCents: true } },
+          utilities: { orderBy: { createdAt: 'asc' } },
         },
         orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
         skip,
@@ -140,7 +176,20 @@ export class LeasesService {
     }
 
     const [room, tenant, activeOnRoom] = await Promise.all([
-      this.prisma.room.findFirst({ where: { id: input.roomId, deletedAt: null } }),
+      this.prisma.room.findFirst({
+        where: { id: input.roomId, deletedAt: null },
+        include: {
+          building: {
+            select: {
+              id: true,
+              utilities: {
+                where: { deletedAt: null },
+                orderBy: { name: 'asc' },
+              },
+            },
+          },
+        },
+      }),
       this.prisma.tenant.findFirst({
         where: { id: input.tenantId, deletedAt: null, isActive: true },
       }),
@@ -162,6 +211,43 @@ export class LeasesService {
       throw new ConflictException(`Room ${room.roomNumber} is not vacant`);
     }
 
+    const templateIdSet = new Set(room.building.utilities.map((item) => item.id));
+    const utilityRows =
+      input.utilities !== undefined
+        ? input.utilities.map((item) => {
+            if (item.utilityTemplateId && !templateIdSet.has(item.utilityTemplateId)) {
+              throw new BadRequestException(
+                'Utility template does not belong to selected building',
+              );
+            }
+            return {
+              utilityTemplateId: item.utilityTemplateId || null,
+              name: item.name,
+              lineType: item.lineType,
+              billingMode: item.billingMode,
+              fixedAmountCents: toCents(item.fixedAmount),
+              unitLabel: item.unitLabel || null,
+              unitRateCents: toCents(item.unitRate),
+              lastMeterReading: item.lastMeterReading ?? null,
+              isEnabled: item.isEnabled,
+            };
+          })
+        : room.building.utilities
+            .filter((item) => item.isActive)
+            .map((item) => ({
+              utilityTemplateId: item.id,
+              name: item.name,
+              lineType: item.lineType,
+              billingMode: item.billingMode,
+              fixedAmountCents: item.defaultAmountCents,
+              unitLabel: item.unitLabel,
+              unitRateCents: item.unitRateCents,
+              lastMeterReading: null,
+              isEnabled: true,
+            }));
+
+    const withholdingRateBps = Math.round((input.withholdingRatePercent ?? 0) * 100);
+
     const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
     const leaseNumber = `LSE-${new Date().getFullYear()}-${suffix}`;
 
@@ -176,14 +262,18 @@ export class LeasesService {
           monthlyRentCents: toCents(input.monthlyRent),
           depositCents: toCents(input.deposit),
           billingDay: input.billingDay,
+          vatEnabled: input.vatEnabled,
+          withholdingRateBps,
           status: 'ACTIVE',
           notes: input.notes ?? null,
+          utilities: utilityRows.length > 0 ? { create: utilityRows } : undefined,
         },
         include: {
           room: { include: { building: { select: { name: true } } } },
           tenant: { select: { fullName: true, phone: true } },
           charges: { select: { amountCents: true, status: true } },
           payments: { select: { amountCents: true } },
+          utilities: { orderBy: { createdAt: 'asc' } },
         },
       });
 
@@ -203,6 +293,8 @@ export class LeasesService {
             roomNumber: lease.room.roomNumber,
             tenantName: lease.tenant.fullName,
             monthlyRentCents: lease.monthlyRentCents,
+            vatEnabled: lease.vatEnabled,
+            withholdingRateBps: lease.withholdingRateBps,
           },
         },
         tx,
@@ -244,6 +336,7 @@ export class LeasesService {
           tenant: { select: { fullName: true, phone: true } },
           charges: { select: { amountCents: true, status: true } },
           payments: { select: { amountCents: true } },
+          utilities: { orderBy: { createdAt: 'asc' } },
         },
       });
 
@@ -299,6 +392,7 @@ export class LeasesService {
           tenant: { select: { fullName: true, phone: true } },
           charges: { select: { amountCents: true, status: true } },
           payments: { select: { amountCents: true } },
+          utilities: { orderBy: { createdAt: 'asc' } },
         },
       });
 
@@ -316,6 +410,117 @@ export class LeasesService {
           metadata: {
             leaseNumber: lease.leaseNumber,
             reason: input.reason,
+          },
+        },
+        tx,
+      );
+
+      return lease;
+    });
+
+    return this.toLeaseRecord(updated);
+  }
+
+  async updateLeaseBilling(
+    id: string,
+    input: UpdateLeaseBillingInput,
+    actorId: string,
+  ): Promise<LeaseRecord> {
+    const existing = await this.prisma.lease.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        room: { select: { buildingId: true } },
+        utilities: true,
+      },
+    });
+    if (!existing) {
+      throw new NotFoundException('Lease not found');
+    }
+
+    const templateIds = input.utilities
+      .map((item) => item.utilityTemplateId)
+      .filter((value): value is string => Boolean(value));
+
+    if (templateIds.length > 0) {
+      const validTemplates = await this.prisma.utilityTemplate.findMany({
+        where: {
+          id: { in: templateIds },
+          buildingId: existing.room.buildingId,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      const validSet = new Set(validTemplates.map((t) => t.id));
+      for (const templateId of templateIds) {
+        if (!validSet.has(templateId)) {
+          throw new BadRequestException('Utility template does not belong to lease building');
+        }
+      }
+    }
+
+    const priorReadingByTemplate = new Map<string, number>();
+    const priorReadingByName = new Map<string, number>();
+    for (const row of existing.utilities) {
+      if (row.lastMeterReading !== null) {
+        if (row.utilityTemplateId) {
+          priorReadingByTemplate.set(row.utilityTemplateId, row.lastMeterReading);
+        }
+        priorReadingByName.set(row.name.toLowerCase(), row.lastMeterReading);
+      }
+    }
+
+    const withholdingRateBps = Math.round((input.withholdingRatePercent ?? 0) * 100);
+    const utilityRows = input.utilities.map((item) => ({
+      utilityTemplateId: item.utilityTemplateId || null,
+      name: item.name,
+      lineType: item.lineType,
+      billingMode: item.billingMode,
+      fixedAmountCents: toCents(item.fixedAmount),
+      unitLabel: item.unitLabel || null,
+      unitRateCents: toCents(item.unitRate),
+      lastMeterReading:
+        item.lastMeterReading !== undefined
+          ? item.lastMeterReading
+          : ((item.utilityTemplateId
+              ? priorReadingByTemplate.get(item.utilityTemplateId)
+              : undefined) ??
+            priorReadingByName.get(item.name.toLowerCase()) ??
+            null),
+      isEnabled: item.isEnabled,
+    }));
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.leaseUtilityConfig.deleteMany({
+        where: { leaseId: id },
+      });
+
+      const lease = await tx.lease.update({
+        where: { id },
+        data: {
+          vatEnabled: input.vatEnabled,
+          withholdingRateBps,
+          utilities: utilityRows.length > 0 ? { create: utilityRows } : undefined,
+        },
+        include: {
+          room: { include: { building: { select: { name: true } } } },
+          tenant: { select: { fullName: true, phone: true } },
+          charges: { select: { amountCents: true, status: true } },
+          payments: { select: { amountCents: true } },
+          utilities: { orderBy: { createdAt: 'asc' } },
+        },
+      });
+
+      await this.auditService.record(
+        {
+          action: 'LEASE_UPDATE',
+          entityType: 'Lease',
+          entityId: id,
+          performedByUserId: actorId,
+          metadata: {
+            leaseNumber: lease.leaseNumber,
+            vatEnabled: lease.vatEnabled,
+            withholdingRateBps: lease.withholdingRateBps,
+            utilityCount: utilityRows.length,
           },
         },
         tx,

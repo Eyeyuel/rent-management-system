@@ -13,6 +13,15 @@ export type LeaseStatus = (typeof LEASE_STATUSES)[number];
 export const CHARGE_STATUSES = ['OPEN', 'PARTIAL', 'PAID', 'VOID'] as const;
 export type ChargeStatus = (typeof CHARGE_STATUSES)[number];
 
+export const UTILITY_BILLING_MODES = ['FIXED', 'VARIABLE', 'METERED'] as const;
+export type UtilityBillingMode = (typeof UTILITY_BILLING_MODES)[number];
+
+export const CHARGE_LINE_TYPES = ['BASE_RENT', 'UTILITY', 'SERVICE_FEE', 'LATE_FEE'] as const;
+export type ChargeLineType = (typeof CHARGE_LINE_TYPES)[number];
+
+export const LATE_FEE_DECISION_STATUSES = ['PENDING', 'APPLIED', 'SKIPPED'] as const;
+export type LateFeeDecisionStatus = (typeof LATE_FEE_DECISION_STATUSES)[number];
+
 export const LEDGER_ENTRY_TYPES = ['PAYMENT', 'REVERSAL', 'ADJUSTMENT'] as const;
 export type LedgerEntryType = (typeof LEDGER_ENTRY_TYPES)[number];
 
@@ -89,10 +98,42 @@ export interface BuildingRecord {
   code: string;
   address: string;
   totalFloors: number;
+  defaultVatEnabled: boolean;
+  defaultWithholdingRateBps: number;
   notes: string | null;
   roomCount: number;
   occupiedRoomCount: number;
   vacantRoomCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UtilityTemplateRecord {
+  id: string;
+  buildingId: string;
+  name: string;
+  lineType: ChargeLineType;
+  billingMode: UtilityBillingMode;
+  defaultAmountCents: number;
+  unitLabel: string | null;
+  unitRateCents: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LeaseUtilityConfigRecord {
+  id: string;
+  leaseId: string;
+  utilityTemplateId: string | null;
+  name: string;
+  lineType: ChargeLineType;
+  billingMode: UtilityBillingMode;
+  fixedAmountCents: number;
+  unitLabel: string | null;
+  unitRateCents: number;
+  lastMeterReading: number | null;
+  isEnabled: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -155,6 +196,9 @@ export interface LeaseRecord {
   monthlyRentCents: number;
   depositCents: number;
   billingDay: number;
+  vatEnabled: boolean;
+  withholdingRateBps: number;
+  utilities: LeaseUtilityConfigRecord[];
   status: LeaseStatus;
   notes: string | null;
   terminatedAt: string | null;
@@ -162,6 +206,22 @@ export interface LeaseRecord {
   totalChargedCents: number;
   totalPaidCents: number;
   balanceCents: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChargeLineItemRecord {
+  id: string;
+  chargeId: string;
+  leaseUtilityConfigId: string | null;
+  lineType: ChargeLineType;
+  label: string;
+  quantity: number | null;
+  previousReading: number | null;
+  currentReading: number | null;
+  unitRateCents: number | null;
+  amountCents: number;
+  notes: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -175,10 +235,21 @@ export interface RentChargeRecord {
   tenantName: string;
   periodMonth: string;
   dueDate: string;
+  baseRentCents: number;
+  utilitiesTotalCents: number;
+  lateFeeCents: number;
+  vatRateBps: number;
+  vatCents: number;
+  withholdingRateBps: number;
+  withholdingCents: number;
   amountCents: number;
   paidCents: number;
   outstandingCents: number;
   status: ChargeStatus;
+  lateFeeDecision: LateFeeDecisionStatus;
+  lateFeeDecisionAt: string | null;
+  lateFeeNote: string | null;
+  lineItems: ChargeLineItemRecord[];
   notes: string | null;
   createdAt: string;
 }
@@ -387,6 +458,51 @@ export interface BuildingRoomStatusBreakdown {
   maintenance: number;
 }
 
+export interface OverdueChargePromptRecord {
+  chargeId: string;
+  leaseId: string;
+  leaseNumber: string;
+  buildingId: string;
+  buildingName: string;
+  roomNumber: string;
+  tenantName: string;
+  tenantPhone: string;
+  periodMonth: string;
+  dueDate: string;
+  daysOverdue: number;
+  totalAmountCents: number;
+  paidCents: number;
+  outstandingCents: number;
+  lateFeeCents: number;
+  lateFeeDecision: LateFeeDecisionStatus;
+}
+
+export interface MonthlyBillingPreviewUtilityRow {
+  leaseUtilityConfigId: string;
+  name: string;
+  lineType: ChargeLineType;
+  billingMode: UtilityBillingMode;
+  fixedAmountCents: number;
+  unitLabel: string | null;
+  unitRateCents: number;
+  lastMeterReading: number | null;
+}
+
+export interface MonthlyBillingPreviewLeaseRow {
+  leaseId: string;
+  leaseNumber: string;
+  roomNumber: string;
+  tenantName: string;
+  alreadyGenerated: boolean;
+  baseRentCents: number;
+  vatEnabled: boolean;
+  vatRateBps: number;
+  vatCents: number;
+  withholdingRateBps: number;
+  withholdingCents: number;
+  utilities: MonthlyBillingPreviewUtilityRow[];
+}
+
 export interface BuildingDashboardOverview {
   building: BuildingRecord;
   finance: FinanceOverview;
@@ -400,6 +516,7 @@ export interface BuildingDashboardOverview {
   dailyBilledSparkline: number[];
   dailyExpenseSparkline: number[];
   overdueBalances: OverdueBalanceRow[];
+  pendingLateFeePrompts: OverdueChargePromptRecord[];
   recentPayments: PaymentEntryRecord[];
   recentExpenses: ExpenseRecord[];
 }

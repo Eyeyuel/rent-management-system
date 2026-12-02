@@ -73,10 +73,23 @@ export const dashboardTi: DeepWidenString<typeof dashboardEn> = {
       overdueTitle: 'ዝሓለፎም ዕዳታት ({{count}})',
       noOverdue: 'ኣብዚ ህንጻ ዝሓለፎ ዕዳ ክራይ የለን።',
       overduePeriods: '{{count}} ዝሓለፎ እዋን • ናይ ክፍሊት ዕለት {{date}}',
+      pendingLateFeesTitle: 'ውሳነ መቕጻዕቲ ምድንጓይ ዝጽበዩ ዝሓለፎም ዕዳታት ({{count}})',
+      pendingLateFeesDesc:
+        'መቕጻዕቲ ምድንጓይ ብቐጥታ ኣይውሰኽን። መጠን መቕጻዕቲ ንምውሳኽ ወይ ንምዝላል ኣብ ታሕቲ ዘለዉ ደረሰኛታት ርአ።',
+      reviewFee: 'መቕጻዕቲ ወስን',
       recentPaymentsTitle: 'ቀረባ ምንቅስቓሳት ሌጀር',
       noRecentPayments: 'ነዚ ህንጻ ክሳብ ሕጂ ዝተመዝገበ ክፍሊት የለን።',
       recentExpensesTitle: 'ቀረባ ወጻኢታት ህንጻ',
       noRecentExpenses: 'ነዚ ህንጻ ክሳብ ሕጂ ዝተመዝገበ ወጻኢ የለን።',
+    },
+    notifications: {
+      bellTooltip: 'መፍለጢታት መቕጻዕቲ ምድንጓይ',
+      title: 'ውሳነታት መቕጻዕቲ ምድንጓይ',
+      subtitle: 'መቕጻዕቲ ቅድሚ ምውሳኹ ግምገማ ኣመሓዳሪ የድሊ',
+      empty: 'ግምገማ መቕጻዕቲ ዝጽበዩ ዝሓለፎም ክፍሊታት የለዉን።',
+      daysOverdue: '{{days}} መዓልቲ ሓሊፉ',
+      outstandingLabel: 'ዝተረፈ {{amount}}',
+      reviewAction: 'ገምግም',
     },
     quickActions: {
       addRoom: 'ክፍሊ ወስኽ',

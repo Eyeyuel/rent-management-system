@@ -39,6 +39,8 @@ describe('Phase 8 Domain UI Modules', () => {
         code: 'BLD-A',
         address: 'Addis Ababa',
         totalFloors: 4,
+        defaultVatEnabled: false,
+        defaultWithholdingRateBps: 0,
         notes: null,
         roomCount: 2,
         occupiedRoomCount: 1,
@@ -47,6 +49,8 @@ describe('Phase 8 Domain UI Modules', () => {
         updatedAt: '2026-11-30T10:00:00.000Z',
       },
     ]);
+
+    vi.spyOn(buildingsService, 'listUtilities').mockResolvedValue([]);
 
     vi.spyOn(buildingsService, 'listRooms').mockResolvedValue({
       items: [
@@ -136,10 +140,21 @@ describe('Phase 8 Domain UI Modules', () => {
           tenantName: 'Dawit Tesfaye',
           periodMonth: '2026-11',
           dueDate: '2026-11-05T00:00:00.000Z',
+          baseRentCents: 5000000,
+          utilitiesTotalCents: 0,
+          lateFeeCents: 0,
+          vatRateBps: 0,
+          vatCents: 0,
+          withholdingRateBps: 0,
+          withholdingCents: 0,
           amountCents: 5000000,
           paidCents: 3500000,
           outstandingCents: 1500000,
           status: 'PARTIAL',
+          lateFeeDecision: 'PENDING',
+          lateFeeDecisionAt: null,
+          lateFeeNote: null,
+          lineItems: [],
           notes: null,
           createdAt: '2026-11-01T00:00:00.000Z',
         },
@@ -167,6 +182,7 @@ describe('Phase 8 Domain UI Modules', () => {
       pageSize: 200,
     });
     vi.spyOn(buildingsService, 'listBuildings').mockResolvedValue([]);
+    vi.spyOn(financeService, 'listOverduePrompts').mockResolvedValue([]);
 
     render(
       <AppProviders

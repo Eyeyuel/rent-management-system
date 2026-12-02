@@ -1,11 +1,16 @@
-import type { RoomRecord, TenantRecord } from '@rent/shared-types';
+import { Alert, Divider, FormControlLabel, FormHelperText, Stack, Switch } from '@mui/material';
+import type { BuildingRecord, RoomRecord, TenantRecord } from '@rent/shared-types';
 import { type CreateLeaseInput, createLeaseSchema } from '@rent/shared-validation';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
+import { Controller, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
 import { FormDialog, FormSelectField, FormTextField, useToast } from '../../components/index.ts';
 import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
+import { buildingsService } from '../../services/buildings.service.ts';
+import { queryKeys } from '../../services/query-keys.ts';
 import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
 
 type LeaseFormInput = z.input<typeof createLeaseSchema>;
@@ -14,6 +19,7 @@ interface LeaseFormDialogProps {
   open: boolean;
   vacantRooms: RoomRecord[];
   tenants: TenantRecord[];
+  buildings?: BuildingRecord[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }
@@ -28,6 +34,7 @@ export function LeaseFormDialog({
   open,
   vacantRooms,
   tenants,
+  buildings = [],
   onClose,
   onSaved,
 }: LeaseFormDialogProps) {
@@ -51,12 +58,25 @@ export function LeaseFormDialog({
       monthlyRent: '',
       deposit: 0,
       billingDay: 1,
+      vatEnabled: false,
+      withholdingRatePercent: 0,
     },
+  });
+
+  const selectedRoomId = useWatch({ control, name: 'roomId' });
+  const selectedRoom = vacantRooms.find((r) => r.id === selectedRoomId) ?? vacantRooms[0];
+  const selectedBuildingId = selectedRoom?.buildingId ?? '';
+
+  const utilitiesQuery = useQuery({
+    queryKey: queryKeys.buildingUtilities(selectedBuildingId),
+    queryFn: () => buildingsService.listUtilities(selectedBuildingId),
+    enabled: open && Boolean(selectedBuildingId),
   });
 
   useEffect(() => {
     if (!open) return;
     const firstRoom = vacantRooms[0];
+    const initialBuilding = buildings.find((b) => b.id === firstRoom?.buildingId);
     const dates = defaultStartAndEnd();
     reset({
       roomId: firstRoom?.id ?? '',
@@ -66,8 +86,12 @@ export function LeaseFormDialog({
       monthlyRent: firstRoom ? firstRoom.monthlyRateCents / 100 : '',
       deposit: 0,
       billingDay: 1,
+      vatEnabled: initialBuilding?.defaultVatEnabled ?? false,
+      withholdingRatePercent: initialBuilding ? initialBuilding.defaultWithholdingRateBps / 100 : 0,
     });
-  }, [open, reset, tenants, vacantRooms]);
+  }, [buildings, open, reset, tenants, vacantRooms]);
+
+  const activeTemplateCount = (utilitiesQuery.data ?? []).filter((u) => u.isActive).length;
 
   const roomOptions = useMemo(
     () =>
@@ -116,6 +140,11 @@ export function LeaseFormDialog({
           const room = vacantRooms.find((r) => r.id === id);
           if (room) {
             setValue('monthlyRent', room.monthlyRateCents / 100);
+            const bld = buildings.find((b) => b.id === room.buildingId);
+            if (bld) {
+              setValue('vatEnabled', bld.defaultVatEnabled);
+              setValue('withholdingRatePercent', bld.defaultWithholdingRateBps / 100);
+            }
           }
         }}
         required
@@ -160,6 +189,36 @@ export function LeaseFormDialog({
         label={t('form.billingDayRange')}
         type="number"
       />
+      <Divider sx={{ my: 0.5 }} />
+      <Controller
+        name="vatEnabled"
+        control={control}
+        render={({ field }) => (
+          <Stack spacing={0.25}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={Boolean(field.value)}
+                  onChange={(_, checked) => field.onChange(checked)}
+                />
+              }
+              label={t('form.enableVat15')}
+            />
+            <FormHelperText sx={{ mt: 0 }}>{t('form.taxMathNote')}</FormHelperText>
+          </Stack>
+        )}
+      />
+      <FormTextField
+        name="withholdingRatePercent"
+        control={control}
+        label={t('form.withholdingPercent')}
+        type="number"
+      />
+      {activeTemplateCount > 0 ? (
+        <Alert severity="info" variant="outlined" sx={{ py: 0.5 }}>
+          {t('form.inheritedUtilitiesCount', { count: activeTemplateCount })}
+        </Alert>
+      ) : null}
     </FormDialog>
   );
 }

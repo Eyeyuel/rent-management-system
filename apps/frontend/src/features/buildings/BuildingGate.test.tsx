@@ -15,6 +15,8 @@ function makeBuilding(overrides: Partial<BuildingRecord> = {}): BuildingRecord {
     code: 'BLD-A',
     address: 'Bole Road, Addis Ababa',
     totalFloors: 5,
+    defaultVatEnabled: false,
+    defaultWithholdingRateBps: 0,
     notes: null,
     roomCount: 4,
     occupiedRoomCount: 3,

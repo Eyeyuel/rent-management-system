@@ -66,6 +66,26 @@ export interface BackendDocumentDictionary {
     systemUser: string;
     appendOnlyFooter: string;
   };
+  invoice: {
+    pageTitle: (leaseNumber: string, periodMonth: string) => string;
+    subtitle: string;
+    dueDate: string;
+    status: string;
+    lineDescription: string;
+    lineCategory: string;
+    lineMeter: string;
+    lineAmount: string;
+    baseRent: string;
+    vatLabel: (ratePercent: string) => string;
+    withholdingLabel: (ratePercent: string) => string;
+    utilitiesTotal: string;
+    lateFeeTotal: string;
+    totalPayable: string;
+    paidToDate: string;
+    outstandingBalance: string;
+    lineTypes: Record<string, string>;
+    chargeStatuses: Record<string, string>;
+  };
   reports: {
     collectionTitle: (month: string) => string;
     collectionSubtitle: string;
@@ -177,6 +197,36 @@ const EN_DICT: BackendDocumentDictionary = {
     recordedBy: (user) => `Recorded by: ${user}`,
     systemUser: 'System',
     appendOnlyFooter: 'Append-only ledger record',
+  },
+  invoice: {
+    pageTitle: (leaseNumber, periodMonth) => `Rent Invoice ${leaseNumber} (${periodMonth})`,
+    subtitle: 'Itemized Monthly Rent & Utility Statement',
+    dueDate: 'Due Date',
+    status: 'Charge Status',
+    lineDescription: 'Description',
+    lineCategory: 'Category',
+    lineMeter: 'Usage / Meter',
+    lineAmount: 'Amount',
+    baseRent: 'Base Monthly Rent',
+    vatLabel: (ratePercent) => `VAT (${ratePercent}% on Base Rent)`,
+    withholdingLabel: (ratePercent) => `Withholding Tax (-${ratePercent}% on Base Rent)`,
+    utilitiesTotal: 'Utilities & Service Fees',
+    lateFeeTotal: 'Late Fee',
+    totalPayable: 'Net Collectible Total',
+    paidToDate: 'Paid to Date',
+    outstandingBalance: 'Outstanding Balance',
+    lineTypes: {
+      BASE_RENT: 'Base Rent',
+      UTILITY: 'Utility',
+      SERVICE_FEE: 'Service Fee',
+      LATE_FEE: 'Late Fee',
+    },
+    chargeStatuses: {
+      OPEN: 'Open',
+      PARTIAL: 'Partial',
+      PAID: 'Paid',
+      VOID: 'Void',
+    },
   },
   reports: {
     collectionTitle: (month) => `Rent Collection Summary — ${month}`,
@@ -339,6 +389,36 @@ const AM_DICT: BackendDocumentDictionary = {
     systemUser: 'ስርዓት',
     appendOnlyFooter: 'የማይሰረዝ የሌጀር መዝገብ',
   },
+  invoice: {
+    pageTitle: (leaseNumber, periodMonth) => `የኪራይ ደረሰኝ ${leaseNumber} (${periodMonth})`,
+    subtitle: 'ዝርዝር የወርሃዊ ኪራይ እና የአገልግሎት ክፍያ መግለጫ',
+    dueDate: 'የመክፈያ ቀን',
+    status: 'የክፍያ ሁኔታ',
+    lineDescription: 'መግለጫ',
+    lineCategory: 'ምድብ',
+    lineMeter: 'ፍጆታ / ቆጣሪ',
+    lineAmount: 'መጠን',
+    baseRent: 'መሰረታዊ ወርሃዊ ኪራይ',
+    vatLabel: (ratePercent) => `ተ.እ.ታ (${ratePercent}% በመሰረታዊ ኪራይ ላይ)`,
+    withholdingLabel: (ratePercent) => `የተቀነሰ ግብር (-${ratePercent}% በመሰረታዊ ኪራይ ላይ)`,
+    utilitiesTotal: 'ውሃ፣ መብራት እና አገልግሎቶች',
+    lateFeeTotal: 'የዘገየ ክፍያ ቅጣት',
+    totalPayable: 'ጠቅላላ የሚከፈል መጠን',
+    paidToDate: 'እስካሁን የተከፈለ',
+    outstandingBalance: 'ቀሪ ሂሳብ',
+    lineTypes: {
+      BASE_RENT: 'መሰረታዊ ኪራይ',
+      UTILITY: 'መገልገያ',
+      SERVICE_FEE: 'የአገልግሎት ክፍያ',
+      LATE_FEE: 'የመዘግየት ቅጣት',
+    },
+    chargeStatuses: {
+      OPEN: 'ክፍት',
+      PARTIAL: 'በከፊል የተከፈለ',
+      PAID: 'ተከፍሏል',
+      VOID: 'የተሰረዘ',
+    },
+  },
   reports: {
     collectionTitle: (month) => `የኪራይ አሰባሰብ ማጠቃለያ — ${month}`,
     collectionSubtitle: 'በህንጻ ደረጃ የተጠየቀ እና የተጣራ የተሰበሰበ ንጽጽር',
@@ -466,6 +546,36 @@ const TI_DICT: BackendDocumentDictionary = {
     recordedBy: (user) => `ዝመዝገቦ: ${user}`,
     systemUser: 'ስርዓት',
     appendOnlyFooter: 'ዘይስረዝ መዝገብ ሌጀር',
+  },
+  invoice: {
+    pageTitle: (leaseNumber, periodMonth) => `ደረሰኝ ክራይ ${leaseNumber} (${periodMonth})`,
+    subtitle: 'ዝርዝር ወርሓዊ ክራይን ክፍሊት ኣገልግሎትን',
+    dueDate: 'መኽፈሊ ዕለት',
+    status: 'ኩነታት ክፍሊት',
+    lineDescription: 'መግለጺ',
+    lineCategory: 'ምድብ',
+    lineMeter: 'ፍጆታ / ቆጻሪ',
+    lineAmount: 'መጠን',
+    baseRent: 'መሰረታዊ ወርሓዊ ክራይ',
+    vatLabel: (ratePercent) => `ተ.እ.ታ (${ratePercent}% ኣብ መሰረታዊ ክራይ)`,
+    withholdingLabel: (ratePercent) => `ዝተቖርጸ ግብሪ (-${ratePercent}% ኣብ መሰረታዊ ክራይ)`,
+    utilitiesTotal: 'ማይ፣ መብራህትን ኣገልግሎታትን',
+    lateFeeTotal: 'መቕጻዕቲ ምድንጓይ',
+    totalPayable: 'ጠቕላላ ዝኽፈል መጠን',
+    paidToDate: 'ክሳብ ሕጂ ዝተኸፈለ',
+    outstandingBalance: 'ዝተረፈ ሒሳብ',
+    lineTypes: {
+      BASE_RENT: 'መሰረታዊ ክራይ',
+      UTILITY: 'መገልገሊ',
+      SERVICE_FEE: 'ክፍሊት ኣገልግሎት',
+      LATE_FEE: 'መቕጻዕቲ ምድንጓይ',
+    },
+    chargeStatuses: {
+      OPEN: 'ክፉት',
+      PARTIAL: 'ብኸፊል ዝተኸፈለ',
+      PAID: 'ተኸፊሉ',
+      VOID: 'ዝተሰረዘ',
+    },
   },
   reports: {
     collectionTitle: (month) => `ጽማቕ ኣከባብ ክራይ — ${month}`,

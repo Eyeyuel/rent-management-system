@@ -33,6 +33,25 @@ enum ChargeStatus {
   VOID
 }
 
+enum UtilityBillingMode {
+  FIXED
+  VARIABLE
+  METERED
+}
+
+enum ChargeLineType {
+  BASE_RENT
+  UTILITY
+  SERVICE_FEE
+  LATE_FEE
+}
+
+enum LateFeeDecisionStatus {
+  PENDING
+  APPLIED
+  SKIPPED
+}
+
 enum LedgerEntryType {
   PAYMENT
   REVERSAL
@@ -114,21 +133,45 @@ model AuditLog {
 }
 
 model Building {
-  id          String    @id @default(cuid())
-  name        String
-  code        String    @unique
-  address     String
-  totalFloors Int       @default(1)
-  notes       String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  deletedAt   DateTime?
+  id                       String    @id @default(cuid())
+  name                     String
+  code                     String    @unique
+  address                  String
+  totalFloors              Int       @default(1)
+  defaultVatEnabled        Boolean   @default(false)
+  defaultWithholdingRateBps Int      @default(0)
+  notes                    String?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+  deletedAt                DateTime?
 
-  rooms    Room[]
-  tenants  Tenant[]
-  expenses Expense[]
+  rooms     Room[]
+  tenants   Tenant[]
+  expenses  Expense[]
+  utilities UtilityTemplate[]
 
   @@index([name])
+}
+
+model UtilityTemplate {
+  id                 String             @id @default(cuid())
+  buildingId         String
+  name               String
+  lineType           ChargeLineType     @default(UTILITY)
+  billingMode        UtilityBillingMode @default(FIXED)
+  defaultAmountCents Int                @default(0)
+  unitLabel          String?
+  unitRateCents      Int                @default(0)
+  isActive           Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  deletedAt          DateTime?
+
+  building       Building             @relation(fields: [buildingId], references: [id], onDelete: Restrict)
+  leaseUtilities LeaseUtilityConfig[]
+
+  @@index([buildingId])
+  @@index([isActive])
 }
 
 model Room {
@@ -192,51 +235,111 @@ model TenantDocument {
 }
 
 model Lease {
-  id                String      @id @default(cuid())
-  leaseNumber       String      @unique
-  roomId            String
-  tenantId          String
-  startDate         DateTime
-  endDate           DateTime
-  monthlyRentCents  Int
-  depositCents      Int         @default(0)
-  billingDay        Int         @default(1)
-  status            LeaseStatus @default(ACTIVE)
-  notes             String?
-  terminatedAt      DateTime?
-  terminationReason String?
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
-  deletedAt         DateTime?
+  id                 String      @id @default(cuid())
+  leaseNumber        String      @unique
+  roomId             String
+  tenantId           String
+  startDate          DateTime
+  endDate            DateTime
+  monthlyRentCents   Int
+  depositCents       Int         @default(0)
+  billingDay         Int         @default(1)
+  vatEnabled         Boolean     @default(false)
+  withholdingRateBps Int         @default(0)
+  status             LeaseStatus @default(ACTIVE)
+  notes              String?
+  terminatedAt       DateTime?
+  terminationReason  String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  deletedAt          DateTime?
 
-  room     Room           @relation(fields: [roomId], references: [id], onDelete: Restrict)
-  tenant   Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  charges  RentCharge[]
-  payments PaymentEntry[]
+  room      Room                 @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  tenant    Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  charges   RentCharge[]
+  payments  PaymentEntry[]
+  utilities LeaseUtilityConfig[]
 
   @@index([roomId])
   @@index([tenantId])
   @@index([status])
 }
 
-model RentCharge {
-  id          String       @id @default(cuid())
-  leaseId     String
-  periodMonth String
-  dueDate     DateTime
-  amountCents Int
-  status      ChargeStatus @default(OPEN)
-  notes       String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+model LeaseUtilityConfig {
+  id                String             @id @default(cuid())
+  leaseId           String
+  utilityTemplateId String?
+  name              String
+  lineType          ChargeLineType     @default(UTILITY)
+  billingMode       UtilityBillingMode @default(FIXED)
+  fixedAmountCents  Int                @default(0)
+  unitLabel         String?
+  unitRateCents     Int                @default(0)
+  lastMeterReading  Float?
+  isEnabled         Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 
-  lease    Lease          @relation(fields: [leaseId], references: [id], onDelete: Restrict)
-  payments PaymentEntry[]
+  lease           Lease            @relation(fields: [leaseId], references: [id], onDelete: Restrict)
+  utilityTemplate UtilityTemplate? @relation(fields: [utilityTemplateId], references: [id], onDelete: SetNull)
+  lineItems       ChargeLineItem[]
+
+  @@index([leaseId])
+  @@index([utilityTemplateId])
+}
+
+model RentCharge {
+  id                  String                @id @default(cuid())
+  leaseId             String
+  periodMonth         String
+  dueDate             DateTime
+  baseRentCents       Int                   @default(0)
+  utilitiesTotalCents Int                   @default(0)
+  lateFeeCents        Int                   @default(0)
+  vatRateBps          Int                   @default(0)
+  vatCents            Int                   @default(0)
+  withholdingRateBps  Int                   @default(0)
+  withholdingCents    Int                   @default(0)
+  amountCents         Int
+  status              ChargeStatus          @default(OPEN)
+  lateFeeDecision     LateFeeDecisionStatus @default(PENDING)
+  lateFeeDecisionAt   DateTime?
+  lateFeeNote         String?
+  notes               String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  lease     Lease            @relation(fields: [leaseId], references: [id], onDelete: Restrict)
+  payments  PaymentEntry[]
+  lineItems ChargeLineItem[]
 
   @@unique([leaseId, periodMonth])
   @@index([leaseId])
   @@index([dueDate])
   @@index([status])
+  @@index([lateFeeDecision])
+}
+
+model ChargeLineItem {
+  id                   String         @id @default(cuid())
+  chargeId             String
+  leaseUtilityConfigId String?
+  lineType             ChargeLineType
+  label                String
+  quantity             Float?
+  previousReading      Float?
+  currentReading       Float?
+  unitRateCents        Int?
+  amountCents          Int
+  notes                String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  charge             RentCharge          @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+  leaseUtilityConfig LeaseUtilityConfig? @relation(fields: [leaseUtilityConfigId], references: [id], onDelete: SetNull)
+
+  @@index([chargeId])
+  @@index([leaseUtilityConfigId])
 }
 
 model PaymentEntry {

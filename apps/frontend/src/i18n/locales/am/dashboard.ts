@@ -73,10 +73,23 @@ export const dashboardAm: DeepWidenString<typeof dashboardEn> = {
       overdueTitle: 'ያለፉ ውዝፎች ({{count}})',
       noOverdue: 'በዚህ ህንጻ ውስጥ ያለፈበት ውዝፍ የለም።',
       overduePeriods: '{{count}} ያለፈበት ወቅት • የመክፈያ ቀን {{date}}',
+      pendingLateFeesTitle: 'የመዘግየት ቅጣት ውሳኔ የሚጠብቁ ውዝፎች ({{count}})',
+      pendingLateFeesDesc:
+        'የመዘግየት ቅጣት በራሱ አይጨመርም። የቅጣት መጠን ለመጨመር ወይም ለመዝለል ከዚህ በታች ያሉትን ደረሰኞች ይገምግሙ።',
+      reviewFee: 'ቅጣት ወስን',
       recentPaymentsTitle: 'የቅርብ ጊዜ የሌጀር ግብይቶች',
       noRecentPayments: 'ለዚህ ህንጻ እስካሁን የተመዘገበ ክፍያ የለም።',
       recentExpensesTitle: 'የቅርብ ጊዜ የህንጻ ወጪዎች',
       noRecentExpenses: 'ለዚህ ህንጻ እስካሁን የተመዘገበ ወጪ የለም።',
+    },
+    notifications: {
+      bellTooltip: 'የመዘግየት ቅጣት ማሳወቂያዎች',
+      title: 'የዘገየ ክፍያ ቅጣት ውሳኔዎች',
+      subtitle: 'ቅጣት ከመጨመሩ በፊት የአስተዳዳሪ ግምገማ ያስፈልጋል',
+      empty: 'የቅጣት ግምገማ የሚጠብቁ ውዝፍ ክፍያዎች የሉም።',
+      daysOverdue: '{{days}} ቀን ያለፈበት',
+      outstandingLabel: 'ቀሪ {{amount}}',
+      reviewAction: 'ገምግም',
     },
     quickActions: {
       addRoom: 'ክፍል አክል',

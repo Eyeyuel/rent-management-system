@@ -5,13 +5,16 @@ import type {
   BuildingRecord,
   PaginatedResult,
   RoomRecord,
+  UtilityTemplateRecord,
 } from '@rent/shared-types';
 import {
   createBuildingSchema,
   createRoomSchema,
+  createUtilityTemplateSchema,
   roomQuerySchema,
   updateBuildingSchema,
   updateRoomSchema,
+  updateUtilityTemplateSchema,
 } from '@rent/shared-validation';
 import { createZodDto } from 'nestjs-zod';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -23,6 +26,8 @@ class UpdateBuildingDto extends createZodDto(updateBuildingSchema) {}
 class CreateRoomDto extends createZodDto(createRoomSchema) {}
 class UpdateRoomDto extends createZodDto(updateRoomSchema) {}
 class RoomQueryDto extends createZodDto(roomQuerySchema) {}
+class CreateUtilityTemplateDto extends createZodDto(createUtilityTemplateSchema) {}
+class UpdateUtilityTemplateDto extends createZodDto(updateUtilityTemplateSchema) {}
 
 @Controller()
 export class BuildingsController {
@@ -64,6 +69,40 @@ export class BuildingsController {
   @Get('buildings/:id/dashboard')
   getBuildingDashboard(@Param('id') id: string): Promise<BuildingDashboardOverview> {
     return this.buildingsService.getBuildingDashboard(id);
+  }
+
+  @Get('buildings/:id/utilities')
+  listUtilities(@Param('id') id: string): Promise<UtilityTemplateRecord[]> {
+    return this.buildingsService.listUtilities(id);
+  }
+
+  @Post('buildings/:id/utilities')
+  @Roles('ADMIN', 'ACCOUNTANT')
+  createUtility(
+    @Param('id') id: string,
+    @Body() body: CreateUtilityTemplateDto,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<UtilityTemplateRecord> {
+    return this.buildingsService.createUtility(id, body, user.id);
+  }
+
+  @Patch('utilities/:id')
+  @Roles('ADMIN', 'ACCOUNTANT')
+  updateUtility(
+    @Param('id') id: string,
+    @Body() body: UpdateUtilityTemplateDto,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<UtilityTemplateRecord> {
+    return this.buildingsService.updateUtility(id, body, user.id);
+  }
+
+  @Delete('utilities/:id')
+  @Roles('ADMIN')
+  archiveUtility(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<{ archived: true }> {
+    return this.buildingsService.archiveUtility(id, user.id);
   }
 
   @Get('rooms')

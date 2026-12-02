@@ -1,16 +1,30 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
 import type {
   AppLanguage,
   AuthUserSummary,
   ExpenseRecord,
   FinanceOverview,
+  MonthlyBillingPreviewLeaseRow,
+  OverdueChargePromptRecord,
   PaginatedResult,
   PaymentEntryRecord,
   PdfTemplatePayload,
   RentChargeRecord,
 } from '@rent/shared-types';
 import {
+  applyLateFeeSchema,
   createAdjustmentSchema,
+  createChargeLineItemSchema,
   createExpenseSchema,
   financeOverviewQuerySchema,
   generateChargesSchema,
@@ -18,18 +32,32 @@ import {
   paginationQuerySchema,
   recordPaymentSchema,
   reversePaymentSchema,
+  skipLateFeeSchema,
   voidExpenseSchema,
 } from '@rent/shared-validation';
 import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
 import { RequestLocale } from '../../common/i18n/request-locale.decorator.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { FinanceService } from './finance.service.js';
 
+const chargesPreviewQuerySchema = z.object({
+  periodMonth: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}$/, 'Period month must be YYYY-MM'),
+  buildingId: z.string().trim().optional(),
+});
+
 class FinanceOverviewQueryDto extends createZodDto(financeOverviewQuerySchema) {}
 class LedgerQueryDto extends createZodDto(ledgerQuerySchema) {}
 class PaginationQueryDto extends createZodDto(paginationQuerySchema) {}
+class ChargesPreviewQueryDto extends createZodDto(chargesPreviewQuerySchema) {}
 class GenerateChargesDto extends createZodDto(generateChargesSchema) {}
+class CreateChargeLineItemDto extends createZodDto(createChargeLineItemSchema) {}
+class ApplyLateFeeDto extends createZodDto(applyLateFeeSchema) {}
+class SkipLateFeeDto extends createZodDto(skipLateFeeSchema) {}
 class RecordPaymentDto extends createZodDto(recordPaymentSchema) {}
 class ReversePaymentDto extends createZodDto(reversePaymentSchema) {}
 class CreateAdjustmentDto extends createZodDto(createAdjustmentSchema) {}
@@ -50,6 +78,13 @@ export class FinanceController {
     return this.financeService.listCharges(query);
   }
 
+  @Get('charges/preview')
+  previewMonthlyBilling(
+    @Query() query: ChargesPreviewQueryDto,
+  ): Promise<MonthlyBillingPreviewLeaseRow[]> {
+    return this.financeService.previewMonthlyBilling(query.periodMonth, query.buildingId);
+  }
+
   @Post('charges/generate')
   @HttpCode(HttpStatus.OK)
   generateCharges(
@@ -57,6 +92,63 @@ export class FinanceController {
     @CurrentUser() user: AuthUserSummary,
   ): Promise<{ createdCount: number; skippedCount: number }> {
     return this.financeService.generateCharges(body, user.id);
+  }
+
+  @Post('charges/:id/line-items')
+  @Roles('ADMIN', 'ACCOUNTANT')
+  addChargeLineItem(
+    @Param('id') id: string,
+    @Body() body: CreateChargeLineItemDto,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<RentChargeRecord> {
+    return this.financeService.addChargeLineItem(id, body, user.id);
+  }
+
+  @Delete('charges/:id/line-items/:itemId')
+  @Roles('ADMIN', 'ACCOUNTANT')
+  removeChargeLineItem(
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<RentChargeRecord> {
+    return this.financeService.removeChargeLineItem(id, itemId, user.id);
+  }
+
+  @Get('overdue-prompts')
+  listOverduePrompts(
+    @Query() query: FinanceOverviewQueryDto,
+  ): Promise<OverdueChargePromptRecord[]> {
+    return this.financeService.listOverduePrompts(query.buildingId);
+  }
+
+  @Post('charges/:id/late-fee')
+  @HttpCode(HttpStatus.OK)
+  @Roles('ADMIN', 'ACCOUNTANT')
+  applyLateFee(
+    @Param('id') id: string,
+    @Body() body: ApplyLateFeeDto,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<RentChargeRecord> {
+    return this.financeService.applyLateFee(id, body, user.id);
+  }
+
+  @Post('charges/:id/late-fee/skip')
+  @HttpCode(HttpStatus.OK)
+  @Roles('ADMIN', 'ACCOUNTANT')
+  skipLateFee(
+    @Param('id') id: string,
+    @Body() body: SkipLateFeeDto,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<RentChargeRecord> {
+    return this.financeService.skipLateFee(id, body, user.id);
+  }
+
+  @Get('charges/:id/invoice-html')
+  getInvoiceHtml(
+    @Param('id') id: string,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<PdfTemplatePayload> {
+    return this.financeService.getInvoiceHtml(id, locale);
   }
 
   @Get('payments')

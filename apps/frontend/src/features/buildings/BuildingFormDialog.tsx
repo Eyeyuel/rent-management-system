@@ -1,6 +1,15 @@
+import {
+  Divider,
+  FormControlLabel,
+  FormHelperText,
+  Stack,
+  Switch,
+  Typography,
+} from '@mui/material';
 import type { BuildingRecord } from '@rent/shared-types';
 import { type CreateBuildingInput, createBuildingSchema } from '@rent/shared-validation';
 import { useEffect } from 'react';
+import { Controller } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
 import { FormDialog, FormTextField, useToast } from '../../components/index.ts';
@@ -35,6 +44,8 @@ export function BuildingFormDialog({
       code: '',
       address: '',
       totalFloors: 1,
+      defaultVatEnabled: false,
+      defaultWithholdingRatePercent: 0,
     },
   });
 
@@ -47,8 +58,17 @@ export function BuildingFormDialog({
             code: editingBuilding.code,
             address: editingBuilding.address,
             totalFloors: editingBuilding.totalFloors,
+            defaultVatEnabled: editingBuilding.defaultVatEnabled,
+            defaultWithholdingRatePercent: editingBuilding.defaultWithholdingRateBps / 100,
           }
-        : { name: '', code: '', address: '', totalFloors: 1 },
+        : {
+            name: '',
+            code: '',
+            address: '',
+            totalFloors: 1,
+            defaultVatEnabled: false,
+            defaultWithholdingRatePercent: 0,
+          },
     );
   }, [editingBuilding, open, reset]);
 
@@ -61,6 +81,8 @@ export function BuildingFormDialog({
           code: values.code,
           address: values.address,
           totalFloors: values.totalFloors,
+          defaultVatEnabled: values.defaultVatEnabled,
+          defaultWithholdingRatePercent: values.defaultWithholdingRatePercent,
         });
         showToast(t('toasts.buildingUpdated'), 'success');
       } else {
@@ -100,6 +122,35 @@ export function BuildingFormDialog({
         name="totalFloors"
         control={control}
         label={t('form.totalFloors')}
+        type="number"
+      />
+      <Divider sx={{ my: 0.5 }} />
+      <Typography variant="subtitle2" color="text.secondary">
+        {t('form.taxSettingsHeading')}
+      </Typography>
+      <Controller
+        name="defaultVatEnabled"
+        control={control}
+        render={({ field }) => (
+          <Stack spacing={0.25}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={Boolean(field.value)}
+                  onChange={(_, checked) => field.onChange(checked)}
+                />
+              }
+              label={t('form.defaultVatLabel')}
+            />
+            <FormHelperText sx={{ mt: 0 }}>{t('form.defaultVatHelper')}</FormHelperText>
+          </Stack>
+        )}
+      />
+      <FormTextField
+        name="defaultWithholdingRatePercent"
+        control={control}
+        label={t('form.defaultWithholdingLabel')}
+        helperText={t('form.defaultWithholdingHelper')}
         type="number"
       />
     </FormDialog>

@@ -75,10 +75,23 @@ export const dashboardEn = {
       overdueTitle: 'Overdue Balances ({{count}})',
       noOverdue: 'No overdue rent charges in this building.',
       overduePeriods: '{{count}} overdue period(s) • Due {{date}}',
+      pendingLateFeesTitle: 'Overdue Charges Awaiting Late Fee Decision ({{count}})',
+      pendingLateFeesDesc:
+        'Late fees are never added automatically. Review overdue invoices below to apply a custom fee or skip.',
+      reviewFee: 'Decide Fee',
       recentPaymentsTitle: 'Recent Ledger Entries',
       noRecentPayments: 'No payment or adjustment entries recorded for this building yet.',
       recentExpensesTitle: 'Recent Building Expenses',
       noRecentExpenses: 'No expenses recorded for this building yet.',
+    },
+    notifications: {
+      bellTooltip: 'Late fee notifications',
+      title: 'Overdue Late Fee Decisions',
+      subtitle: 'Admin review required before adding late fees',
+      empty: 'No overdue charges pending late-fee review.',
+      daysOverdue: '{{days}}d overdue',
+      outstandingLabel: 'Due {{amount}}',
+      reviewAction: 'Review',
     },
     quickActions: {
       addRoom: 'Add Room',

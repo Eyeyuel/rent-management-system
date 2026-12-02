@@ -44,5 +44,9 @@ export const validationAm: DeepWidenString<typeof validationEn> = {
     'Void reason is required': 'የመሰረዝ ምክንያት ያስፈልጋል',
     'Lease ID is required': 'የውል መለያ ያስፈልጋል',
     'Backup file path is required': 'የምትኬ ፋይል መንገድ ያስፈልጋል',
+    'Utility name is required': 'የመገልገያ ስም ያስፈልጋል',
+    'Line description is required': 'የመስመር መግለጫ ያስፈልጋል',
+    'Amount must be greater than 0': 'መጠን ከ 0 መብለጥ አለበት',
+    'Late fee amount must be greater than 0': 'የመዘግየት ቅጣት መጠን ከ 0 መብለጥ አለበት',
   },
 };

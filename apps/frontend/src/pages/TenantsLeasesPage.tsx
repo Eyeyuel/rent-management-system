@@ -5,7 +5,18 @@ import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
-import { Alert, Button, IconButton, Stack, Tab, Tabs, Tooltip, Typography } from '@mui/material';
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
+import {
+  Alert,
+  Button,
+  Chip,
+  IconButton,
+  Stack,
+  Tab,
+  Tabs,
+  Tooltip,
+  Typography,
+} from '@mui/material';
 import type { LeaseRecord, LeaseStatus, TenantRecord } from '@rent/shared-types';
 import { formatDisplayDate } from '@rent/shared-utils';
 import { terminateLeaseSchema } from '@rent/shared-validation';
@@ -22,6 +33,7 @@ import {
   StatusChip,
   useToast,
 } from '../components/index.ts';
+import { LeaseBillingDialog } from '../features/tenants/LeaseBillingDialog.tsx';
 import { LeaseFormDialog } from '../features/tenants/LeaseFormDialog.tsx';
 import { LeaseRenewDialog } from '../features/tenants/LeaseRenewDialog.tsx';
 import { TenantDocumentsDialog } from '../features/tenants/TenantDocumentsDialog.tsx';
@@ -49,6 +61,7 @@ export function TenantsLeasesPage() {
   const [editingTenant, setEditingTenant] = useState<TenantRecord | null>(null);
   const [docsTenant, setDocsTenant] = useState<TenantRecord | null>(null);
   const [leaseDialogOpen, setLeaseDialogOpen] = useState(false);
+  const [billingTarget, setBillingTarget] = useState<LeaseRecord | null>(null);
   const [renewTarget, setRenewTarget] = useState<LeaseRecord | null>(null);
   const [terminateTarget, setTerminateTarget] = useState<LeaseRecord | null>(null);
 
@@ -193,7 +206,39 @@ export function TenantsLeasesPage() {
       {
         accessorKey: 'monthlyRentCents',
         header: t('tenants:columns.monthlyRent'),
-        cell: (i) => formatMoney(i.getValue<number>()),
+        cell: (i) => {
+          const lease = i.row.original;
+          const enabledUtilities = lease.utilities.filter((u) => u.isEnabled).length;
+          return (
+            <Stack spacing={0.5}>
+              <Typography variant="body2">{formatMoney(i.getValue<number>())}</Typography>
+              {lease.vatEnabled || lease.withholdingRateBps > 0 || enabledUtilities > 0 ? (
+                <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }} useFlexGap>
+                  {lease.vatEnabled ? (
+                    <Chip size="small" label={t('tenants:columns.taxBadge')} variant="outlined" />
+                  ) : null}
+                  {lease.withholdingRateBps > 0 ? (
+                    <Chip
+                      size="small"
+                      label={t('tenants:columns.withholdingBadge', {
+                        rate: lease.withholdingRateBps / 100,
+                      })}
+                      variant="outlined"
+                    />
+                  ) : null}
+                  {enabledUtilities > 0 ? (
+                    <Chip
+                      size="small"
+                      label={t('tenants:columns.utilitiesCount', { count: enabledUtilities })}
+                      color="info"
+                      variant="outlined"
+                    />
+                  ) : null}
+                </Stack>
+              ) : null}
+            </Stack>
+          );
+        },
       },
       {
         accessorKey: 'balanceCents',
@@ -220,6 +265,13 @@ export function TenantsLeasesPage() {
               </Tooltip>
               {lease.status === 'ACTIVE' ? (
                 <>
+                  {canTerminate ? (
+                    <Tooltip title={t('tenants:tooltips.billingSettings')}>
+                      <IconButton size="small" onClick={() => setBillingTarget(lease)}>
+                        <TuneOutlinedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  ) : null}
                   <Tooltip title={t('tenants:tooltips.renewLease')}>
                     <IconButton size="small" onClick={() => setRenewTarget(lease)}>
                       <EventRepeatIcon fontSize="small" />
@@ -350,7 +402,14 @@ export function TenantsLeasesPage() {
         open={leaseDialogOpen}
         vacantRooms={vacantRooms}
         tenants={tenants}
+        buildings={buildings}
         onClose={() => setLeaseDialogOpen(false)}
+        onSaved={refreshLeasing}
+      />
+
+      <LeaseBillingDialog
+        lease={billingTarget}
+        onClose={() => setBillingTarget(null)}
         onSaved={refreshLeasing}
       />
 

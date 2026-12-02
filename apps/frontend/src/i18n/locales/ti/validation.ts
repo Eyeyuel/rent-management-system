@@ -44,5 +44,9 @@ export const validationTi: DeepWidenString<typeof validationEn> = {
     'Void reason is required': 'ምኽንያት ምስራዝ የድሊ እዩ',
     'Lease ID is required': 'መለለዪ ውዕል የድሊ እዩ',
     'Backup file path is required': 'መንገዲ ፋይል መጠባበቒ የድሊ እዩ',
+    'Utility name is required': 'ስም መገልገሊ የድሊ እዩ',
+    'Line description is required': 'መግለጺ መስመር የድሊ እዩ',
+    'Amount must be greater than 0': 'መጠን ካብ 0 ክዓቢ ኣለዎ',
+    'Late fee amount must be greater than 0': 'መጠን መቕጻዕቲ ምድንጓይ ካብ 0 ክዓቢ ኣለዎ',
   },
 };

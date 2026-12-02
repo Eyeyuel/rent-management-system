@@ -12,7 +12,9 @@ import type {
   FinanceOverview,
   GeneratedDocumentResult,
   LeaseRecord,
+  MonthlyBillingPreviewLeaseRow,
   NotificationLogRecord,
+  OverdueChargePromptRecord,
   PaginatedResult,
   PaymentEntryRecord,
   PdfTemplatePayload,
@@ -22,6 +24,7 @@ import type {
   RoomRecord,
   TenantDocumentRecord,
   TenantRecord,
+  UtilityTemplateRecord,
 } from '@rent/shared-types';
 import { fileTypeFromBuffer } from 'file-type';
 import request from 'supertest';
@@ -534,5 +537,319 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     );
     expect(tenantNames).toContain('Abebe Kebede');
     expect(tenantNames).not.toContain('Temporary Post-Backup Tenant');
+  }, 30_000);
+
+  it('supports building utilities, 15% VAT & withholding math, itemized billing, manual late-fee decisions, and invoice HTML', async () => {
+    const server = app.getHttpServer() as Parameters<typeof request>[0];
+
+    const taxBuildingRes = await request(server)
+      .post('/buildings')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Kazanchis Business Plaza',
+        code: 'KBP-VAT',
+        address: 'Kazanchis, Addis Ababa',
+        totalFloors: 6,
+        defaultVatEnabled: true,
+        defaultWithholdingRatePercent: 2,
+      })
+      .expect(201);
+    const taxBuilding = taxBuildingRes.body as BuildingRecord;
+    expect(taxBuilding.defaultVatEnabled).toBe(true);
+    expect(taxBuilding.defaultWithholdingRateBps).toBe(200);
+
+    const internetTemplateRes = await request(server)
+      .post(`/buildings/${taxBuilding.id}/utilities`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Fiber Internet',
+        lineType: 'SERVICE_FEE',
+        billingMode: 'FIXED',
+        defaultAmount: 1500,
+      })
+      .expect(201);
+    const internetTemplate = internetTemplateRes.body as UtilityTemplateRecord;
+    expect(internetTemplate.defaultAmountCents).toBe(150_000);
+
+    await request(server)
+      .post(`/buildings/${taxBuilding.id}/utilities`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Water Supply',
+        lineType: 'UTILITY',
+        billingMode: 'VARIABLE',
+        defaultAmount: 0,
+      })
+      .expect(201);
+
+    await request(server)
+      .post(`/buildings/${taxBuilding.id}/utilities`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Electricity',
+        lineType: 'UTILITY',
+        billingMode: 'METERED',
+        unitLabel: 'kWh',
+        unitRate: 5,
+      })
+      .expect(201);
+
+    const templatesListRes = await request(server)
+      .get(`/buildings/${taxBuilding.id}/utilities`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(templatesListRes.body as UtilityTemplateRecord[]).toHaveLength(3);
+
+    const roomRes = await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: taxBuilding.id,
+        roomNumber: '305',
+        floor: 3,
+        roomType: 'Office Suite',
+        monthlyRate: 10000,
+      })
+      .expect(201);
+    const officeRoom = roomRes.body as RoomRecord;
+
+    const tenantRes = await request(server)
+      .post('/tenants')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: taxBuilding.id,
+        fullName: 'Selamawit Tekle',
+        phone: '+251911556677',
+      })
+      .expect(201);
+    const officeTenant = tenantRes.body as TenantRecord;
+
+    const leaseRes = await request(server)
+      .post('/leases')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        roomId: officeRoom.id,
+        tenantId: officeTenant.id,
+        startDate: '2025-01-01',
+        endDate: '2027-12-31',
+        monthlyRent: 10000,
+        deposit: 10000,
+        billingDay: 5,
+        vatEnabled: true,
+        withholdingRatePercent: 2,
+      })
+      .expect(201);
+    const officeLease = leaseRes.body as LeaseRecord;
+    expect(officeLease.vatEnabled).toBe(true);
+    expect(officeLease.withholdingRateBps).toBe(200);
+    expect(officeLease.utilities).toHaveLength(3);
+
+    // Seed initial electricity meter reading at 100 kWh via lease billing endpoint
+    const updatedLeaseRes = await request(server)
+      .put(`/leases/${officeLease.id}/billing`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        vatEnabled: true,
+        withholdingRatePercent: 2,
+        utilities: officeLease.utilities.map((u) => ({
+          utilityTemplateId: u.utilityTemplateId ?? undefined,
+          name: u.name,
+          lineType: u.lineType,
+          billingMode: u.billingMode,
+          fixedAmount: u.fixedAmountCents / 100,
+          unitLabel: u.unitLabel ?? undefined,
+          unitRate: u.unitRateCents / 100,
+          lastMeterReading: u.billingMode === 'METERED' ? 100 : undefined,
+          isEnabled: u.isEnabled,
+        })),
+      })
+      .expect(200);
+    const configuredLease = updatedLeaseRes.body as LeaseRecord;
+
+    const previewRes = await request(server)
+      .get(`/finance/charges/preview?periodMonth=2025-12&buildingId=${taxBuilding.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const previewRows = previewRes.body as MonthlyBillingPreviewLeaseRow[];
+    expect(previewRows).toHaveLength(1);
+    const row = previewRows[0]!;
+    expect(row.vatCents).toBe(150_000);
+    expect(row.withholdingCents).toBe(20_000);
+
+    const waterConfig = row.utilities.find((u) => u.name === 'Water Supply')!;
+    const electricConfig = row.utilities.find((u) => u.name === 'Electricity')!;
+    expect(electricConfig.lastMeterReading).toBe(100);
+
+    // Generate overdue 2025-12 charge with variable water (500 ETB) and metered electricity (100 -> 180 kWh @ 5 ETB = 400 ETB)
+    await request(server)
+      .post('/finance/charges/generate')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        periodMonth: '2025-12',
+        buildingId: taxBuilding.id,
+        overrides: [
+          {
+            leaseId: configuredLease.id,
+            items: [
+              {
+                leaseUtilityConfigId: waterConfig.leaseUtilityConfigId,
+                label: 'Water Supply',
+                lineType: 'UTILITY',
+                amount: 500,
+              },
+              {
+                leaseUtilityConfigId: electricConfig.leaseUtilityConfigId,
+                label: 'Electricity',
+                lineType: 'UTILITY',
+                previousReading: 100,
+                currentReading: 180,
+                unitRate: 5,
+              },
+            ],
+          },
+        ],
+      })
+      .expect(200);
+
+    const chargeListRes = await request(server)
+      .get(`/finance/charges?leaseId=${configuredLease.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const decCharge = (chargeListRes.body as PaginatedResult<RentChargeRecord>).items[0]!;
+    expect(decCharge.baseRentCents).toBe(1_000_000);
+    expect(decCharge.vatCents).toBe(150_000);
+    expect(decCharge.withholdingCents).toBe(20_000);
+    // Utilities: 1500 Fixed Internet + 500 Water + 400 Electricity = 2400 ETB (240_000 cents)
+    expect(decCharge.utilitiesTotalCents).toBe(240_000);
+    expect(decCharge.lateFeeCents).toBe(0);
+    expect(decCharge.lateFeeDecision).toBe('PENDING');
+    // Net total: 10,000 + 1,500 VAT - 200 WHT + 2,400 Utilities = 13,700 ETB (1_370_000 cents)
+    expect(decCharge.amountCents).toBe(1_370_000);
+    expect(decCharge.lineItems).toHaveLength(4);
+
+    // Add and remove an extra cleaning fee line item; verify VAT stays strictly on Base Rent only
+    const addedLineRes = await request(server)
+      .post(`/finance/charges/${decCharge.id}/line-items`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        label: 'Lobby Cleaning',
+        lineType: 'SERVICE_FEE',
+        amount: 200,
+      })
+      .expect(201);
+    const withExtraLine = addedLineRes.body as RentChargeRecord;
+    expect(withExtraLine.utilitiesTotalCents).toBe(260_000);
+    expect(withExtraLine.vatCents).toBe(150_000);
+    expect(withExtraLine.amountCents).toBe(1_390_000);
+    const addedItemId = withExtraLine.lineItems.find((l) => l.label === 'Lobby Cleaning')!.id;
+
+    const afterRemoveRes = await request(server)
+      .delete(`/finance/charges/${decCharge.id}/line-items/${addedItemId}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect((afterRemoveRes.body as RentChargeRecord).amountCents).toBe(1_370_000);
+
+    // Verify overdue prompt appears (no auto-applied late fee) and apply manually as Admin
+    const promptsRes = await request(server)
+      .get(`/finance/overdue-prompts?buildingId=${taxBuilding.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const prompts = promptsRes.body as OverdueChargePromptRecord[];
+    expect(prompts.some((p) => p.chargeId === decCharge.id)).toBe(true);
+
+    const dashboardRes = await request(server)
+      .get(`/buildings/${taxBuilding.id}/dashboard`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(
+      (dashboardRes.body as BuildingDashboardOverview).pendingLateFeePrompts.some(
+        (p) => p.chargeId === decCharge.id,
+      ),
+    ).toBe(true);
+
+    const applyFeeRes = await request(server)
+      .post(`/finance/charges/${decCharge.id}/late-fee`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ amount: 300, reason: 'Overdue penalty approved by Admin' })
+      .expect(200);
+    const withLateFee = applyFeeRes.body as RentChargeRecord;
+    expect(withLateFee.lateFeeCents).toBe(30_000);
+    expect(withLateFee.vatCents).toBe(150_000);
+    expect(withLateFee.amountCents).toBe(1_400_000);
+    expect(withLateFee.lateFeeDecision).toBe('APPLIED');
+
+    // Generate 2025-11 overdue charge and explicitly skip late fee; confirm Electricity reading persisted at 180
+    const novPreviewRes = await request(server)
+      .get(`/finance/charges/preview?periodMonth=2025-11&buildingId=${taxBuilding.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(
+      (novPreviewRes.body as MonthlyBillingPreviewLeaseRow[])[0]?.utilities.find(
+        (u) => u.name === 'Electricity',
+      )?.lastMeterReading,
+    ).toBe(180);
+
+    await request(server)
+      .post('/finance/charges/generate')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ periodMonth: '2025-11', buildingId: taxBuilding.id })
+      .expect(200);
+
+    const leaseChargesAfterNov = await request(server)
+      .get(`/finance/charges?leaseId=${configuredLease.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const novCharge = (leaseChargesAfterNov.body as PaginatedResult<RentChargeRecord>).items.find(
+      (c) => c.periodMonth === '2025-11',
+    )!;
+
+    const skipRes = await request(server)
+      .post(`/finance/charges/${novCharge.id}/late-fee/skip`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'Grace period granted' })
+      .expect(200);
+    expect((skipRes.body as RentChargeRecord).lateFeeDecision).toBe('SKIPPED');
+    expect((skipRes.body as RentChargeRecord).lateFeeCents).toBe(0);
+
+    const remainingPromptsRes = await request(server)
+      .get(`/finance/overdue-prompts?buildingId=${taxBuilding.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(remainingPromptsRes.body as OverdueChargePromptRecord[]).toHaveLength(0);
+
+    const invoiceRes = await request(server)
+      .get(`/finance/charges/${decCharge.id}/invoice-html`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const invoicePayload = invoiceRes.body as PdfTemplatePayload;
+    expect(invoicePayload.defaultFileName).toContain('2025-12');
+    expect(invoicePayload.html).toContain('Fiber Internet');
+    expect(invoicePayload.html).toContain('Water Supply');
+    expect(invoicePayload.html).toContain('Electricity');
+    expect(invoicePayload.html).toContain('100 → 180');
+    expect(invoicePayload.html).toContain('VAT');
   }, 30_000);
 });

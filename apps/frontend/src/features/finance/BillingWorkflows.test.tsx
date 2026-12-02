@@ -1,0 +1,183 @@
+import { QueryClient } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { MonthlyBillingPreviewLeaseRow, OverdueChargePromptRecord } from '@rent/shared-types';
+import { vi } from 'vitest';
+import { AppProviders } from '../../app/AppProviders.tsx';
+import { financeService } from '../../services/finance.service.ts';
+import { GenerateChargesDialog } from './GenerateChargesDialog.tsx';
+import { LateFeeDecisionDialog } from './LateFeeDecisionDialog.tsx';
+
+describe('Billing, VAT, Utilities & Late-Fee UI Workflows', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('previews 15% VAT on base rent, variable/metered utilities, and submits overrides in GenerateChargesDialog', async () => {
+    const previewData: MonthlyBillingPreviewLeaseRow[] = [
+      {
+        leaseId: 'l-1',
+        leaseNumber: 'LSE-2026-101',
+        roomNumber: '305',
+        tenantName: 'Selamawit Tekle',
+        alreadyGenerated: false,
+        baseRentCents: 1_000_000, // 10,000 ETB
+        vatEnabled: true,
+        vatRateBps: 1500,
+        vatCents: 150_000, // 1,500 ETB
+        withholdingRateBps: 200,
+        withholdingCents: 20_000, // 200 ETB
+        utilities: [
+          {
+            leaseUtilityConfigId: 'u-fixed',
+            name: 'Fiber Internet',
+            lineType: 'SERVICE_FEE',
+            billingMode: 'FIXED',
+            fixedAmountCents: 150_000, // 1,500 ETB
+            unitLabel: null,
+            unitRateCents: 0,
+            lastMeterReading: null,
+          },
+          {
+            leaseUtilityConfigId: 'u-var',
+            name: 'Water Supply',
+            lineType: 'UTILITY',
+            billingMode: 'VARIABLE',
+            fixedAmountCents: 0,
+            unitLabel: null,
+            unitRateCents: 0,
+            lastMeterReading: null,
+          },
+          {
+            leaseUtilityConfigId: 'u-meter',
+            name: 'Electricity',
+            lineType: 'UTILITY',
+            billingMode: 'METERED',
+            fixedAmountCents: 0,
+            unitLabel: 'kWh',
+            unitRateCents: 500, // 5 ETB / kWh
+            lastMeterReading: 100,
+          },
+        ],
+      },
+    ];
+
+    vi.spyOn(financeService, 'previewCharges').mockResolvedValue(previewData);
+    const generateSpy = vi
+      .spyOn(financeService, 'generateCharges')
+      .mockResolvedValue({ createdCount: 1, skippedCount: 0 });
+    const onGenerated = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+
+    const user = userEvent.setup();
+    render(
+      <AppProviders
+        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <GenerateChargesDialog
+          open
+          periodMonth="2026-12"
+          buildingId="b-1"
+          onClose={onClose}
+          onGenerated={onGenerated}
+        />
+      </AppProviders>,
+    );
+
+    expect(await screen.findByText(/LSE-2026-101 — Selamawit Tekle/i)).toBeInTheDocument();
+    expect(screen.getByText(/Fiber Internet/i)).toBeInTheDocument();
+
+    const variableInput = screen.getByLabelText(/Monthly Amount \(ETB\)/i);
+    await user.type(variableInput, '500');
+
+    const currentReadingInput = screen.getByLabelText(/^Current$/i);
+    await user.type(currentReadingInput, '180');
+
+    // Total: 10,000 Base + 1,500 VAT - 200 WHT + 1,500 Internet + 500 Water + 400 Electricity = 13,700.00
+    expect(screen.getByText(/13,700\.00/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Generate Monthly Invoices/i }));
+
+    await waitFor(() => {
+      expect(generateSpy).toHaveBeenCalledWith({
+        periodMonth: '2026-12',
+        buildingId: 'b-1',
+        overrides: [
+          {
+            leaseId: 'l-1',
+            items: [
+              {
+                leaseUtilityConfigId: 'u-var',
+                label: 'Water Supply',
+                lineType: 'UTILITY',
+                amount: 500,
+              },
+              {
+                leaseUtilityConfigId: 'u-meter',
+                label: 'Electricity',
+                lineType: 'UTILITY',
+                previousReading: 100,
+                currentReading: 180,
+                unitRate: 5,
+              },
+            ],
+          },
+        ],
+      });
+    });
+  });
+
+  it('requires manual Admin decision to apply a custom late fee or skip in LateFeeDecisionDialog', async () => {
+    const prompt: OverdueChargePromptRecord = {
+      chargeId: 'ch-1',
+      leaseId: 'l-1',
+      leaseNumber: 'LSE-2026-101',
+      buildingId: 'b-1',
+      buildingName: 'Bole Tower A',
+      roomNumber: '305',
+      tenantName: 'Selamawit Tekle',
+      tenantPhone: '+251911223344',
+      periodMonth: '2026-11',
+      dueDate: '2026-11-05T00:00:00.000Z',
+      daysOverdue: 27,
+      totalAmountCents: 1_000_000,
+      paidCents: 0,
+      outstandingCents: 1_000_000,
+      lateFeeCents: 0,
+      lateFeeDecision: 'PENDING',
+    };
+
+    const applySpy = vi.spyOn(financeService, 'applyLateFee').mockResolvedValue({} as never);
+    const skipSpy = vi.spyOn(financeService, 'skipLateFee').mockResolvedValue({} as never);
+    const onClose = vi.fn();
+
+    const user = userEvent.setup();
+    render(
+      <AppProviders
+        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <LateFeeDecisionDialog prompt={prompt} onClose={onClose} />
+      </AppProviders>,
+    );
+
+    expect(screen.getByText(/27 day\(s\) overdue/i)).toBeInTheDocument();
+
+    const applyBtn = screen.getByRole('button', { name: /Apply Late Fee/i });
+    expect(applyBtn).toBeDisabled();
+
+    await user.type(screen.getByLabelText(/Late Fee Amount \(ETB\)/i), '350');
+    await user.type(screen.getByLabelText(/Note \/ Reason/i), 'Admin approved overdue penalty');
+    expect(applyBtn).toBeEnabled();
+
+    await user.click(applyBtn);
+
+    await waitFor(() => {
+      expect(applySpy).toHaveBeenCalledWith('ch-1', {
+        amount: 350,
+        reason: 'Admin approved overdue penalty',
+      });
+    });
+    expect(skipSpy).not.toHaveBeenCalled();
+  });
+});

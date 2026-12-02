@@ -1,9 +1,11 @@
 import {
+  CHARGE_LINE_TYPES,
   LEASE_STATUSES,
   NOTIFICATION_CHANNELS,
   PAYMENT_METHODS,
   ROOM_STATUSES,
   USER_ROLES,
+  UTILITY_BILLING_MODES,
 } from '@rent/shared-types';
 import { z } from 'zod';
 
@@ -12,6 +14,9 @@ export const roomStatusSchema = z.enum(ROOM_STATUSES);
 export const leaseStatusSchema = z.enum(LEASE_STATUSES);
 export const paymentMethodSchema = z.enum(PAYMENT_METHODS);
 export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
+export const utilityBillingModeSchema = z.enum(UTILITY_BILLING_MODES);
+export const chargeLineTypeSchema = z.enum(CHARGE_LINE_TYPES);
+export const extraChargeLineTypeSchema = z.enum(['UTILITY', 'SERVICE_FEE']);
 
 const usernameSchema = z
   .string()
@@ -75,10 +80,24 @@ export const createBuildingSchema = z.object({
     .regex(/^[A-Za-z0-9_-]+$/, 'Code may only contain letters, numbers, -, and _'),
   address: z.string().trim().min(2, 'Address is required').max(250),
   totalFloors: z.coerce.number().int().min(1).max(100).default(1),
+  defaultVatEnabled: z.boolean().default(false),
+  defaultWithholdingRatePercent: z.coerce.number().min(0).max(50).default(0),
   notes: z.string().trim().max(500).optional(),
 });
 
 export const updateBuildingSchema = createBuildingSchema.partial();
+
+export const createUtilityTemplateSchema = z.object({
+  name: z.string().trim().min(2, 'Utility name is required').max(100),
+  lineType: extraChargeLineTypeSchema.default('UTILITY'),
+  billingMode: utilityBillingModeSchema.default('FIXED'),
+  defaultAmount: z.coerce.number().min(0).default(0),
+  unitLabel: z.string().trim().max(30).optional(),
+  unitRate: z.coerce.number().min(0).default(0),
+  isActive: z.boolean().default(true),
+});
+
+export const updateUtilityTemplateSchema = createUtilityTemplateSchema.partial();
 
 export const createRoomSchema = z.object({
   buildingId: z.string().trim().min(1, 'Building is required'),
@@ -116,6 +135,18 @@ export const uploadTenantDocumentSchema = z.object({
   base64Data: z.string().min(1, 'File content is required'),
 });
 
+export const leaseUtilityItemSchema = z.object({
+  utilityTemplateId: z.string().trim().optional(),
+  name: z.string().trim().min(2, 'Utility name is required').max(100),
+  lineType: extraChargeLineTypeSchema.default('UTILITY'),
+  billingMode: utilityBillingModeSchema.default('FIXED'),
+  fixedAmount: z.coerce.number().min(0).default(0),
+  unitLabel: z.string().trim().max(30).optional(),
+  unitRate: z.coerce.number().min(0).default(0),
+  lastMeterReading: z.coerce.number().min(0).optional(),
+  isEnabled: z.boolean().default(true),
+});
+
 export const createLeaseSchema = z.object({
   roomId: z.string().trim().min(1, 'Room is required'),
   tenantId: z.string().trim().min(1, 'Tenant is required'),
@@ -124,7 +155,16 @@ export const createLeaseSchema = z.object({
   monthlyRent: z.coerce.number().positive('Monthly rent must be positive'),
   deposit: z.coerce.number().min(0).default(0),
   billingDay: z.coerce.number().int().min(1).max(28).default(1),
+  vatEnabled: z.boolean().default(false),
+  withholdingRatePercent: z.coerce.number().min(0).max(50).default(0),
+  utilities: z.array(leaseUtilityItemSchema).optional(),
   notes: z.string().trim().max(500).optional(),
+});
+
+export const updateLeaseBillingSchema = z.object({
+  vatEnabled: z.boolean(),
+  withholdingRatePercent: z.coerce.number().min(0).max(50).default(0),
+  utilities: z.array(leaseUtilityItemSchema),
 });
 
 export const renewLeaseSchema = z.object({
@@ -143,12 +183,49 @@ export const leaseQuerySchema = paginationQuerySchema.extend({
   buildingId: z.string().trim().optional(),
 });
 
+export const generateChargeUtilityOverrideSchema = z.object({
+  leaseUtilityConfigId: z.string().trim().optional(),
+  label: z.string().trim().min(1).max(100),
+  lineType: extraChargeLineTypeSchema.default('UTILITY'),
+  amount: z.coerce.number().min(0).optional(),
+  previousReading: z.coerce.number().min(0).optional(),
+  currentReading: z.coerce.number().min(0).optional(),
+  unitRate: z.coerce.number().min(0).optional(),
+});
+
 export const generateChargesSchema = z.object({
   periodMonth: z
     .string()
     .trim()
     .regex(/^\d{4}-\d{2}$/, 'Period month must be YYYY-MM'),
   buildingId: z.string().trim().optional(),
+  overrides: z
+    .array(
+      z.object({
+        leaseId: z.string().trim().min(1),
+        items: z.array(generateChargeUtilityOverrideSchema),
+      }),
+    )
+    .optional(),
+});
+
+export const createChargeLineItemSchema = z.object({
+  label: z.string().trim().min(2, 'Line description is required').max(120),
+  lineType: extraChargeLineTypeSchema.default('UTILITY'),
+  amount: z.coerce.number().positive('Amount must be greater than 0'),
+  previousReading: z.coerce.number().min(0).optional(),
+  currentReading: z.coerce.number().min(0).optional(),
+  unitRate: z.coerce.number().min(0).optional(),
+  notes: z.string().trim().max(300).optional(),
+});
+
+export const applyLateFeeSchema = z.object({
+  amount: z.coerce.number().positive('Late fee amount must be greater than 0'),
+  reason: z.string().trim().max(300).optional(),
+});
+
+export const skipLateFeeSchema = z.object({
+  reason: z.string().trim().max(300).optional(),
 });
 
 export const financeOverviewQuerySchema = z.object({
@@ -245,6 +322,16 @@ export type PaginationQuery = z.infer<typeof paginationQuerySchema>;
 export type AuditLogQuery = z.infer<typeof auditLogQuerySchema>;
 export type CreateBuildingInput = z.infer<typeof createBuildingSchema>;
 export type UpdateBuildingInput = z.infer<typeof updateBuildingSchema>;
+export type CreateUtilityTemplateInput = z.infer<typeof createUtilityTemplateSchema>;
+export type UpdateUtilityTemplateInput = z.infer<typeof updateUtilityTemplateSchema>;
+export type LeaseUtilityItemInput = z.infer<typeof leaseUtilityItemSchema>;
+export type UpdateLeaseBillingInput = z.infer<typeof updateLeaseBillingSchema>;
+export type GenerateChargeUtilityOverrideInput = z.infer<
+  typeof generateChargeUtilityOverrideSchema
+>;
+export type CreateChargeLineItemInput = z.infer<typeof createChargeLineItemSchema>;
+export type ApplyLateFeeInput = z.infer<typeof applyLateFeeSchema>;
+export type SkipLateFeeInput = z.infer<typeof skipLateFeeSchema>;
 export type CreateRoomInput = z.infer<typeof createRoomSchema>;
 export type UpdateRoomInput = z.infer<typeof updateRoomSchema>;
 export type RoomQuery = z.infer<typeof roomQuerySchema>;

@@ -22,6 +22,7 @@ import {
 } from '../components/index.ts';
 import { BuildingFormDialog } from '../features/buildings/BuildingFormDialog.tsx';
 import { BuildingSummaryCards } from '../features/buildings/BuildingSummaryCards.tsx';
+import { BuildingUtilitiesCard } from '../features/buildings/BuildingUtilitiesCard.tsx';
 import { RoomFormDialog } from '../features/buildings/RoomFormDialog.tsx';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
@@ -228,6 +229,8 @@ export function BuildingsPage() {
         }}
         onArchiveBuilding={(building) => void handleArchiveBuilding(building)}
       />
+
+      <BuildingUtilitiesCard building={activeBuilding} canManage={canManage} />
 
       <DataTable
         data={rooms}
