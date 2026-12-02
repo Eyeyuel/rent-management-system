@@ -67,6 +67,8 @@ export const dashboardTi: DeepWidenString<typeof dashboardEn> = {
       billedSeries: 'ዝተሓተተ',
       collectedSeries: 'ዝተኣከበ',
       expensesSeries: 'ወጻኢታት',
+      collectionRateChip: '{{rate}}% ዝተኣከበ',
+      netDeficitLabel: 'ጉድለት',
       noDataYet: 'ንዝሓለፉ ኣዋርሕ ዝተመዝገበ ክፍሊት ወይ ሕሳብ የለን።',
     },
     sections: {

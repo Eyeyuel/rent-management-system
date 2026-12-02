@@ -88,6 +88,11 @@ function makeDashboard(
     dailyCollectedSparkline: Array.from({ length: 14 }, (_, i) => i * 100),
     dailyBilledSparkline: Array.from({ length: 14 }, (_, i) => i * 50),
     dailyExpenseSparkline: Array.from({ length: 14 }, (_, i) => i * 20),
+    sparklineDates: Array.from(
+      { length: 14 },
+      (_, i) => `2026-11-${String(18 + i).padStart(2, '0')}`,
+    ),
+    dailyOccupancySparkline: Array.from({ length: 14 }, (_, i) => (i < 7 ? 60 : 70)),
     overdueBalances: [
       {
         leaseId: 'l1',
@@ -200,6 +205,15 @@ describe('OverviewDashboardPage', () => {
       },
       occupancyRatePercent: 0,
       roomStatusBreakdown: { occupied: 0, vacant: 0, maintenance: 0 },
+      monthlyTrend: [
+        { month: '2026-07', billedCents: 0, collectedCents: 0, expensesCents: 0 },
+        { month: '2026-08', billedCents: 0, collectedCents: 0, expensesCents: 0 },
+        { month: '2026-09', billedCents: 0, collectedCents: 0, expensesCents: 0 },
+        { month: '2026-10', billedCents: 0, collectedCents: 0, expensesCents: 0 },
+        { month: '2026-11', billedCents: 0, collectedCents: 0, expensesCents: 0 },
+        { month: '2026-12', billedCents: 0, collectedCents: 0, expensesCents: 0 },
+      ],
+      dailyOccupancySparkline: Array.from({ length: 14 }, () => 0),
       overdueBalances: [],
       recentPayments: [],
     });
@@ -221,5 +235,8 @@ describe('OverviewDashboardPage', () => {
       expect(screen.getByText(/Fresh Building does not have any rooms yet/i)).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /Add Your First Room/i })).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/No billing or payment activity recorded for recent months yet/i).length,
+    ).toBeGreaterThanOrEqual(1);
   });
 });

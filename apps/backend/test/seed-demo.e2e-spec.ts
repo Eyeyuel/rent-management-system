@@ -96,6 +96,9 @@ describe('Demo Database Seeder (e2e)', () => {
     expect(dashboard.monthlyTrend.every((m) => m.billedCents > 0 && m.collectedCents > 0)).toBe(
       true,
     );
+    expect(dashboard.sparklineDates).toHaveLength(14);
+    expect(dashboard.dailyOccupancySparkline).toHaveLength(14);
+    expect(dashboard.dailyOccupancySparkline[13]).toBeGreaterThan(0);
     expect(dashboard.recentPayments.length).toBeGreaterThan(0);
     expect(dashboard.recentExpenses.length).toBeGreaterThan(0);
     expect(dashboard.pendingLateFeePrompts.length).toBeGreaterThan(0);

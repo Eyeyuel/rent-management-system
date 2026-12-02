@@ -69,6 +69,8 @@ export const dashboardEn = {
       billedSeries: 'Billed',
       collectedSeries: 'Collected',
       expensesSeries: 'Expenses',
+      collectionRateChip: '{{rate}}% collected',
+      netDeficitLabel: 'Deficit',
       noDataYet: 'No billing or payment activity recorded for recent months yet.',
     },
     sections: {

@@ -67,6 +67,8 @@ export const dashboardAm: DeepWidenString<typeof dashboardEn> = {
       billedSeries: 'የተጠየቀ',
       collectedSeries: 'የተሰበሰበ',
       expensesSeries: 'ወጪዎች',
+      collectionRateChip: '{{rate}}% የተሰበሰበ',
+      netDeficitLabel: 'ጉድለት',
       noDataYet: 'ለቅርብ ወራት የተመዘገበ የክፍያ ወይም የሂሳብ እንቅስቃሴ የለም።',
     },
     sections: {

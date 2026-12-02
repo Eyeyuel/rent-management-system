@@ -512,6 +512,8 @@ export interface BuildingDashboardOverview {
   overdueLeaseCount: number;
   roomStatusBreakdown: BuildingRoomStatusBreakdown;
   monthlyTrend: BuildingMonthlyTrendPoint[];
+  sparklineDates: string[];
+  dailyOccupancySparkline: number[];
   dailyCollectedSparkline: number[];
   dailyBilledSparkline: number[];
   dailyExpenseSparkline: number[];

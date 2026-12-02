@@ -19,6 +19,7 @@ import {
   Typography,
 } from '@mui/material';
 import type { OverdueChargePromptRecord } from '@rent/shared-types';
+import { fromCents } from '@rent/shared-utils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -36,7 +37,7 @@ import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
 
 export function OverviewDashboardPage() {
-  const { t } = useTranslation(['dashboard', 'common', 'nav']);
+  const { t, i18n } = useTranslation(['dashboard', 'common', 'nav']);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const formatMoney = useFormatMoney();
@@ -58,12 +59,20 @@ export function OverviewDashboardPage() {
     enabled: Boolean(activeBuildingId),
   });
 
-  const occupancySparkline = useMemo(() => {
-    const dashboard = dashboardQuery.data;
-    if (!dashboard) return [0, 0];
-    const rate = Math.round(dashboard.occupancyRatePercent);
-    return Array.from({ length: 14 }, () => rate);
-  }, [dashboardQuery.data]);
+  const sparklineLabels = useMemo(() => {
+    const dates = dashboardQuery.data?.sparklineDates ?? [];
+    const intlLocale =
+      i18n.language === 'am' ? 'am-ET' : i18n.language === 'ti' ? 'ti-ER' : 'en-US';
+    const formatter = new Intl.DateTimeFormat(intlLocale, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+    return dates.map((isoDay) => {
+      const dt = new Date(`${isoDay}T00:00:00Z`);
+      return Number.isNaN(dt.getTime()) ? isoDay : formatter.format(dt);
+    });
+  }, [dashboardQuery.data?.sparklineDates, i18n.language]);
 
   if (!activeBuildingId || dashboardQuery.isLoading) {
     return <LoadingState message={t('dashboard:overview.loading')} />;
@@ -199,7 +208,9 @@ export function OverviewDashboardPage() {
             })}
             badgeColor="primary"
             trendColor="primary"
-            sparklineData={occupancySparkline}
+            sparklineData={dashboard.dailyOccupancySparkline}
+            sparklineLabels={sparklineLabels}
+            valueFormatter={(v) => (v === null ? '' : `${v}%`)}
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
@@ -211,7 +222,9 @@ export function OverviewDashboardPage() {
             })}
             badgeColor="success"
             trendColor="success"
-            sparklineData={dashboard.dailyCollectedSparkline}
+            sparklineData={dashboard.dailyCollectedSparkline.map(fromCents)}
+            sparklineLabels={sparklineLabels}
+            valueFormatter={(v) => (v === null ? '' : formatMoney(Math.round(v * 100)))}
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
@@ -230,7 +243,9 @@ export function OverviewDashboardPage() {
             }
             badgeColor={dashboard.overdueLeaseCount > 0 ? 'error' : 'default'}
             trendColor={dashboard.overdueLeaseCount > 0 ? 'error' : 'warning'}
-            sparklineData={dashboard.dailyBilledSparkline}
+            sparklineData={dashboard.dailyBilledSparkline.map(fromCents)}
+            sparklineLabels={sparklineLabels}
+            valueFormatter={(v) => (v === null ? '' : formatMoney(Math.round(v * 100)))}
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
@@ -242,7 +257,9 @@ export function OverviewDashboardPage() {
             })}
             badgeColor={finance.netOperatingCents >= 0 ? 'success' : 'error'}
             trendColor={finance.netOperatingCents >= 0 ? 'success' : 'error'}
-            sparklineData={dashboard.dailyExpenseSparkline}
+            sparklineData={dashboard.dailyExpenseSparkline.map(fromCents)}
+            sparklineLabels={sparklineLabels}
+            valueFormatter={(v) => (v === null ? '' : formatMoney(Math.round(v * 100)))}
           />
         </Grid>
       </Grid>

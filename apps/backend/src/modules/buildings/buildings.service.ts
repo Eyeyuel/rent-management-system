@@ -469,7 +469,7 @@ export class BuildingsService {
       include: {
         rooms: {
           where: { deletedAt: null },
-          select: { id: true, status: true },
+          select: { id: true, status: true, createdAt: true },
         },
         tenants: {
           where: { deletedAt: null },
@@ -506,73 +506,94 @@ export class BuildingsService {
       dayKeys.push(dt.toISOString().slice(0, 10));
     }
 
-    const [activeLeases, charges, payments, expenses, recentPaymentRows, recentExpenseRows] =
-      await Promise.all([
-        this.prisma.lease.findMany({
-          where: {
-            status: 'ACTIVE',
-            deletedAt: null,
-            room: { buildingId },
+    const [
+      activeLeases,
+      allOccupancyLeases,
+      charges,
+      payments,
+      expenses,
+      recentPaymentRows,
+      recentExpenseRows,
+    ] = await Promise.all([
+      this.prisma.lease.findMany({
+        where: {
+          status: 'ACTIVE',
+          deletedAt: null,
+          room: { buildingId },
+        },
+        include: {
+          tenant: { select: { fullName: true, phone: true } },
+          room: { select: { roomNumber: true } },
+          charges: {
+            where: { status: { not: 'VOID' } },
+            include: { payments: { select: { amountCents: true } } },
           },
-          include: {
-            tenant: { select: { fullName: true, phone: true } },
-            room: { select: { roomNumber: true } },
-            charges: {
-              where: { status: { not: 'VOID' } },
-              include: { payments: { select: { amountCents: true } } },
+        },
+        orderBy: { room: { roomNumber: 'asc' } },
+      }),
+      this.prisma.lease.findMany({
+        where: {
+          deletedAt: null,
+          room: { buildingId },
+          startDate: { lte: now },
+        },
+        select: {
+          roomId: true,
+          startDate: true,
+          endDate: true,
+          terminatedAt: true,
+          status: true,
+        },
+      }),
+      this.prisma.rentCharge.findMany({
+        where: {
+          status: { not: 'VOID' },
+          lease: { deletedAt: null, room: { buildingId } },
+        },
+        include: {
+          payments: { select: { amountCents: true } },
+        },
+      }),
+      this.prisma.paymentEntry.findMany({
+        where: {
+          lease: { deletedAt: null, room: { buildingId } },
+        },
+        select: { amountCents: true, paidAt: true },
+      }),
+      this.prisma.expense.findMany({
+        where: {
+          isVoided: false,
+          buildingId,
+        },
+        select: { amountCents: true, expenseDate: true },
+      }),
+      this.prisma.paymentEntry.findMany({
+        where: { lease: { deletedAt: null, room: { buildingId } } },
+        include: {
+          lease: {
+            include: {
+              tenant: { select: { fullName: true } },
+              room: { include: { building: { select: { name: true } } } },
             },
           },
-          orderBy: { room: { roomNumber: 'asc' } },
-        }),
-        this.prisma.rentCharge.findMany({
-          where: {
-            status: { not: 'VOID' },
-            lease: { deletedAt: null, room: { buildingId } },
-          },
-          include: {
-            payments: { select: { amountCents: true } },
-          },
-        }),
-        this.prisma.paymentEntry.findMany({
-          where: {
-            lease: { deletedAt: null, room: { buildingId } },
-          },
-          select: { amountCents: true, paidAt: true },
-        }),
-        this.prisma.expense.findMany({
-          where: {
-            isVoided: false,
-            buildingId,
-          },
-          select: { amountCents: true, expenseDate: true },
-        }),
-        this.prisma.paymentEntry.findMany({
-          where: { lease: { deletedAt: null, room: { buildingId } } },
-          include: {
-            lease: {
-              include: {
-                tenant: { select: { fullName: true } },
-                room: { include: { building: { select: { name: true } } } },
-              },
-            },
-            charge: { select: { periodMonth: true } },
-            relatedEntry: { select: { entryNumber: true } },
-            reversals: { select: { id: true } },
-            recordedBy: { select: { username: true } },
-          },
-          orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }],
-          take: 6,
-        }),
-        this.prisma.expense.findMany({
-          where: { buildingId },
-          include: {
-            building: { select: { name: true } },
-            recordedBy: { select: { username: true } },
-          },
-          orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
-          take: 6,
-        }),
-      ]);
+          charge: { select: { periodMonth: true } },
+          relatedEntry: { select: { entryNumber: true } },
+          reversals: { select: { id: true } },
+          recordedBy: { select: { username: true } },
+        },
+        orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }],
+        take: 6,
+      }),
+      this.prisma.expense.findMany({
+        where: { buildingId },
+        include: {
+          building: { select: { name: true } },
+          recordedBy: { select: { username: true } },
+        },
+        orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
+        take: 6,
+      }),
+    ]);
 
     let totalBilledCents = 0;
     let totalOutstandingCents = 0;
@@ -746,6 +767,28 @@ export class BuildingsService {
       createdAt: e.createdAt.toISOString(),
     }));
 
+    const dailyOccupancySparkline = dayKeys.map((dayKey, index) => {
+      if (index === dayKeys.length - 1) {
+        return occupancyRatePercent;
+      }
+      const dayEnd = new Date(`${dayKey}T23:59:59.999Z`);
+      const roomsAtDay = building.rooms.filter((r) => r.createdAt <= dayEnd).length;
+      if (roomsAtDay === 0) {
+        return 0;
+      }
+      const occupiedRoomIds = new Set(
+        allOccupancyLeases
+          .filter(
+            (l) =>
+              l.startDate <= dayEnd &&
+              l.endDate >= dayEnd &&
+              (l.terminatedAt === null || l.terminatedAt > dayEnd),
+          )
+          .map((l) => l.roomId),
+      );
+      return Math.round((occupiedRoomIds.size / roomsAtDay) * 1000) / 10;
+    });
+
     return {
       building: {
         id: building.id,
@@ -780,6 +823,8 @@ export class BuildingsService {
         maintenance,
       },
       monthlyTrend,
+      sparklineDates: dayKeys,
+      dailyOccupancySparkline,
       dailyCollectedSparkline: dayKeys.map((d) => collectedByDay.get(d) ?? 0),
       dailyBilledSparkline: dayKeys.map((d) => billedByDay.get(d) ?? 0),
       dailyExpenseSparkline: dayKeys.map((d) => expensesByDay.get(d) ?? 0),

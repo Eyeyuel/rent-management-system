@@ -1,7 +1,9 @@
 import { amET, enUS, type Localization } from '@mui/material/locale';
 import { createTheme, type PaletteMode, type Shadows, type Theme } from '@mui/material/styles';
+import type {} from '@mui/x-charts/themeAugmentation';
 import type { AppLanguage } from '@rent/shared-types';
 import {
+  getChartsCustomizations,
   getDataDisplayCustomizations,
   getFeedbackCustomizations,
   getInputsCustomizations,
@@ -236,6 +238,7 @@ export function createAppTheme(
         },
       },
       components: {
+        ...getChartsCustomizations(preset),
         ...getInputsCustomizations(preset),
         ...getDataDisplayCustomizations(preset),
         ...getFeedbackCustomizations(preset),

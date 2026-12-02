@@ -9,7 +9,7 @@
     "pnpm": ">=10.0.0"
   },
   "scripts": {
-    "dev": "pnpm --filter \"./packages/*\" build && concurrently --kill-others --names \"frontend,backend,desktop,electron\" -c \"cyan,green,yellow,magenta\" \"pnpm --filter @rent/frontend dev\" \"pnpm --filter @rent/backend build:watch\" \"pnpm --filter @rent/desktop build:watch\" \"wait-on http-get://127.0.0.1:5173 apps/backend/dist/main.js apps/desktop/dist/main/main.cjs apps/desktop/dist/preload/index.cjs && pnpm --filter @rent/desktop start:dev\"",
+    "dev": "pnpm --filter \"./packages/*\" build && node apps/desktop/scripts/prepare-dev.mjs && concurrently --kill-others --names \"frontend,backend,desktop,electron\" -c \"cyan,green,yellow,magenta\" \"pnpm --filter @rent/frontend dev\" \"pnpm --filter @rent/backend build:watch\" \"pnpm --filter @rent/desktop build:watch\" \"wait-on -w 1500 http-get://127.0.0.1:5173 apps/backend/dist/main.js apps/desktop/dist/main/main.cjs apps/desktop/dist/preload/index.cjs && pnpm --filter @rent/desktop start:dev\"",
     "build": "pnpm -r --if-present build",
     "lint": "eslint .",
     "format": "prettier --write .",
