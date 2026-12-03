@@ -5,7 +5,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { LeaseRecord, LeaseUtilityConfigRecord, PaginatedResult } from '@rent/shared-types';
+import type {
+  LeaseRecord,
+  LeaseRenewalRecord,
+  LeaseUtilityConfigRecord,
+  PaginatedResult,
+} from '@rent/shared-types';
 import { toCents } from '@rent/shared-utils';
 import type {
   CreateLeaseInput,
@@ -16,6 +21,18 @@ import type {
 } from '@rent/shared-validation';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+
+const LEASE_RECORD_INCLUDE = {
+  room: { include: { building: { select: { name: true } } } },
+  tenant: { select: { fullName: true, phone: true } },
+  charges: { select: { amountCents: true, status: true } },
+  payments: { select: { amountCents: true } },
+  utilities: { orderBy: { createdAt: 'asc' as const } },
+  renewals: {
+    include: { performedBy: { select: { fullName: true, username: true } } },
+    orderBy: { renewedAt: 'asc' as const },
+  },
+} as const;
 
 function parseDateOrThrow(value: string, label: string): Date {
   const parsed = new Date(value);
@@ -69,11 +86,37 @@ export class LeasesService {
       createdAt: Date;
       updatedAt: Date;
     }>;
+    renewals: Array<{
+      id: string;
+      leaseId: string;
+      previousEndDate: Date;
+      newEndDate: Date;
+      previousMonthlyRentCents: number;
+      newMonthlyRentCents: number;
+      notes: string | null;
+      performedByUserId: string | null;
+      performedBy: { fullName: string; username: string } | null;
+      renewedAt: Date;
+    }>;
   }): LeaseRecord {
     const totalChargedCents = row.charges
       .filter((c) => c.status !== 'VOID')
       .reduce((sum, c) => sum + c.amountCents, 0);
     const totalPaidCents = row.payments.reduce((sum, p) => sum + p.amountCents, 0);
+    const firstRenewal = row.renewals[0];
+    const renewals: LeaseRenewalRecord[] = row.renewals.map((r) => ({
+      id: r.id,
+      leaseId: r.leaseId,
+      previousEndDate: r.previousEndDate.toISOString(),
+      newEndDate: r.newEndDate.toISOString(),
+      previousMonthlyRentCents: r.previousMonthlyRentCents,
+      newMonthlyRentCents: r.newMonthlyRentCents,
+      rentChangeCents: r.newMonthlyRentCents - r.previousMonthlyRentCents,
+      notes: r.notes,
+      performedByUserId: r.performedByUserId,
+      performedByName: r.performedBy?.fullName ?? r.performedBy?.username ?? null,
+      renewedAt: r.renewedAt.toISOString(),
+    }));
 
     return {
       id: row.id,
@@ -87,7 +130,9 @@ export class LeasesService {
       tenantPhone: row.tenant.phone,
       startDate: row.startDate.toISOString(),
       endDate: row.endDate.toISOString(),
+      initialEndDate: (firstRenewal?.previousEndDate ?? row.endDate).toISOString(),
       monthlyRentCents: row.monthlyRentCents,
+      initialMonthlyRentCents: firstRenewal?.previousMonthlyRentCents ?? row.monthlyRentCents,
       depositCents: row.depositCents,
       billingDay: row.billingDay,
       vatEnabled: row.vatEnabled,
@@ -107,6 +152,7 @@ export class LeasesService {
         createdAt: u.createdAt.toISOString(),
         updatedAt: u.updatedAt.toISOString(),
       })),
+      renewals,
       status: row.status,
       notes: row.notes,
       terminatedAt: row.terminatedAt?.toISOString() ?? null,
@@ -146,13 +192,7 @@ export class LeasesService {
     const [rows, total] = await Promise.all([
       this.prisma.lease.findMany({
         where,
-        include: {
-          room: { include: { building: { select: { name: true } } } },
-          tenant: { select: { fullName: true, phone: true } },
-          charges: { select: { amountCents: true, status: true } },
-          payments: { select: { amountCents: true } },
-          utilities: { orderBy: { createdAt: 'asc' } },
-        },
+        include: LEASE_RECORD_INCLUDE,
         orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
         skip,
         take: query.pageSize,
@@ -268,13 +308,7 @@ export class LeasesService {
           notes: input.notes ?? null,
           utilities: utilityRows.length > 0 ? { create: utilityRows } : undefined,
         },
-        include: {
-          room: { include: { building: { select: { name: true } } } },
-          tenant: { select: { fullName: true, phone: true } },
-          charges: { select: { amountCents: true, status: true } },
-          payments: { select: { amountCents: true } },
-          utilities: { orderBy: { createdAt: 'asc' } },
-        },
+        include: LEASE_RECORD_INCLUDE,
       });
 
       await tx.room.update({
@@ -322,22 +356,32 @@ export class LeasesService {
       throw new BadRequestException('Renewal end date must be after current end date');
     }
 
+    const nextMonthlyRentCents =
+      input.newMonthlyRent !== undefined
+        ? toCents(input.newMonthlyRent)
+        : existing.monthlyRentCents;
+
     const updated = await this.prisma.$transaction(async (tx) => {
+      const renewal = await tx.leaseRenewal.create({
+        data: {
+          leaseId: id,
+          previousEndDate: existing.endDate,
+          newEndDate,
+          previousMonthlyRentCents: existing.monthlyRentCents,
+          newMonthlyRentCents: nextMonthlyRentCents,
+          notes: input.notes ?? null,
+          performedByUserId: actorId,
+        },
+      });
+
       const lease = await tx.lease.update({
         where: { id },
         data: {
           endDate: newEndDate,
-          monthlyRentCents:
-            input.newMonthlyRent !== undefined ? toCents(input.newMonthlyRent) : undefined,
+          monthlyRentCents: nextMonthlyRentCents,
           notes: input.notes ?? existing.notes,
         },
-        include: {
-          room: { include: { building: { select: { name: true } } } },
-          tenant: { select: { fullName: true, phone: true } },
-          charges: { select: { amountCents: true, status: true } },
-          payments: { select: { amountCents: true } },
-          utilities: { orderBy: { createdAt: 'asc' } },
-        },
+        include: LEASE_RECORD_INCLUDE,
       });
 
       await this.auditService.record(
@@ -347,9 +391,13 @@ export class LeasesService {
           entityId: id,
           performedByUserId: actorId,
           metadata: {
+            renewalId: renewal.id,
             leaseNumber: lease.leaseNumber,
+            previousEndDate: existing.endDate.toISOString(),
             newEndDate: newEndDate.toISOString(),
-            monthlyRentCents: lease.monthlyRentCents,
+            previousMonthlyRentCents: existing.monthlyRentCents,
+            newMonthlyRentCents: nextMonthlyRentCents,
+            notes: input.notes ?? null,
           },
         },
         tx,
@@ -387,13 +435,7 @@ export class LeasesService {
           terminatedAt,
           terminationReason: input.reason,
         },
-        include: {
-          room: { include: { building: { select: { name: true } } } },
-          tenant: { select: { fullName: true, phone: true } },
-          charges: { select: { amountCents: true, status: true } },
-          payments: { select: { amountCents: true } },
-          utilities: { orderBy: { createdAt: 'asc' } },
-        },
+        include: LEASE_RECORD_INCLUDE,
       });
 
       await tx.room.update({
@@ -501,13 +543,7 @@ export class LeasesService {
           withholdingRateBps,
           utilities: utilityRows.length > 0 ? { create: utilityRows } : undefined,
         },
-        include: {
-          room: { include: { building: { select: { name: true } } } },
-          tenant: { select: { fullName: true, phone: true } },
-          charges: { select: { amountCents: true, status: true } },
-          payments: { select: { amountCents: true } },
-          utilities: { orderBy: { createdAt: 'asc' } },
-        },
+        include: LEASE_RECORD_INCLUDE,
       });
 
       await this.auditService.record(

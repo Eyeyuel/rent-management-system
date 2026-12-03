@@ -18,7 +18,7 @@ export const buildingsAm: DeepWidenString<typeof buildingsEn> = {
   sqmUnit: 'm²',
   roomSizeValue: '{{size}} m²',
   noRoomsTitle: 'እስካሁን ምንም ክፍሎች የሉም',
-  noRoomsDesc: 'መጀመሪያ ህንጻ ያክሉ፣ ከዚያም ክፍሎችን ከወለል እና ከዋጋ ዝርዝሮች ጋር ይመዝግቡ።',
+  noRoomsDesc: 'ለዚህ ህንጻ ክፍሎችን ከወለል፣ ስፋት እና ወርሃዊ ኪራይ ዝርዝር ጋር ይመዝግቡ።',
   columns: {
     building: 'ህንጻ',
     roomNumber: 'የክፍል ቁ.',
@@ -136,6 +136,8 @@ export const buildingsAm: DeepWidenString<typeof buildingsEn> = {
       category: 'የክፍያ ምድብ',
       billingMode: 'የአከፋፈል ዘዴ',
       fixedAmount: 'ነባሪ ወርሃዊ መጠን (ብር)',
+      variableHint:
+        'እዚህ ቋሚ መጠን አይሞላም። ተለዋዋጭ ወርሃዊ ሂሳብ በወር እና በክፍል ስለሚለያይ፣ በPayments & Ledger ውስጥ Generate Charges ሲያካሂዱ የእያንዳንዱን ክፍል መጠን ለየብቻ ያስገባሉ።',
       unitLabel: 'የቆጣሪ መለኪያ ስም',
       unitLabelHelper: 'ምሳሌ፡ kWh፣ m³',
       unitRate: 'በአንድ ክፍል ዋጋ (ብር)',

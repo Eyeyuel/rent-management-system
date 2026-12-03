@@ -26,6 +26,7 @@ import {
   buildExpenseLedgerColumns,
   buildExpenseReportColumns,
   buildInvoiceTaxColumns,
+  buildLeaseRenewalHistoryColumns,
   buildOccupancyReportColumns,
   buildOverdueReportColumns,
   buildTenantRosterColumns,
@@ -68,6 +69,7 @@ export function ReportsPage() {
   const [kind, setKind] = useState<ReportKind>('collection-summary');
   const [occupancyView, setOccupancyView] = useState<'summary' | 'rooms'>('summary');
   const [expenseView, setExpenseView] = useState<'ledger' | 'categories'>('ledger');
+  const [rosterView, setRosterView] = useState<'roster' | 'renewals'>('roster');
   const [busy, setBusy] = useState<'excel' | 'pdf' | null>(null);
   const [lastFile, setLastFile] = useState<{ fileName: string; filePath: string } | null>(null);
 
@@ -180,6 +182,15 @@ export function ReportsPage() {
   const rosterCols = useMemo(
     () =>
       buildTenantRosterColumns((leaseId) => void handleLeaseAgreementWord(leaseId), t, formatMoney),
+    [formatMoney, handleLeaseAgreementWord, t],
+  );
+  const renewalHistoryCols = useMemo(
+    () =>
+      buildLeaseRenewalHistoryColumns(
+        (leaseId) => void handleLeaseAgreementWord(leaseId),
+        t,
+        formatMoney,
+      ),
     [formatMoney, handleLeaseAgreementWord, t],
   );
 
@@ -443,13 +454,42 @@ export function ReportsPage() {
           )}
         </Stack>
       ) : (
-        <DataTable
-          data={overview?.tenantRoster ?? []}
-          columns={rosterCols}
-          loading={overviewQuery.isLoading}
-          fetching={overviewQuery.isFetching}
-          minBodyHeight={300}
-        />
+        <Stack spacing={1.5}>
+          <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={rosterView}
+              onChange={(_e, next: 'roster' | 'renewals' | null) => {
+                if (next) setRosterView(next);
+              }}
+            >
+              <ToggleButton value="roster">{t('reports:subViews.tenantRoster')}</ToggleButton>
+              <ToggleButton value="renewals">
+                {t('reports:subViews.leaseRenewals', {
+                  count: overview?.leaseRenewals.length ?? 0,
+                })}
+              </ToggleButton>
+            </ToggleButtonGroup>
+          </Stack>
+          {rosterView === 'roster' ? (
+            <DataTable
+              data={overview?.tenantRoster ?? []}
+              columns={rosterCols}
+              loading={overviewQuery.isLoading}
+              fetching={overviewQuery.isFetching}
+              minBodyHeight={300}
+            />
+          ) : (
+            <DataTable
+              data={overview?.leaseRenewals ?? []}
+              columns={renewalHistoryCols}
+              loading={overviewQuery.isLoading}
+              fetching={overviewQuery.isFetching}
+              minBodyHeight={300}
+            />
+          )}
+        </Stack>
       )}
     </Stack>
   );

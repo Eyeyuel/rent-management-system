@@ -170,7 +170,12 @@ export interface TenantRecord {
   buildingId: string;
   buildingName: string;
   fullName: string;
+  amharicName: string | null;
+  brandName: string | null;
+  tinNumber: string | null;
+  contactPerson: string | null;
   phone: string;
+  secondaryPhone: string | null;
   email: string | null;
   idNumber: string | null;
   emergencyContact: string | null;
@@ -180,6 +185,20 @@ export interface TenantRecord {
   documentCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface LeaseRenewalRecord {
+  id: string;
+  leaseId: string;
+  previousEndDate: string;
+  newEndDate: string;
+  previousMonthlyRentCents: number;
+  newMonthlyRentCents: number;
+  rentChangeCents: number;
+  notes: string | null;
+  performedByUserId: string | null;
+  performedByName: string | null;
+  renewedAt: string;
 }
 
 export interface LeaseRecord {
@@ -194,12 +213,15 @@ export interface LeaseRecord {
   tenantPhone: string;
   startDate: string;
   endDate: string;
+  initialEndDate: string;
   monthlyRentCents: number;
+  initialMonthlyRentCents: number;
   depositCents: number;
   billingDay: number;
   vatEnabled: boolean;
   withholdingRateBps: number;
   utilities: LeaseUtilityConfigRecord[];
+  renewals: LeaseRenewalRecord[];
   status: LeaseStatus;
   notes: string | null;
   terminatedAt: string | null;
@@ -377,11 +399,40 @@ export interface TenantRosterRow {
   leaseStatus: LeaseStatus;
   startDate: string;
   leaseEndDate: string;
+  initialEndDate: string;
   monthlyRentCents: number;
+  initialMonthlyRentCents: number;
+  renewalCount: number;
   vatEnabled: boolean;
   withholdingRateBps: number;
   utilityCount: number;
+  totalBilledCents: number;
+  totalPaidCents: number;
   balanceCents: number;
+}
+
+export interface LeaseRenewalHistoryRow {
+  renewalId: string;
+  leaseId: string;
+  leaseNumber: string;
+  buildingId: string;
+  buildingCode: string;
+  buildingName: string;
+  floor: number;
+  roomNumber: string;
+  sizeSqm: number | null;
+  tenantId: string;
+  tenantName: string;
+  tenantPhone: string;
+  leaseStartDate: string;
+  previousEndDate: string;
+  newEndDate: string;
+  previousMonthlyRentCents: number;
+  newMonthlyRentCents: number;
+  rentChangeCents: number;
+  renewedAt: string;
+  notes: string | null;
+  performedByName: string | null;
 }
 
 export interface UtilityUsageReportRow {
@@ -573,6 +624,7 @@ export interface ReportsOverview {
   expenseSummary: ExpenseStatementRow[];
   expenseEntries: ExpenseLedgerRow[];
   tenantRoster: TenantRosterRow[];
+  leaseRenewals: LeaseRenewalHistoryRow[];
 }
 
 export interface BackupFileEntry {

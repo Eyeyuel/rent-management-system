@@ -72,6 +72,8 @@ export const reportsEn = {
     roomPerformance: 'Rooms & Floors',
     expenseLedger: 'Expense Vouchers',
     expenseCategories: 'By Category',
+    tenantRoster: 'Tenant Roster',
+    leaseRenewals: 'Lease Renewal History ({{count}})',
   },
   statuses: {
     CHARGE: 'Charge',
@@ -172,5 +174,13 @@ export const reportsEn = {
     receiptRef: 'Receipt #',
     leaseStatus: 'Lease Status',
     taxTerms: 'Tax',
+    renewalsBadge: '{{count}} renewal(s)',
+    initialRentShort: 'Initial: {{amount}}',
+    renewedOn: 'Renewed On',
+    extendedTerm: 'Extended Term',
+    previousRent: 'Previous Rent',
+    newRent: 'New Rent',
+    rentChange: 'Rent Change',
+    renewalNotes: 'Notes',
   },
 } as const;

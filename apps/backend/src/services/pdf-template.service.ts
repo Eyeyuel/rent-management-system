@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BRAND_THEME_COLORS } from '@rent/shared-config';
 import type { AppLanguage, PdfTemplatePayload, ReportsOverview } from '@rent/shared-types';
-import { formatCents } from '@rent/shared-utils';
+import { formatCents, formatDualCalendarDate } from '@rent/shared-utils';
 import type { ReportKind } from '@rent/shared-validation';
 import {
   ETHIOPIC_FONT_STACK,
@@ -714,7 +714,14 @@ export class PdfTemplateService {
           }),
         };
 
-      case 'tenant-roster':
+      case 'tenant-roster': {
+        const formatDualShort = (iso: string): string => {
+          const dual = formatDualCalendarDate(iso, locale);
+          return dual.ec ? `${dual.gc} (${dual.ec} EC)` : iso.slice(0, 10);
+        };
+        const formatSignedCents = (cents: number): string =>
+          cents === 0 ? '—' : `${cents > 0 ? '+' : '-'}${fmt(Math.abs(cents))}`;
+
         return {
           defaultFileName: `tenant-roster-${stamp}.pdf`,
           html: buildPrintableHtmlDocument({
@@ -735,9 +742,11 @@ export class PdfTemplateService {
                   fmtNum(r.sizeSqm),
                   r.leaseNumber,
                   translateStatus(r.leaseStatus),
+                  String(r.renewalCount),
+                  fmt(r.initialMonthlyRentCents),
                   fmt(r.monthlyRentCents),
                   fmt(r.balanceCents),
-                  r.leaseEndDate.slice(0, 10),
+                  formatDualShort(r.leaseEndDate),
                 ]),
                 totalsRow: [
                   dict.totalLabel,
@@ -748,15 +757,54 @@ export class PdfTemplateService {
                   fmtNum(overview.tenantRoster.reduce((acc, r) => acc + (r.sizeSqm ?? 0), 0)),
                   '',
                   '',
+                  String(overview.tenantRoster.reduce((acc, r) => acc + r.renewalCount, 0)),
+                  fmt(overview.tenantRoster.reduce((acc, r) => acc + r.initialMonthlyRentCents, 0)),
                   fmt(overview.tenantRoster.reduce((acc, r) => acc + r.monthlyRentCents, 0)),
                   fmt(overview.tenantRoster.reduce((acc, r) => acc + r.balanceCents, 0)),
                   '',
                 ],
-                numericColumns: [3, 5, 8, 9],
+                numericColumns: [3, 5, 8, 9, 10, 11],
+              },
+              {
+                heading: dict.reports.renewalHistoryTitle,
+                headers: [...dict.reports.renewalHistoryHeaders],
+                rows: overview.leaseRenewals.map((r) => [
+                  r.leaseNumber,
+                  r.buildingName,
+                  `F${r.floor} #${r.roomNumber}`,
+                  r.tenantName,
+                  formatDualShort(r.renewedAt),
+                  formatDualShort(r.previousEndDate),
+                  formatDualShort(r.newEndDate),
+                  fmt(r.previousMonthlyRentCents),
+                  fmt(r.newMonthlyRentCents),
+                  formatSignedCents(r.rentChangeCents),
+                  [r.notes, r.performedByName].filter(Boolean).join(' • ') || '—',
+                ]),
+                totalsRow:
+                  overview.leaseRenewals.length > 0
+                    ? [
+                        dict.totalLabel,
+                        '',
+                        '',
+                        '',
+                        '',
+                        '',
+                        '',
+                        '',
+                        '',
+                        formatSignedCents(
+                          overview.leaseRenewals.reduce((acc, r) => acc + r.rentChangeCents, 0),
+                        ),
+                        '',
+                      ]
+                    : undefined,
+                numericColumns: [7, 8, 9],
               },
             ],
           }),
         };
+      }
     }
   }
 }

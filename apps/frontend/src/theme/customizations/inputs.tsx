@@ -483,7 +483,13 @@ export function getInputsCustomizations(preset: ThemePresetDefinition): Componen
             paddingRight: 0,
           },
           '&.MuiSelect-select': {
-            paddingRight: '32px',
+            paddingRight: '34px',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          },
+          '&.MuiSelect-select.MuiInputBase-inputSizeSmall': {
+            paddingRight: '34px',
           },
         },
         root: ({ theme }) => ({

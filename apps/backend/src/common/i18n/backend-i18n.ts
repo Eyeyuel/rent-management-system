@@ -255,6 +255,8 @@ export interface BackendDocumentDictionary {
       string,
       string,
       string,
+      string,
+      string,
     ];
     rosterExcelHeaders: [
       string,
@@ -272,7 +274,28 @@ export interface BackendDocumentDictionary {
       string,
       string,
       string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
     ];
+    renewalHistoryTitle: string;
+    renewalHistoryHeaders: [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    noRenewalsNote: string;
     kpis: {
       totalBilled: string;
       collected: string;
@@ -299,12 +322,19 @@ export interface BackendDocumentDictionary {
     taxTermsLabel: string;
     taxTermsValue: (vatEnabled: boolean, whtBps: number) => string;
     tenantName: string;
+    tenantAmharicName: string;
+    tenantBrandName: string;
+    tenantTinNumber: string;
+    tenantContactPerson: string;
     tenantPhone: string;
     idPassportRef: string;
     idOnFile: string;
     leaseTerm: string;
     leaseTermRange: (start: string, end: string) => string;
+    initialMonthlyRent: string;
     monthlyRent: string;
+    renewalHistoryHeading: string;
+    renewalHistoryHeaders: [string, string, string, string, string];
     securityDeposit: string;
     monthlyBillingDay: string;
     billingDayText: (day: number) => string;
@@ -618,7 +648,8 @@ const EN_DICT: BackendDocumentDictionary = {
       'Amount',
     ],
     rosterTitle: 'Tenant & Lease Roster',
-    rosterSubtitle: 'Tenant leases, unit specifications (m²), tax configuration & ledger balance',
+    rosterSubtitle:
+      'Tenant leases, initial vs current rent, renewals, unit specifications (m²) & ledger balance',
     rosterPdfHeaders: [
       'Tenant',
       'Phone',
@@ -628,7 +659,9 @@ const EN_DICT: BackendDocumentDictionary = {
       'm²',
       'Lease #',
       'Status',
-      'Monthly Rent',
+      'Renewals',
+      'Initial Rent',
+      'Current Rent',
       'Balance',
       'Ends',
     ],
@@ -643,12 +676,33 @@ const EN_DICT: BackendDocumentDictionary = {
       'Size (m²)',
       'Lease #',
       'Status',
+      'Start Date',
+      'End Date',
+      'Renewals',
+      'Initial Rent',
+      'Current Rent',
       'VAT',
       'WHT %',
       'Utilities',
-      'Monthly Rent',
+      'Total Billed',
+      'Total Paid',
       'Balance',
     ],
+    renewalHistoryTitle: 'Lease Renewal & Rent Adjustment History',
+    renewalHistoryHeaders: [
+      'Lease #',
+      'Building',
+      'Room',
+      'Tenant',
+      'Renewed On',
+      'Previous End',
+      'New End',
+      'Previous Rent',
+      'New Rent',
+      'Rent Change',
+      'Notes / Recorded By',
+    ],
+    noRenewalsNote: 'No lease renewals recorded for the selected filters.',
     kpis: {
       totalBilled: 'Total Billed',
       collected: 'Collected',
@@ -677,12 +731,25 @@ const EN_DICT: BackendDocumentDictionary = {
     taxTermsValue: (vatEnabled, whtBps) =>
       `VAT: ${vatEnabled ? '15% Applicable' : 'Exempt'} | WHT: ${(whtBps / 100).toFixed(2).replace(/\.?0+$/, '')}%`,
     tenantName: 'Tenant Name',
+    tenantAmharicName: 'Tenant / Organization (Amharic)',
+    tenantBrandName: 'Brand / Company Name',
+    tenantTinNumber: 'TIN Number',
+    tenantContactPerson: 'Contact Person',
     tenantPhone: 'Tenant Phone',
     idPassportRef: 'ID / Passport Ref',
     idOnFile: 'On file',
     leaseTerm: 'Lease Term',
     leaseTermRange: (start, end) => `${start} to ${end}`,
-    monthlyRent: 'Monthly Rent',
+    initialMonthlyRent: 'Initial Monthly Rent',
+    monthlyRent: 'Current Monthly Rent',
+    renewalHistoryHeading: 'Renewal & Rent Adjustment History',
+    renewalHistoryHeaders: [
+      'Renewed On',
+      'Extended Term',
+      'Previous Rent',
+      'New Rent / Change',
+      'Notes',
+    ],
     securityDeposit: 'Security Deposit',
     monthlyBillingDay: 'Monthly Billing Day',
     billingDayText: (day) => `Day ${day} of each month`,
@@ -992,7 +1059,7 @@ const AM_DICT: BackendDocumentDictionary = {
     expenseLedgerTitle: 'የወጪ መዝገብ ዝርዝር',
     expenseLedgerHeaders: ['የወጪ ቁ.', 'ቀን', 'ህንጻ', 'ምድብ', 'ርዕስ', 'አቅራቢ', 'ደረሰኝ ቁ.', 'መጠን'],
     rosterTitle: 'የተከራዮች እና የውሎች ዝርዝር',
-    rosterSubtitle: 'ውሎች፣ የክፍል መለኪያ (m²)፣ የግብር ውል እና የሌጀር ቀሪ ሂሳብ',
+    rosterSubtitle: 'ውሎች፣ የመነሻ እና የአሁን ኪራይ፣ እድሳቶች፣ የክፍል መለኪያ (m²) እና የሌጀር ቀሪ ሂሳብ',
     rosterPdfHeaders: [
       'ተከራይ',
       'ስልክ',
@@ -1002,7 +1069,9 @@ const AM_DICT: BackendDocumentDictionary = {
       'm²',
       'የውል ቁ.',
       'ሁኔታ',
-      'ወርሃዊ ኪራይ',
+      'እድሳቶች',
+      'መነሻ ኪራይ',
+      'አሁን ኪራይ',
       'ቀሪ ሂሳብ',
       'ያበቃል',
     ],
@@ -1017,12 +1086,33 @@ const AM_DICT: BackendDocumentDictionary = {
       'ስፋት (m²)',
       'የውል ቁ.',
       'ሁኔታ',
+      'መጀመሪያ ቀን',
+      'መጨረሻ ቀን',
+      'እድሳቶች',
+      'መነሻ ኪራይ',
+      'አሁን ኪራይ',
       'ተ.እ.ታ',
       'ዊዝሆልዲንግ %',
       'መገልገያዎች',
-      'ወርሃዊ ኪራይ',
+      'ጠቅላላ የተጠየቀ',
+      'የተከፈለ',
       'ቀሪ ሂሳብ',
     ],
+    renewalHistoryTitle: 'የውል እድሳት እና የኪራይ ለውጥ ታሪክ',
+    renewalHistoryHeaders: [
+      'የውል ቁ.',
+      'ህንጻ',
+      'ክፍል',
+      'ተከራይ',
+      'የታደሰበት ቀን',
+      'ቀዳሚ መጨረሻ',
+      'አዲስ መጨረሻ',
+      'ቀዳሚ ኪራይ',
+      'አዲስ ኪራይ',
+      'የኪራይ ልዩነት',
+      'ማስታወሻ / ያጸደቀው',
+    ],
+    noRenewalsNote: 'ለተመረጡት ማጣሪያዎች የተመዘገበ የውል እድሳት የለም።',
     kpis: {
       totalBilled: 'ጠቅላላ የተጠየቀ',
       collected: 'የተሰበሰበ',
@@ -1051,12 +1141,19 @@ const AM_DICT: BackendDocumentDictionary = {
     taxTermsValue: (vatEnabled, whtBps) =>
       `ተ.እ.ታ: ${vatEnabled ? '15% ይታሰባል' : 'ነጻ'} | ዊዝሆልዲንግ: ${(whtBps / 100).toFixed(2).replace(/\.?0+$/, '')}%`,
     tenantName: 'የተከራይ ስም',
+    tenantAmharicName: 'የተከራይ / የድርጅት ስም (አማርኛ)',
+    tenantBrandName: 'የንግድ ስም / ድርጅት',
+    tenantTinNumber: 'የግብር ከፋይ መለያ (TIN)',
+    tenantContactPerson: 'ተጠሪ ሰው',
     tenantPhone: 'የተከራይ ስልክ',
     idPassportRef: 'መታወቂያ / ፓስፖርት',
     idOnFile: 'በመዝገብ ላይ አለ',
     leaseTerm: 'የውል ጊዜ',
     leaseTermRange: (start, end) => `ከ${start} እስከ ${end}`,
-    monthlyRent: 'ወርሃዊ ኪራይ',
+    initialMonthlyRent: 'የመነሻ ወርሃዊ ኪራይ',
+    monthlyRent: 'የአሁን ወርሃዊ ኪራይ',
+    renewalHistoryHeading: 'የውል እድሳት እና የኪራይ ማሻሻያ ታሪክ',
+    renewalHistoryHeaders: ['የታደሰበት ቀን', 'የተራዘመ ጊዜ', 'ቀዳሚ ኪራይ', 'አዲስ ኪራይ / ለውጥ', 'ማስታወሻ'],
     securityDeposit: 'ተቀማጭ ዋስትና',
     monthlyBillingDay: 'ወርሃዊ የክፍያ ቀን',
     billingDayText: (day) => `በየወሩ ቀን ${day}`,
@@ -1366,7 +1463,7 @@ const TI_DICT: BackendDocumentDictionary = {
     expenseLedgerTitle: 'ዝርዝር መዝገብ ወጻኢታት',
     expenseLedgerHeaders: ['ቁጽሪ ወጻኢ', 'ዕለት', 'ህንጻ', 'ምድብ', 'ኣርእስቲ', 'ሸያጣይ', 'ደረሰኝ ቁ.', 'መጠን'],
     rosterTitle: 'ዝርዝር ተኻረይትን ውዕላትን',
-    rosterSubtitle: 'ውዕላት፣ መለክዒ ክፍሊ (m²)፣ ቅጥዒ ግብርን ዝተረፈ ሒሳብን',
+    rosterSubtitle: 'ውዕላት፣ መጀመርን ህሉውን ክራይ፣ ዕደሳት፣ መለክዒ ክፍሊ (m²)ን ዝተረፈ ሒሳብን',
     rosterPdfHeaders: [
       'ተኻራዪ',
       'ተሌፎን',
@@ -1376,7 +1473,9 @@ const TI_DICT: BackendDocumentDictionary = {
       'm²',
       'ቁጽሪ ውዕል',
       'ኩነታት',
-      'ወርሓዊ ክራይ',
+      'ዕደሳት',
+      'መጀመሪ ክራይ',
+      'ህሉው ክራይ',
       'ዝተረፈ',
       'ይውዳእ',
     ],
@@ -1391,12 +1490,33 @@ const TI_DICT: BackendDocumentDictionary = {
       'ስፍሓት (m²)',
       'ቁጽሪ ውዕል',
       'ኩነታት',
+      'መጀመሪ ዕለት',
+      'መወዳእታ ዕለት',
+      'ዕደሳት',
+      'መጀመሪ ክራይ',
+      'ህሉው ክራይ',
       'ተ.እ.ታ',
       'ዊዝሆልዲንግ %',
       'መገልገልቲ',
-      'ወርሓዊ ክራይ',
+      'ጠቕላላ ዝተሓተተ',
+      'ዝተኸፈለ',
       'ዝተረፈ',
     ],
+    renewalHistoryTitle: 'ታሪኽ ዕደሳ ውዕልን ለውጢ ክራይን',
+    renewalHistoryHeaders: [
+      'ቁጽሪ ውዕል',
+      'ህንጻ',
+      'ክፍሊ',
+      'ተኻራዪ',
+      'ዝተሐደሰሉ ዕለት',
+      'ቅድሚ መወዳእታ',
+      'ሓድሽ መወዳእታ',
+      'ቅድሚ ክራይ',
+      'ሓድሽ ክራይ',
+      'ለውጢ ክራይ',
+      'መዘኻኸሪ / ዝመዝገቦ',
+    ],
+    noRenewalsNote: 'ንዝተመርጹ መጻረዪታት ዝተመዝገበ ዕደሳ ውዕል የለን።',
     kpis: {
       totalBilled: 'ጠቕላላ ዝተሓተተ',
       collected: 'ዝተኣከበ',
@@ -1425,12 +1545,19 @@ const TI_DICT: BackendDocumentDictionary = {
     taxTermsValue: (vatEnabled, whtBps) =>
       `ተ.እ.ታ: ${vatEnabled ? '15% ይሕሰብ' : 'ናጻ'} | ዊዝሆልዲንግ: ${(whtBps / 100).toFixed(2).replace(/\.?0+$/, '')}%`,
     tenantName: 'ስም ተኻራዪ',
+    tenantAmharicName: 'ስም ተኻራዪ / ትካል (ብኣምሓርኛ)',
+    tenantBrandName: 'ናይ ንግዲ ስም / ትካል',
+    tenantTinNumber: 'ቁጽሪ መለለዪ ግብሪ (TIN)',
+    tenantContactPerson: 'ተወካሊ ሰብ',
     tenantPhone: 'ተሌፎን ተኻራዪ',
     idPassportRef: 'መንነት / ፓስፖርት',
     idOnFile: 'ኣብ መዝገብ ኣሎ',
     leaseTerm: 'እዋን ውዕል',
     leaseTermRange: (start, end) => `ካብ ${start} ክሳብ ${end}`,
-    monthlyRent: 'ወርሓዊ ክራይ',
+    initialMonthlyRent: 'መጀመሪ ወርሓዊ ክራይ',
+    monthlyRent: 'ህሉው ወርሓዊ ክራይ',
+    renewalHistoryHeading: 'ታሪኽ ዕደሳ ውዕልን ምምሕያሽ ክራይን',
+    renewalHistoryHeaders: ['ዝተሐደሰሉ ዕለት', 'ዝተናውሐ እዋን', 'ቅድሚ ክራይ', 'ሓድሽ ክራይ / ለውጢ', 'መዘኻኸሪ'],
     securityDeposit: 'መትሓዚ ዋሕስ',
     monthlyBillingDay: 'ወርሓዊ መዓልቲ ክፍሊት',
     billingDayText: (day) => `ኣብ ነፍሲ ወከፍ ወርሒ መዓልቲ ${day}`,

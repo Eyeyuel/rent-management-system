@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -80,6 +80,50 @@ export class TenantsService {
     return path.join(os.tmpdir(), 'rent-management-documents', 'tenants');
   }
 
+  private toTenantRecord(t: {
+    id: string;
+    buildingId: string;
+    building: { name: string };
+    fullName: string;
+    amharicName: string | null;
+    brandName: string | null;
+    tinNumber: string | null;
+    contactPerson: string | null;
+    phone: string;
+    secondaryPhone: string | null;
+    email: string | null;
+    idNumber: string | null;
+    emergencyContact: string | null;
+    notes: string | null;
+    isActive: boolean;
+    leases?: Array<{ id: string }>;
+    documents?: Array<{ id: string }>;
+    createdAt: Date;
+    updatedAt: Date;
+  }): TenantRecord {
+    return {
+      id: t.id,
+      buildingId: t.buildingId,
+      buildingName: t.building.name,
+      fullName: t.fullName,
+      amharicName: t.amharicName,
+      brandName: t.brandName,
+      tinNumber: t.tinNumber,
+      contactPerson: t.contactPerson,
+      phone: t.phone,
+      secondaryPhone: t.secondaryPhone,
+      email: t.email,
+      idNumber: t.idNumber,
+      emergencyContact: t.emergencyContact,
+      notes: t.notes,
+      isActive: t.isActive,
+      activeLeaseCount: t.leases?.length ?? 0,
+      documentCount: t.documents?.length ?? 0,
+      createdAt: t.createdAt.toISOString(),
+      updatedAt: t.updatedAt.toISOString(),
+    };
+  }
+
   async listTenants(query: PaginationQuery): Promise<PaginatedResult<TenantRecord>> {
     const where: {
       deletedAt: null;
@@ -94,7 +138,12 @@ export class TenantsService {
     if (query.search) {
       where.OR = [
         { fullName: { contains: query.search } },
+        { amharicName: { contains: query.search } },
+        { brandName: { contains: query.search } },
+        { tinNumber: { contains: query.search } },
+        { contactPerson: { contains: query.search } },
         { phone: { contains: query.search } },
+        { secondaryPhone: { contains: query.search } },
         { email: { contains: query.search } },
         { idNumber: { contains: query.search } },
       ];
@@ -117,22 +166,7 @@ export class TenantsService {
     ]);
 
     return {
-      items: rows.map((t) => ({
-        id: t.id,
-        buildingId: t.buildingId,
-        buildingName: t.building.name,
-        fullName: t.fullName,
-        phone: t.phone,
-        email: t.email,
-        idNumber: t.idNumber,
-        emergencyContact: t.emergencyContact,
-        notes: t.notes,
-        isActive: t.isActive,
-        activeLeaseCount: t.leases.length,
-        documentCount: t.documents.length,
-        createdAt: t.createdAt.toISOString(),
-        updatedAt: t.updatedAt.toISOString(),
-      })),
+      items: rows.map((t) => this.toTenantRecord(t)),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -162,7 +196,12 @@ export class TenantsService {
         data: {
           buildingId: input.buildingId,
           fullName: input.fullName,
+          amharicName: input.amharicName ?? null,
+          brandName: input.brandName ?? null,
+          tinNumber: input.tinNumber ?? null,
+          contactPerson: input.contactPerson ?? null,
           phone: input.phone,
+          secondaryPhone: input.secondaryPhone ?? null,
           email: input.email ? input.email : null,
           idNumber: input.idNumber ?? null,
           emergencyContact: input.emergencyContact ?? null,
@@ -182,6 +221,8 @@ export class TenantsService {
           metadata: {
             buildingId: tenant.buildingId,
             fullName: tenant.fullName,
+            brandName: tenant.brandName,
+            tinNumber: tenant.tinNumber,
             phone: tenant.phone,
           },
         },
@@ -190,22 +231,7 @@ export class TenantsService {
       return tenant;
     });
 
-    return {
-      id: created.id,
-      buildingId: created.buildingId,
-      buildingName: created.building.name,
-      fullName: created.fullName,
-      phone: created.phone,
-      email: created.email,
-      idNumber: created.idNumber,
-      emergencyContact: created.emergencyContact,
-      notes: created.notes,
-      isActive: created.isActive,
-      activeLeaseCount: 0,
-      documentCount: 0,
-      createdAt: created.createdAt.toISOString(),
-      updatedAt: created.updatedAt.toISOString(),
-    };
+    return this.toTenantRecord(created);
   }
 
   async updateTenant(id: string, input: UpdateTenantInput, actorId: string): Promise<TenantRecord> {
@@ -221,7 +247,12 @@ export class TenantsService {
         where: { id },
         data: {
           fullName: input.fullName,
+          amharicName: input.amharicName,
+          brandName: input.brandName,
+          tinNumber: input.tinNumber,
+          contactPerson: input.contactPerson,
           phone: input.phone,
+          secondaryPhone: input.secondaryPhone,
           email: input.email === undefined ? undefined : input.email || null,
           idNumber: input.idNumber,
           emergencyContact: input.emergencyContact,
@@ -247,22 +278,7 @@ export class TenantsService {
       return tenant;
     });
 
-    return {
-      id: updated.id,
-      buildingId: updated.buildingId,
-      buildingName: updated.building.name,
-      fullName: updated.fullName,
-      phone: updated.phone,
-      email: updated.email,
-      idNumber: updated.idNumber,
-      emergencyContact: updated.emergencyContact,
-      notes: updated.notes,
-      isActive: updated.isActive,
-      activeLeaseCount: updated.leases.length,
-      documentCount: updated.documents.length,
-      createdAt: updated.createdAt.toISOString(),
-      updatedAt: updated.updatedAt.toISOString(),
-    };
+    return this.toTenantRecord(updated);
   }
 
   async archiveTenant(id: string, actorId: string): Promise<{ archived: true }> {
@@ -386,5 +402,51 @@ export class TenantsService {
       sizeBytes: record.sizeBytes,
       createdAt: record.createdAt.toISOString(),
     };
+  }
+
+  async deleteDocument(
+    tenantId: string,
+    documentId: string,
+    actorId: string,
+  ): Promise<{ deleted: true }> {
+    const tenant = await this.prisma.tenant.findFirst({
+      where: { id: tenantId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!tenant) {
+      throw new NotFoundException('Tenant not found');
+    }
+
+    const doc = await this.prisma.tenantDocument.findFirst({
+      where: { id: documentId, tenantId },
+    });
+    if (!doc) {
+      throw new NotFoundException('Document not found');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.tenantDocument.delete({ where: { id: documentId } });
+      await this.auditService.record(
+        {
+          action: 'TENANT_DOCUMENT_DELETE',
+          entityType: 'TenantDocument',
+          entityId: documentId,
+          performedByUserId: actorId,
+          metadata: { tenantId, fileName: doc.fileName },
+        },
+        tx,
+      );
+    });
+
+    try {
+      await unlink(doc.storedPath);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code !== 'ENOENT') {
+        throw error;
+      }
+    }
+
+    return { deleted: true };
   }
 }

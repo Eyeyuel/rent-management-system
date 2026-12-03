@@ -111,6 +111,8 @@ describe('Phase 8 Domain UI Modules', () => {
     expect(screen.getByText('101')).toBeInTheDocument();
     expect(screen.getByText('45 m²')).toBeInTheDocument();
     expect(screen.getByText('85 m²')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Room/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add Building/i })).not.toBeInTheDocument();
 
     const searchInput = screen.getByPlaceholderText(/Search rooms/i);
     await user.type(searchInput, 'Shop');
@@ -382,6 +384,31 @@ describe('Phase 8 Domain UI Modules', () => {
       expenseSummary: [],
       expenseEntries: [],
       tenantRoster: [],
+      leaseRenewals: [
+        {
+          renewalId: 'ren-1',
+          leaseId: 'l1',
+          leaseNumber: 'LSE-001',
+          buildingId: 'b1',
+          buildingCode: 'BLD-A',
+          buildingName: 'Bole Tower',
+          floor: 2,
+          roomNumber: '204',
+          sizeSqm: 40,
+          tenantId: 't1',
+          tenantName: 'Dawit Tesfaye',
+          tenantPhone: '+251911223344',
+          leaseStartDate: '2026-01-01T00:00:00.000Z',
+          previousEndDate: '2026-12-31T00:00:00.000Z',
+          newEndDate: '2027-12-31T00:00:00.000Z',
+          previousMonthlyRentCents: 1000000,
+          newMonthlyRentCents: 1200000,
+          rentChangeCents: 200000,
+          renewedAt: '2026-12-01T10:00:00.000Z',
+          notes: 'Annual CPI adjustment',
+          performedByName: 'Admin',
+        },
+      ],
     });
 
     const exportExcelSpy = vi.spyOn(reportsService, 'exportDomainExcel').mockResolvedValue({
@@ -433,6 +460,13 @@ describe('Phase 8 Domain UI Modules', () => {
           buildingId: 'b1',
         }),
       );
+    });
+
+    // Switch to Tenant Roster -> Lease Renewal History sub-view
+    await user.click(screen.getByRole('tab', { name: /Tenant Roster/i }));
+    await user.click(screen.getByRole('button', { name: /Lease Renewal History \(1\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Annual CPI adjustment')).toBeInTheDocument();
     });
   });
 });

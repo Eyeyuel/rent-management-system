@@ -8,7 +8,7 @@ import type {
   GeneratedDocumentResult,
   ReportsOverview,
 } from '@rent/shared-types';
-import { fromCents } from '@rent/shared-utils';
+import { formatDualCalendarDate, fromCents } from '@rent/shared-utils';
 import type { ReportKind } from '@rent/shared-validation';
 import ExcelJS from 'exceljs';
 import { fileTypeFromBuffer } from 'file-type';
@@ -53,6 +53,10 @@ function buildDomainWorkbookSpec(
   const periodLabel = formatPeriodLabel(overview);
   const translateStatus = (key: string | null | undefined): string =>
     key ? (dict.statusMap[key] ?? key) : '—';
+  const formatDualCell = (iso: string): string => {
+    const dual = formatDualCalendarDate(iso, locale);
+    return dual.ec ? `${dual.gc} (${dual.ec} EC)` : iso.slice(0, 10);
+  };
 
   switch (kind) {
     case 'collection-summary':
@@ -343,16 +347,42 @@ function buildDomainWorkbookSpec(
               r.sizeSqm,
               r.leaseNumber,
               translateStatus(r.leaseStatus),
+              formatDualCell(r.startDate),
+              formatDualCell(r.leaseEndDate),
+              r.renewalCount,
+              fromCents(r.initialMonthlyRentCents),
+              fromCents(r.monthlyRentCents),
               r.vatEnabled ? '15%' : '—',
               r.withholdingRateBps > 0 ? Number((r.withholdingRateBps / 100).toFixed(2)) : 0,
               r.utilityCount,
-              fromCents(r.monthlyRentCents),
+              fromCents(r.totalBilledCents),
+              fromCents(r.totalPaidCents),
               fromCents(r.balanceCents),
             ]),
-            decimalFormatCols: [8, 12],
+            decimalFormatCols: [8, 17],
             decimalSumCols: [8],
-            integerSumCols: [13],
-            currencyCols: [14, 15],
+            integerSumCols: [13, 18],
+            currencyCols: [14, 15, 19, 20, 21],
+          },
+          {
+            sheetName: dict.reports.renewalHistoryTitle,
+            title: dict.reports.renewalHistoryTitle,
+            subtitle: dict.reports.rosterSubtitle,
+            headers: [...dict.reports.renewalHistoryHeaders],
+            rows: overview.leaseRenewals.map((r) => [
+              r.leaseNumber,
+              r.buildingName,
+              `F${r.floor} #${r.roomNumber}`,
+              r.tenantName,
+              formatDualCell(r.renewedAt),
+              formatDualCell(r.previousEndDate),
+              formatDualCell(r.newEndDate),
+              fromCents(r.previousMonthlyRentCents),
+              fromCents(r.newMonthlyRentCents),
+              fromCents(r.rentChangeCents),
+              [r.notes, r.performedByName].filter(Boolean).join(' • ') || '—',
+            ]),
+            currencyCols: [8, 9, 10],
           },
         ],
       };
@@ -378,6 +408,11 @@ function resolveFormulaColsForSheet(
   }
   if (kind === 'account-statement') {
     cols.delete(13); // Do not SUM running balance
+  }
+  if (kind === 'tenant-roster' && sheetIdx === 1) {
+    // Do not SUM stacked historical Previous Rent & New Rent snapshot columns
+    cols.delete(8);
+    cols.delete(9);
   }
 
   return Array.from(cols).sort((a, b) => a - b);

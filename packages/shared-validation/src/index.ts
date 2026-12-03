@@ -128,14 +128,26 @@ export const roomQuerySchema = paginationQuerySchema.extend({
   status: roomStatusSchema.optional(),
 });
 
+function optionalNullableString(maxLength: number) {
+  return z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+    z.string().trim().max(maxLength).nullable().optional(),
+  );
+}
+
 export const createTenantSchema = z.object({
   buildingId: z.string().trim().min(1, 'Building is required'),
   fullName: z.string().trim().min(2, 'Tenant full name is required').max(140),
+  amharicName: optionalNullableString(140),
+  brandName: optionalNullableString(140),
+  tinNumber: optionalNullableString(30),
+  contactPerson: optionalNullableString(120),
   phone: z.string().trim().min(5, 'Phone number is required').max(40),
+  secondaryPhone: optionalNullableString(40),
   email: z.string().trim().email('Invalid email').or(z.literal('')).optional(),
-  idNumber: z.string().trim().max(80).optional(),
-  emergencyContact: z.string().trim().max(140).optional(),
-  notes: z.string().trim().max(500).optional(),
+  idNumber: optionalNullableString(80),
+  emergencyContact: optionalNullableString(140),
+  notes: optionalNullableString(500),
 });
 
 export const updateTenantSchema = createTenantSchema.partial().omit({ buildingId: true }).extend({

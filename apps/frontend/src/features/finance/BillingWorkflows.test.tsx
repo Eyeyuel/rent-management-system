@@ -5,6 +5,8 @@ import type { MonthlyBillingPreviewLeaseRow, OverdueChargePromptRecord } from '@
 import { vi } from 'vitest';
 import { AppProviders } from '../../app/AppProviders.tsx';
 import { financeService } from '../../services/finance.service.ts';
+import { buildingsService } from '../../services/buildings.service.ts';
+import { UtilityTemplateDialog } from '../buildings/UtilityTemplateDialog.tsx';
 import { GenerateChargesDialog } from './GenerateChargesDialog.tsx';
 import { LateFeeDecisionDialog } from './LateFeeDecisionDialog.tsx';
 
@@ -92,10 +94,17 @@ describe('Billing, VAT, Utilities & Late-Fee UI Workflows', () => {
     await user.type(variableInput, '500');
 
     const currentReadingInput = screen.getByLabelText(/^Current$/i);
+    await user.type(currentReadingInput, '50');
+    expect(screen.getByText(/Must be ≥ Prev/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Generate Monthly Invoices/i })).toBeDisabled();
+
+    await user.clear(currentReadingInput);
     await user.type(currentReadingInput, '180');
 
-    // Total: 10,000 Base + 1,500 VAT - 200 WHT + 1,500 Internet + 500 Water + 400 Electricity = 13,700.00
-    expect(screen.getByText(/13,700\.00/)).toBeInTheDocument();
+    // Usage delta + breakdown: 10,000 Base + 1,500 VAT - 200 WHT + 1,500 Internet + 500 Water + 400 Electricity = 13,700.00
+    expect(screen.getByText(/Utilities & Fees/i)).toBeInTheDocument();
+    expect(screen.getByText(/80 kWh/)).toBeInTheDocument();
+    expect(screen.getAllByText(/13,700\.00/).length).toBeGreaterThanOrEqual(2);
 
     await user.click(screen.getByRole('button', { name: /Generate Monthly Invoices/i }));
 
@@ -179,5 +188,61 @@ describe('Billing, VAT, Utilities & Late-Fee UI Workflows', () => {
       });
     });
     expect(skipSpy).not.toHaveBeenCalled();
+  });
+
+  it('hides fixed amount and explains monthly per-room entry when Variable Monthly Bill is selected in UtilityTemplateDialog', async () => {
+    const createSpy = vi.spyOn(buildingsService, 'createUtility').mockResolvedValue({
+      id: 'util-1',
+      buildingId: 'b-1',
+      name: 'Shared Water Split',
+      lineType: 'UTILITY',
+      billingMode: 'VARIABLE',
+      defaultAmountCents: 0,
+      unitLabel: null,
+      unitRateCents: 0,
+      isActive: true,
+      createdAt: '2026-12-03T10:00:00.000Z',
+      updatedAt: '2026-12-03T10:00:00.000Z',
+    });
+
+    const onClose = vi.fn();
+    const onSaved = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+
+    render(
+      <AppProviders
+        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <UtilityTemplateDialog
+          open
+          buildingId="b-1"
+          editingUtility={null}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
+      </AppProviders>,
+    );
+
+    expect(screen.getByLabelText(/Default Monthly Amount \(ETB\)/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Utility \/ Fee Name/i), 'Shared Water Split');
+    await user.click(screen.getByRole('combobox', { name: /Billing Method/i }));
+    await user.click(screen.getByRole('option', { name: /Variable Monthly Bill/i }));
+
+    expect(screen.queryByLabelText(/Default Monthly Amount \(ETB\)/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/when running Generate Charges/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Save Utility Template/i }));
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        'b-1',
+        expect.objectContaining({
+          name: 'Shared Water Split',
+          billingMode: 'VARIABLE',
+          defaultAmount: 0,
+        }),
+      );
+    });
   });
 });

@@ -101,6 +101,7 @@ describe('Backend i18n & Document Generators', () => {
       expenseSummary: [],
       expenseEntries: [],
       tenantRoster: [],
+      leaseRenewals: [],
     };
 
     const tiPdf = pdfService.buildDomainReportHtml('collection-summary', overview, 'Admin', 'ti');

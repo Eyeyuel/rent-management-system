@@ -4,6 +4,7 @@ import AttachFileIcon from '@mui/icons-material/AttachFile';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import {
@@ -18,7 +19,7 @@ import {
   Typography,
 } from '@mui/material';
 import type { LeaseRecord, LeaseStatus, TenantRecord } from '@rent/shared-types';
-import { formatDisplayDate } from '@rent/shared-utils';
+import { formatDualCalendarDate } from '@rent/shared-utils';
 import { terminateLeaseSchema } from '@rent/shared-validation';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
@@ -33,6 +34,7 @@ import {
   useToast,
 } from '../components/index.ts';
 import { LeaseBillingDialog } from '../features/tenants/LeaseBillingDialog.tsx';
+import { LeaseDetailsDrawer } from '../features/tenants/LeaseDetailsDrawer.tsx';
 import { LeaseFormDialog } from '../features/tenants/LeaseFormDialog.tsx';
 import { LeaseRenewDialog } from '../features/tenants/LeaseRenewDialog.tsx';
 import { TenantDocumentsDialog } from '../features/tenants/TenantDocumentsDialog.tsx';
@@ -53,6 +55,7 @@ export function TenantsLeasesPage() {
   const { showToast } = useToast();
   const userRole = useAppStore((s) => s.currentUser?.role);
   const activeBuildingId = useAppStore((s) => s.activeBuildingId);
+  const language = useAppStore((s) => s.language);
   const canTerminate = hasRole(userRole, ['ADMIN', 'ACCOUNTANT']);
 
   const [tab, setTab] = useState<'tenants' | 'leases'>('tenants');
@@ -60,9 +63,11 @@ export function TenantsLeasesPage() {
   const [editingTenant, setEditingTenant] = useState<TenantRecord | null>(null);
   const [docsTenant, setDocsTenant] = useState<TenantRecord | null>(null);
   const [leaseDialogOpen, setLeaseDialogOpen] = useState(false);
+  const [preselectedTenant, setPreselectedTenant] = useState<TenantRecord | null>(null);
   const [billingTarget, setBillingTarget] = useState<LeaseRecord | null>(null);
   const [renewTarget, setRenewTarget] = useState<LeaseRecord | null>(null);
   const [terminateTarget, setTerminateTarget] = useState<LeaseRecord | null>(null);
+  const [detailsLeaseId, setDetailsLeaseId] = useState<string | null>(null);
 
   const buildingsQuery = useQuery({
     queryKey: queryKeys.buildings,
@@ -142,10 +147,44 @@ export function TenantsLeasesPage() {
       {
         accessorKey: 'fullName',
         header: t('tenants:columns.tenantName'),
-        truncate: true,
-        maxWidth: 190,
+        cell: (i) => {
+          const tenant = i.row.original;
+          const secondaryParts = [
+            tenant.amharicName,
+            tenant.brandName,
+            tenant.tinNumber ? `${t('tenants:columns.tinPrefix')} ${tenant.tinNumber}` : null,
+          ].filter((part): part is string => Boolean(part));
+          return (
+            <Stack spacing={0.25} sx={{ maxWidth: 240 }}>
+              <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
+                {tenant.fullName}
+              </Typography>
+              {secondaryParts.length > 0 ? (
+                <Typography variant="caption" color="text.secondary" noWrap>
+                  {secondaryParts.join(' · ')}
+                </Typography>
+              ) : null}
+            </Stack>
+          );
+        },
       },
-      { accessorKey: 'phone', header: t('tenants:columns.phone') },
+      {
+        accessorKey: 'phone',
+        header: t('tenants:columns.phone'),
+        cell: (i) => {
+          const tenant = i.row.original;
+          return (
+            <Stack spacing={0.25}>
+              <Typography variant="body2">{tenant.phone}</Typography>
+              {tenant.secondaryPhone ? (
+                <Typography variant="caption" color="text.secondary">
+                  {tenant.secondaryPhone}
+                </Typography>
+              ) : null}
+            </Stack>
+          );
+        },
+      },
       {
         accessorKey: 'email',
         header: t('tenants:columns.email'),
@@ -205,7 +244,23 @@ export function TenantsLeasesPage() {
 
   const leaseColumns = useMemo<Array<DataTableColumn<LeaseRecord, unknown>>>(
     () => [
-      { accessorKey: 'leaseNumber', header: t('tenants:columns.leaseNumber') },
+      {
+        accessorKey: 'leaseNumber',
+        header: t('tenants:columns.leaseNumber'),
+        cell: (i) => {
+          const lease = i.row.original;
+          return (
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => setDetailsLeaseId(lease.id)}
+              sx={{ px: 0.5, minWidth: 0, fontWeight: 600 }}
+            >
+              {lease.leaseNumber}
+            </Button>
+          );
+        },
+      },
       {
         accessorKey: 'buildingName',
         header: t('tenants:columns.building'),
@@ -222,7 +277,19 @@ export function TenantsLeasesPage() {
       {
         accessorKey: 'endDate',
         header: t('tenants:columns.ends'),
-        cell: (i) => formatDisplayDate(i.getValue<string>()),
+        cell: (i) => {
+          const dual = formatDualCalendarDate(i.getValue<string>(), language);
+          return (
+            <Stack spacing={0.25}>
+              <Typography variant="body2">{dual.gc}</Typography>
+              {dual.ec ? (
+                <Typography variant="caption" color="text.secondary">
+                  {dual.ec} EC
+                </Typography>
+              ) : null}
+            </Stack>
+          );
+        },
       },
       {
         accessorKey: 'monthlyRentCents',
@@ -233,8 +300,27 @@ export function TenantsLeasesPage() {
           return (
             <Stack spacing={0.5}>
               <Typography variant="body2">{formatMoney(i.getValue<number>())}</Typography>
-              {lease.vatEnabled || lease.withholdingRateBps > 0 || enabledUtilities > 0 ? (
+              {lease.renewals.length > 0 ? (
+                <Typography variant="caption" color="text.secondary">
+                  {t('tenants:columns.initialRentCaption', {
+                    amount: formatMoney(lease.initialMonthlyRentCents),
+                    count: lease.renewals.length,
+                  })}
+                </Typography>
+              ) : null}
+              {lease.vatEnabled ||
+              lease.withholdingRateBps > 0 ||
+              enabledUtilities > 0 ||
+              lease.renewals.length > 0 ? (
                 <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }} useFlexGap>
+                  {lease.renewals.length > 0 ? (
+                    <Chip
+                      size="small"
+                      label={t('tenants:columns.renewalsCount', { count: lease.renewals.length })}
+                      color="secondary"
+                      variant="outlined"
+                    />
+                  ) : null}
                   {lease.vatEnabled ? (
                     <Chip size="small" label={t('tenants:columns.taxBadge')} variant="outlined" />
                   ) : null}
@@ -279,6 +365,11 @@ export function TenantsLeasesPage() {
           const lease = info.row.original;
           return (
             <Stack direction="row" spacing={0.5}>
+              <Tooltip title={t('tenants:tooltips.viewLeaseHistory')}>
+                <IconButton size="small" onClick={() => setDetailsLeaseId(lease.id)}>
+                  <HistoryOutlinedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
               <Tooltip title={t('tenants:tooltips.exportWordAgreement')}>
                 <IconButton size="small" onClick={() => void handleWordAgreement(lease)}>
                   <DescriptionOutlinedIcon fontSize="small" />
@@ -316,7 +407,7 @@ export function TenantsLeasesPage() {
         },
       },
     ],
-    [canTerminate, formatMoney, handleWordAgreement, t],
+    [canTerminate, formatMoney, handleWordAgreement, language, t],
   );
 
   if (tenantsQuery.isError) {
@@ -340,6 +431,9 @@ export function TenantsLeasesPage() {
   const tenants = tenantsQuery.data?.items ?? [];
   const leases = leasesQuery.data?.items ?? [];
   const vacantRooms = vacantRoomsQuery.data?.items ?? [];
+  const detailsLease = detailsLeaseId
+    ? (leases.find((item) => item.id === detailsLeaseId) ?? null)
+    : null;
 
   return (
     <Stack spacing={3}>
@@ -363,7 +457,10 @@ export function TenantsLeasesPage() {
               variant="contained"
               startIcon={<AddIcon />}
               disabled={vacantRooms.length === 0 || tenants.length === 0}
-              onClick={() => setLeaseDialogOpen(true)}
+              onClick={() => {
+                setPreselectedTenant(null);
+                setLeaseDialogOpen(true);
+              }}
             >
               {t('tenants:newLease')}
             </Button>
@@ -411,11 +508,17 @@ export function TenantsLeasesPage() {
         open={tenantDialogOpen}
         editingTenant={editingTenant}
         buildingId={effectiveBuildingId}
+        hasVacantRooms={vacantRooms.length > 0}
         onClose={() => {
           setTenantDialogOpen(false);
           setEditingTenant(null);
         }}
         onSaved={refreshLeasing}
+        onSavedAndCreateLease={async (savedTenant) => {
+          setPreselectedTenant(savedTenant);
+          setLeaseDialogOpen(true);
+          await refreshLeasing();
+        }}
       />
 
       <TenantDocumentsDialog tenant={docsTenant} onClose={() => setDocsTenant(null)} />
@@ -425,7 +528,11 @@ export function TenantsLeasesPage() {
         vacantRooms={vacantRooms}
         tenants={tenants}
         buildings={buildings}
-        onClose={() => setLeaseDialogOpen(false)}
+        initialTenant={preselectedTenant}
+        onClose={() => {
+          setLeaseDialogOpen(false);
+          setPreselectedTenant(null);
+        }}
         onSaved={refreshLeasing}
       />
 
@@ -439,6 +546,15 @@ export function TenantsLeasesPage() {
         lease={renewTarget}
         onClose={() => setRenewTarget(null)}
         onRenewed={refreshLeasing}
+      />
+
+      <LeaseDetailsDrawer
+        lease={detailsLease}
+        canManage={canTerminate}
+        onClose={() => setDetailsLeaseId(null)}
+        onRenew={(target) => setRenewTarget(target)}
+        onEditBilling={(target) => setBillingTarget(target)}
+        onExportWord={(target) => void handleWordAgreement(target)}
       />
 
       <ConfirmReasonDialog

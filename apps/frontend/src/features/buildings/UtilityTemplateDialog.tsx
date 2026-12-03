@@ -1,4 +1,4 @@
-import { FormControlLabel, Switch } from '@mui/material';
+import { Alert, FormControlLabel, Switch } from '@mui/material';
 import type { UtilityTemplateRecord } from '@rent/shared-types';
 import {
   type CreateUtilityTemplateInput,
@@ -102,7 +102,7 @@ export function UtilityTemplateDialog({
         ...values,
         unitLabel: values.billingMode === 'METERED' ? values.unitLabel || undefined : undefined,
         unitRate: values.billingMode === 'METERED' ? values.unitRate : 0,
-        defaultAmount: values.billingMode === 'METERED' ? 0 : values.defaultAmount,
+        defaultAmount: values.billingMode === 'FIXED' ? values.defaultAmount : 0,
       };
       if (editingUtility) {
         await buildingsService.updateUtility(editingUtility.id, payload);
@@ -162,13 +162,17 @@ export function UtilityTemplateDialog({
             type="number"
           />
         </>
-      ) : (
+      ) : billingMode === 'FIXED' ? (
         <FormTextField
           name="defaultAmount"
           control={control}
           label={t('utilities.form.fixedAmount')}
           type="number"
         />
+      ) : (
+        <Alert severity="info" variant="outlined">
+          {t('utilities.form.variableHint')}
+        </Alert>
       )}
       <Controller
         name="isActive"

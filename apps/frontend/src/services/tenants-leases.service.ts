@@ -68,6 +68,12 @@ export const tenantsLeasesService = {
     });
   },
 
+  deleteDocument(tenantId: string, documentId: string): Promise<{ deleted: true }> {
+    return apiRequest<{ deleted: true }>(`/tenants/${tenantId}/documents/${documentId}`, {
+      method: 'DELETE',
+    });
+  },
+
   listLeases(
     params: {
       page?: number;

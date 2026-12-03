@@ -1,5 +1,7 @@
 import { format, isValid, parseISO } from 'date-fns';
 
+export * from './ethiopian-calendar';
+
 export function formatDisplayDate(input: Date | string, pattern = 'yyyy-MM-dd'): string {
   const date = typeof input === 'string' ? parseISO(input) : input;
   if (!isValid(date)) {

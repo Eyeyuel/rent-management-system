@@ -18,7 +18,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "date-fns": "catalog:"
+    "date-fns": "catalog:",
+    "kenat": "^4.0.3"
   },
   "devDependencies": {
     "tsup": "catalog:",

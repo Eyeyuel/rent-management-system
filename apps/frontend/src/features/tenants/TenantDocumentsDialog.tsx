@@ -1,14 +1,31 @@
 import AttachFileIcon from '@mui/icons-material/AttachFile';
-import { Button, List, ListItem, ListItemText, Stack, Typography } from '@mui/material';
+import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
+import {
+  Button,
+  IconButton,
+  List,
+  ListItem,
+  ListItemText,
+  Stack,
+  Tooltip,
+  Typography,
+} from '@mui/material';
 import type { TenantRecord } from '@rent/shared-types';
 import { formatDisplayDate } from '@rent/shared-utils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChangeEvent } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppDialog, useToast } from '../../components/index.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
 import { openLocalPathViaDesktop } from '../../utils/desktop-files.ts';
+import {
+  ALLOWED_ATTACHMENT_ACCEPT,
+  formatFileSize,
+  MAX_ATTACHMENT_BYTES,
+  readFileAsDataUrl,
+} from '../../utils/file-attachments.ts';
 
 interface TenantDocumentsDialogProps {
   tenant: TenantRecord | null;
@@ -19,6 +36,7 @@ export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialog
   const { t } = useTranslation(['tenants', 'common']);
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const [busy, setBusy] = useState(false);
 
   const docsQuery = useQuery({
     queryKey: queryKeys.tenantDocuments(tenant?.id),
@@ -26,28 +44,53 @@ export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialog
     enabled: Boolean(tenant?.id),
   });
 
-  const handleUploadAttachment = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file || !tenant) return;
+  const handleUploadAttachments = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    if (files.length === 0 || !tenant) return;
 
+    setBusy(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error(t('tenants:toasts.failedReadingFile')));
-        reader.readAsDataURL(file);
-      });
-      await tenantsLeasesService.uploadDocument(tenant.id, {
-        fileName: file.name,
-        base64Data: dataUrl,
-      });
-      showToast(t('tenants:toasts.documentUploaded', { fileName: file.name }), 'success');
-      await queryClient.invalidateQueries({ queryKey: queryKeys.tenantDocuments(tenant.id) });
-      await queryClient.invalidateQueries({ queryKey: ['tenants'] });
+      for (const file of files) {
+        if (file.size === 0 || file.size > MAX_ATTACHMENT_BYTES) {
+          showToast(t('tenants:toasts.fileTooLarge', { fileName: file.name }), 'error');
+          continue;
+        }
+        const dataUrl = await readFileAsDataUrl(file, t('tenants:toasts.failedReadingFile'));
+        await tenantsLeasesService.uploadDocument(tenant.id, {
+          fileName: file.name,
+          base64Data: dataUrl,
+        });
+        showToast(t('tenants:toasts.documentUploaded', { fileName: file.name }), 'success');
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.tenantDocuments(tenant.id) }),
+        queryClient.invalidateQueries({ queryKey: ['tenants'] }),
+      ]);
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('tenants:toasts.uploadFailed'), 'error');
     } finally {
+      setBusy(false);
       event.target.value = '';
+    }
+  };
+
+  const handleDeleteDocument = async (docId: string, fileName: string) => {
+    if (!tenant) return;
+    setBusy(true);
+    try {
+      await tenantsLeasesService.deleteDocument(tenant.id, docId);
+      showToast(t('tenants:toasts.documentDeleted', { fileName }), 'success');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.tenantDocuments(tenant.id) }),
+        queryClient.invalidateQueries({ queryKey: ['tenants'] }),
+      ]);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : t('tenants:toasts.deleteDocumentError'),
+        'error',
+      );
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -61,26 +104,44 @@ export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialog
       actions={<Button onClick={onClose}>{t('common:actions.close')}</Button>}
     >
       <Stack spacing={2} sx={{ pt: 1 }}>
-        <Button variant="outlined" component="label" startIcon={<AttachFileIcon />}>
+        <Button variant="outlined" component="label" startIcon={<AttachFileIcon />} disabled={busy}>
           {t('tenants:form.uploadIdAgreement')}
-          <input type="file" hidden onChange={(e) => void handleUploadAttachment(e)} />
+          <input
+            type="file"
+            hidden
+            multiple
+            accept={ALLOWED_ATTACHMENT_ACCEPT}
+            onChange={(e) => void handleUploadAttachments(e)}
+          />
         </Button>
         <List dense>
           {docs.map((doc) => (
             <ListItem
               key={doc.id}
               secondaryAction={
-                <Button
-                  size="small"
-                  onClick={() => void openLocalPathViaDesktop(doc.storedPath, showToast)}
-                >
-                  {t('common:actions.open')}
-                </Button>
+                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+                  <Button
+                    size="small"
+                    onClick={() => void openLocalPathViaDesktop(doc.storedPath, showToast)}
+                  >
+                    {t('common:actions.open')}
+                  </Button>
+                  <Tooltip title={t('tenants:tooltips.deleteDocument')}>
+                    <IconButton
+                      size="small"
+                      color="error"
+                      disabled={busy}
+                      onClick={() => void handleDeleteDocument(doc.id, doc.fileName)}
+                    >
+                      <DeleteOutlineOutlinedIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                </Stack>
               }
             >
               <ListItemText
                 primary={doc.fileName}
-                secondary={`${Math.round(doc.sizeBytes / 1024)} KB • ${formatDisplayDate(doc.createdAt)}`}
+                secondary={`${formatFileSize(doc.sizeBytes)} • ${formatDisplayDate(doc.createdAt)}`}
               />
             </ListItem>
           ))}

@@ -15,7 +15,7 @@ export const buildingsEn = {
   sqmUnit: 'm²',
   roomSizeValue: '{{size}} m²',
   noRoomsTitle: 'No rooms yet',
-  noRoomsDesc: 'Add a building first, then register rooms with floor and rate details.',
+  noRoomsDesc: 'Register rooms with floor, size, and monthly rate details for this building.',
   columns: {
     building: 'Building',
     roomNumber: 'Room #',
@@ -135,6 +135,8 @@ export const buildingsEn = {
       category: 'Charge Category',
       billingMode: 'Billing Method',
       fixedAmount: 'Default Monthly Amount (ETB)',
+      variableHint:
+        'No fixed amount is set here. Because Variable Monthly Bills change by month and by room, you will enter each room’s amount individually when running Generate Charges.',
       unitLabel: 'Meter Unit Label',
       unitLabelHelper: 'e.g. kWh, m³',
       unitRate: 'Rate per Unit (ETB)',

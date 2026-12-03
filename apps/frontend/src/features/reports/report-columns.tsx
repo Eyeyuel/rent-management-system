@@ -6,13 +6,14 @@ import type {
   ExpenseLedgerRow,
   ExpenseStatementRow,
   InvoiceTaxDetailRow,
+  LeaseRenewalHistoryRow,
   OccupancyReportRow,
   OverdueBalanceRow,
   TenantRosterRow,
   UnitPerformanceRow,
   UtilityUsageReportRow,
 } from '@rent/shared-types';
-import { formatDisplayDate } from '@rent/shared-utils';
+import { formatDisplayDate, formatDualCalendarDate } from '@rent/shared-utils';
 import type { TFunction } from 'i18next';
 import { StatusChip, type DataTableColumn } from '../../components/index.ts';
 
@@ -561,7 +562,26 @@ export function buildTenantRosterColumns(
         return `${r.buildingName} · F${r.floor} #${r.roomNumber}${area}`;
       },
     },
-    { accessorKey: 'leaseNumber', header: t('columns.lease') },
+    {
+      accessorKey: 'leaseNumber',
+      header: t('columns.lease'),
+      cell: (i) => {
+        const r = i.row.original;
+        return (
+          <Stack spacing={0.25}>
+            <Typography variant="body2">{r.leaseNumber}</Typography>
+            {r.renewalCount > 0 ? (
+              <Chip
+                size="small"
+                variant="outlined"
+                color="secondary"
+                label={t('columns.renewalsBadge', { count: r.renewalCount })}
+              />
+            ) : null}
+          </Stack>
+        );
+      },
+    },
     {
       accessorKey: 'leaseStatus',
       header: t('columns.leaseStatus'),
@@ -570,6 +590,26 @@ export function buildTenantRosterColumns(
     {
       accessorKey: 'monthlyRentCents',
       header: t('columns.monthlyRent'),
+      align: 'right',
+      cell: (i) => {
+        const r = i.row.original;
+        return (
+          <Stack spacing={0}>
+            <Typography variant="body2">{formatMoney(r.monthlyRentCents)}</Typography>
+            {r.renewalCount > 0 ? (
+              <Typography variant="caption" color="text.secondary">
+                {t('columns.initialRentShort', {
+                  amount: formatMoney(r.initialMonthlyRentCents),
+                })}
+              </Typography>
+            ) : null}
+          </Stack>
+        );
+      },
+    },
+    {
+      accessorKey: 'totalBilledCents',
+      header: t('columns.billed'),
       align: 'right',
       cell: (i) => formatMoney(i.getValue<number>()),
     },
@@ -582,7 +622,108 @@ export function buildTenantRosterColumns(
     {
       accessorKey: 'leaseEndDate',
       header: t('columns.leaseEnd'),
+      cell: (i) => {
+        const dual = formatDualCalendarDate(i.getValue<string>(), 'en');
+        return (
+          <Stack spacing={0}>
+            <Typography variant="body2">{dual.gc}</Typography>
+            {dual.ec ? (
+              <Typography variant="caption" color="text.secondary">
+                {dual.ec} EC
+              </Typography>
+            ) : null}
+          </Stack>
+        );
+      },
+    },
+    {
+      id: 'agreement',
+      header: t('columns.wordNotice'),
+      enableSorting: false,
+      cell: (info) => (
+        <Button
+          size="small"
+          startIcon={<DescriptionOutlinedIcon />}
+          onClick={() => onLeaseAgreementWord(info.row.original.leaseId)}
+        >
+          {t('columns.wordAgreementButton')}
+        </Button>
+      ),
+    },
+  ];
+}
+
+export function buildLeaseRenewalHistoryColumns(
+  onLeaseAgreementWord: (leaseId: string) => void,
+  t: TFunction<'reports'>,
+  formatMoney: FormatMoneyFn,
+): Array<DataTableColumn<LeaseRenewalHistoryRow, unknown>> {
+  return [
+    { accessorKey: 'leaseNumber', header: t('columns.lease') },
+    {
+      accessorKey: 'tenantName',
+      header: t('columns.tenant'),
+      truncate: true,
+      maxWidth: 155,
+    },
+    {
+      accessorKey: 'buildingName',
+      header: t('columns.unit'),
+      truncate: true,
+      maxWidth: 165,
+      cell: (i) => {
+        const r = i.row.original;
+        return `${r.buildingName} · F${r.floor} #${r.roomNumber}`;
+      },
+    },
+    {
+      accessorKey: 'renewedAt',
+      header: t('columns.renewedOn'),
       cell: (i) => formatDisplayDate(i.getValue<string>()),
+    },
+    {
+      accessorKey: 'newEndDate',
+      header: t('columns.extendedTerm'),
+      cell: (i) => {
+        const r = i.row.original;
+        return `${formatDisplayDate(r.previousEndDate)} → ${formatDisplayDate(r.newEndDate)}`;
+      },
+    },
+    {
+      accessorKey: 'previousMonthlyRentCents',
+      header: t('columns.previousRent'),
+      align: 'right',
+      cell: (i) => formatMoney(i.getValue<number>()),
+    },
+    {
+      accessorKey: 'newMonthlyRentCents',
+      header: t('columns.newRent'),
+      align: 'right',
+      cell: (i) => formatMoney(i.getValue<number>()),
+    },
+    {
+      accessorKey: 'rentChangeCents',
+      header: t('columns.rentChange'),
+      align: 'right',
+      cell: (i) => {
+        const delta = i.getValue<number>();
+        if (delta === 0) return '—';
+        return (
+          <Chip
+            size="small"
+            variant="outlined"
+            color={delta > 0 ? 'info' : 'warning'}
+            label={`${delta > 0 ? '+' : '-'}${formatMoney(Math.abs(delta))}`}
+          />
+        );
+      },
+    },
+    {
+      accessorKey: 'notes',
+      header: t('columns.renewalNotes'),
+      truncate: true,
+      maxWidth: 180,
+      cell: (i) => i.getValue<string | null>() ?? '—',
     },
     {
       id: 'agreement',

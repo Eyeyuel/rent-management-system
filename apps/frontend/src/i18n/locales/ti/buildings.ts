@@ -18,7 +18,7 @@ export const buildingsTi: DeepWidenString<typeof buildingsEn> = {
   sqmUnit: 'm²',
   roomSizeValue: '{{size}} m²',
   noRoomsTitle: 'ክሳብ ሕጂ ክፍልታት የለዉን',
-  noRoomsDesc: 'ቅድም ህንጻ ወስኽ፣ ድሕሪኡ ክፍልታት ምስ ደርብን ዋጋን መዝግብ።',
+  noRoomsDesc: 'ነዚ ህንጻ ክፍልታት ምስ ደርቢ፣ ስፍሓትን ወርሓዊ ዋጋን መዝግብ።',
   columns: {
     building: 'ህንጻ',
     roomNumber: 'ቁጽሪ ክፍሊ',
@@ -136,6 +136,8 @@ export const buildingsTi: DeepWidenString<typeof buildingsEn> = {
       category: 'ምድብ ክፍሊት',
       billingMode: 'ኣገባብ ክፍሊት',
       fixedAmount: 'ነባሪ ወርሓዊ መጠን (ብር)',
+      variableHint:
+        'ኣብዚ ቀዋሚ መጠን ኣይምላእን። ተለዋዋጢ ወርሓዊ ሒሳብ ብወርሕን ብክፍልን ስለዝፈላለ፣ ኣብ Payments & Ledger ውሽጢ Generate Charges ክተካይዱ ከለኹም ናይ ነፍሲ ወከፍ ክፍሊ መጠን ብዝተናጸለ ተእትዉ።',
       unitLabel: 'ስም መለኪዒ ቆጻሪ',
       unitLabelHelper: 'ንምሳሌ፡ kWh፣ m³',
       unitRate: 'ዋጋ ንሓደ መለኪዒ (ብር)',

@@ -5,6 +5,8 @@ import type {
   ExpenseLedgerRow,
   ExpenseStatementRow,
   InvoiceTaxDetailRow,
+  LeaseRenewalHistoryRow,
+  LeaseRenewalRecord,
   OccupancyReportRow,
   OverdueBalanceRow,
   ReportAppliedFilters,
@@ -42,17 +44,25 @@ export interface LeaseNoticeData {
   floor: number;
   sizeSqm: number | null;
   tenantName: string;
+  tenantAmharicName?: string | null;
+  tenantBrandName?: string | null;
+  tenantTinNumber?: string | null;
+  tenantContactPerson?: string | null;
   tenantPhone: string;
+  tenantSecondaryPhone?: string | null;
   tenantEmail: string | null;
   tenantIdNumber: string | null;
   startDate: string;
   endDate: string;
+  initialEndDate?: string;
   monthlyRentCents: number;
+  initialMonthlyRentCents?: number;
   depositCents: number;
   billingDay: number;
   vatEnabled: boolean;
   withholdingRateBps: number;
   utilities: LeaseNoticeUtilityItem[];
+  renewals?: LeaseRenewalRecord[];
   totalChargedCents: number;
   totalPaidCents: number;
   balanceCents: number;
@@ -283,6 +293,10 @@ export class ReportDataService {
             where: { isEnabled: true },
             select: { id: true, billingMode: true, unitLabel: true },
           },
+          renewals: {
+            include: { performedBy: { select: { fullName: true, username: true } } },
+            orderBy: { renewedAt: 'asc' },
+          },
           charges: {
             where: { status: { not: 'VOID' } },
             include: {
@@ -502,6 +516,7 @@ export class ReportDataService {
     const invoiceTaxDetails: InvoiceTaxDetailRow[] = [];
     const overdueBalances: OverdueBalanceRow[] = [];
     const tenantRoster: TenantRosterRow[] = [];
+    const leaseRenewals: LeaseRenewalHistoryRow[] = [];
 
     interface RawStatementEvent {
       entryId: string;
@@ -529,6 +544,37 @@ export class ReportDataService {
       const totalPaidAll = lease.payments.reduce((sum, p) => sum + p.amountCents, 0);
       const balanceCents = totalChargedAll - totalPaidAll;
 
+      const firstRenewal = lease.renewals[0];
+      const initialMonthlyRentCents =
+        firstRenewal?.previousMonthlyRentCents ?? lease.monthlyRentCents;
+      const initialEndDate = (firstRenewal?.previousEndDate ?? lease.endDate).toISOString();
+
+      for (const renewal of lease.renewals) {
+        leaseRenewals.push({
+          renewalId: renewal.id,
+          leaseId: lease.id,
+          leaseNumber: lease.leaseNumber,
+          buildingId: lease.room.buildingId,
+          buildingCode: lease.room.building.code,
+          buildingName: lease.room.building.name,
+          floor: lease.room.floor,
+          roomNumber: lease.room.roomNumber,
+          sizeSqm: lease.room.sizeSqm,
+          tenantId: lease.tenantId,
+          tenantName: lease.tenant.fullName,
+          tenantPhone: lease.tenant.phone,
+          leaseStartDate: lease.startDate.toISOString(),
+          previousEndDate: renewal.previousEndDate.toISOString(),
+          newEndDate: renewal.newEndDate.toISOString(),
+          previousMonthlyRentCents: renewal.previousMonthlyRentCents,
+          newMonthlyRentCents: renewal.newMonthlyRentCents,
+          rentChangeCents: renewal.newMonthlyRentCents - renewal.previousMonthlyRentCents,
+          renewedAt: renewal.renewedAt.toISOString(),
+          notes: renewal.notes,
+          performedByName: renewal.performedBy?.fullName ?? renewal.performedBy?.username ?? null,
+        });
+      }
+
       const showInRoster = filter.leaseStatus ? true : lease.status === 'ACTIVE';
       if (showInRoster) {
         tenantRoster.push({
@@ -546,10 +592,15 @@ export class ReportDataService {
           leaseStatus: lease.status,
           startDate: lease.startDate.toISOString(),
           leaseEndDate: lease.endDate.toISOString(),
+          initialEndDate,
           monthlyRentCents: lease.monthlyRentCents,
+          initialMonthlyRentCents,
+          renewalCount: lease.renewals.length,
           vatEnabled: lease.vatEnabled,
           withholdingRateBps: lease.withholdingRateBps,
           utilityCount: lease.utilities.length,
+          totalBilledCents: totalChargedAll,
+          totalPaidCents: totalPaidAll,
           balanceCents,
         });
       }
@@ -761,6 +812,7 @@ export class ReportDataService {
     });
 
     overdueBalances.sort((a, b) => b.overdueAmountCents - a.overdueAmountCents);
+    leaseRenewals.sort((a, b) => b.renewedAt.localeCompare(a.renewedAt));
 
     const expenseByCategory = new Map<string, { count: number; totalCents: number }>();
     const expenseEntries: ExpenseLedgerRow[] = expenses.map((exp) => {
@@ -850,6 +902,7 @@ export class ReportDataService {
       expenseSummary,
       expenseEntries,
       tenantRoster,
+      leaseRenewals,
     };
   }
 
@@ -862,6 +915,10 @@ export class ReportDataService {
         utilities: {
           where: { isEnabled: true },
           orderBy: { name: 'asc' },
+        },
+        renewals: {
+          include: { performedBy: { select: { fullName: true, username: true } } },
+          orderBy: { renewedAt: 'asc' },
         },
         charges: {
           where: { status: { not: 'VOID' } },
@@ -906,12 +963,22 @@ export class ReportDataService {
       floor: lease.room.floor,
       sizeSqm: lease.room.sizeSqm,
       tenantName: lease.tenant.fullName,
+      tenantAmharicName: lease.tenant.amharicName,
+      tenantBrandName: lease.tenant.brandName,
+      tenantTinNumber: lease.tenant.tinNumber,
+      tenantContactPerson: lease.tenant.contactPerson,
       tenantPhone: lease.tenant.phone,
+      tenantSecondaryPhone: lease.tenant.secondaryPhone,
       tenantEmail: lease.tenant.email,
       tenantIdNumber: lease.tenant.idNumber,
       startDate: lease.startDate.toISOString().slice(0, 10),
       endDate: lease.endDate.toISOString().slice(0, 10),
+      initialEndDate: (lease.renewals[0]?.previousEndDate ?? lease.endDate)
+        .toISOString()
+        .slice(0, 10),
       monthlyRentCents: lease.monthlyRentCents,
+      initialMonthlyRentCents:
+        lease.renewals[0]?.previousMonthlyRentCents ?? lease.monthlyRentCents,
       depositCents: lease.depositCents,
       billingDay: lease.billingDay,
       vatEnabled: lease.vatEnabled,
@@ -923,6 +990,19 @@ export class ReportDataService {
         fixedAmountCents: u.fixedAmountCents,
         unitLabel: u.unitLabel,
         unitRateCents: u.unitRateCents,
+      })),
+      renewals: lease.renewals.map((r) => ({
+        id: r.id,
+        leaseId: r.leaseId,
+        previousEndDate: r.previousEndDate.toISOString(),
+        newEndDate: r.newEndDate.toISOString(),
+        previousMonthlyRentCents: r.previousMonthlyRentCents,
+        newMonthlyRentCents: r.newMonthlyRentCents,
+        rentChangeCents: r.newMonthlyRentCents - r.previousMonthlyRentCents,
+        notes: r.notes,
+        performedByUserId: r.performedByUserId,
+        performedByName: r.performedBy?.fullName ?? r.performedBy?.username ?? null,
+        renewedAt: r.renewedAt.toISOString(),
       })),
       totalChargedCents,
       totalPaidCents,

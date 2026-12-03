@@ -209,7 +209,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .expect(200);
     expect((restoredRoomRes.body as RoomRecord).sizeSqm).toBe(78.5);
 
-    // 2. Tenant & Document Upload
+    // 2. Tenant & Document Upload (including business fields & delete cleanup)
     const tenantRes = await request(server)
       .post('/tenants')
       .set(API_HEADERS.appToken, appToken)
@@ -217,13 +217,29 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .send({
         buildingId: building.id,
         fullName: 'Abebe Kebede',
+        amharicName: 'አበበ ከበደ',
+        brandName: 'Abebe Trading PLC',
+        tinNumber: 'TIN-778899',
+        contactPerson: 'Mekdes Abebe',
         phone: '+251911223344',
+        secondaryPhone: '+251922334455',
         email: 'abebe@example.com',
         idNumber: 'ETH-8899',
+        notes: 'Ground floor corner tenant',
       })
       .expect(201);
     const tenant = tenantRes.body as TenantRecord;
     expect(tenant.buildingId).toBe(building.id);
+    expect(tenant.brandName).toBe('Abebe Trading PLC');
+    expect(tenant.tinNumber).toBe('TIN-778899');
+    expect(tenant.secondaryPhone).toBe('+251922334455');
+
+    const tinSearchRes = await request(server)
+      .get('/tenants?search=TIN-778899')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    expect((tinSearchRes.body as PaginatedResult<TenantRecord>).items).toHaveLength(1);
 
     const docRes = await request(server)
       .post(`/tenants/${tenant.id}/documents`)
@@ -236,6 +252,25 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .expect(201);
     const doc = docRes.body as TenantDocumentRecord;
     expect(fs.existsSync(doc.storedPath)).toBe(true);
+
+    const tempDocRes = await request(server)
+      .post(`/tenants/${tenant.id}/documents`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        fileName: 'temp-note.txt',
+        base64Data: Buffer.from('Temporary note').toString('base64'),
+      })
+      .expect(201);
+    const tempDoc = tempDocRes.body as TenantDocumentRecord;
+    expect(fs.existsSync(tempDoc.storedPath)).toBe(true);
+
+    await request(server)
+      .delete(`/tenants/${tenant.id}/documents/${tempDoc.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    expect(fs.existsSync(tempDoc.storedPath)).toBe(false);
 
     // 3. Lease Creation -> Room becomes OCCUPIED -> Double lease blocked -> Renewal works
     const leaseRes = await request(server)
@@ -277,12 +312,26 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       })
       .expect(409);
 
-    await request(server)
+    const renewRes = await request(server)
       .post(`/leases/${lease.id}/renew`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${staffToken}`)
-      .send({ newEndDate: '2027-06-30', newMonthlyRent: 27000 })
+      .send({
+        newEndDate: '2027-06-30',
+        newMonthlyRent: 27000,
+        notes: 'Annual adjustment on renewal',
+      })
       .expect(200);
+    const renewedLease = renewRes.body as LeaseRecord;
+    expect(renewedLease.initialMonthlyRentCents).toBe(2_500_000);
+    expect(renewedLease.monthlyRentCents).toBe(2_700_000);
+    expect(renewedLease.renewals).toHaveLength(1);
+    expect(renewedLease.renewals[0]).toMatchObject({
+      previousMonthlyRentCents: 2_500_000,
+      newMonthlyRentCents: 2_700_000,
+      rentChangeCents: 200_000,
+      notes: 'Annual adjustment on renewal',
+    });
 
     // Revert rent rate back via renewal or keep 27,000 for charges generation
     // 4. Finance: Charges, Payments, Staff forbidden from reversal, Accountant reverses, Expenses & Void
@@ -400,6 +449,52 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     const overview = overviewRes.body as ReportsOverview;
     expect(overview.occupancy[0]?.occupiedRooms).toBe(1);
     expect(overview.overdueBalances[0]?.leaseId).toBe(lease.id);
+    expect(overview.tenantRoster[0]).toMatchObject({
+      leaseId: lease.id,
+      initialMonthlyRentCents: 2_500_000,
+      monthlyRentCents: 2_700_000,
+      renewalCount: 1,
+      totalBilledCents: 2_700_000,
+      totalPaidCents: 0,
+      balanceCents: 2_700_000,
+    });
+    expect(overview.leaseRenewals).toHaveLength(1);
+    expect(overview.leaseRenewals[0]).toMatchObject({
+      leaseId: lease.id,
+      previousMonthlyRentCents: 2_500_000,
+      newMonthlyRentCents: 2_700_000,
+      rentChangeCents: 200_000,
+      notes: 'Annual adjustment on renewal',
+    });
+
+    const rosterExcelRes = await request(server)
+      .post('/reports/export-excel')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({ kind: 'tenant-roster', month: '2026-10' })
+      .expect(200);
+    const rosterExcel = rosterExcelRes.body as GeneratedDocumentResult;
+    const { default: ExcelJS } = await import('exceljs');
+    const rosterWorkbook = new ExcelJS.Workbook();
+    await rosterWorkbook.xlsx.readFile(rosterExcel.filePath);
+    expect(rosterWorkbook.worksheets).toHaveLength(2);
+    const renewalsSheet = rosterWorkbook.worksheets[1]!;
+    expect(renewalsSheet.name).toContain('Lease Renewal');
+    const lastRow = renewalsSheet.lastRow!;
+    // Previous Rent (col 8) & New Rent (col 9) must not sum stacked snapshots; Rent Change (col 10) uses SUM
+    expect(lastRow.getCell(8).value).toBe('');
+    expect(lastRow.getCell(9).value).toBe('');
+    expect(lastRow.getCell(10).value).toHaveProperty('formula');
+
+    const rosterPdfRes = await request(server)
+      .post('/reports/export-pdf-html')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({ kind: 'tenant-roster', month: '2026-10' })
+      .expect(200);
+    expect((rosterPdfRes.body as PdfTemplatePayload).html).toContain(
+      'Annual adjustment on renewal',
+    );
 
     const domainExcel = await request(server)
       .post('/reports/export-excel')

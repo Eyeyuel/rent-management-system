@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { BRAND_THEME_COLORS } from '@rent/shared-config';
 import type { AppLanguage, GeneratedDocumentResult } from '@rent/shared-types';
-import { formatCents } from '@rent/shared-utils';
+import { formatCents, formatDualCalendarDate } from '@rent/shared-utils';
 import {
   BorderStyle,
   Document,
@@ -184,28 +184,92 @@ export class WordDocumentService {
     const intlLocale = getIntlLocale(locale);
     const [cov1, cov2, cov3] = dict.word.covenants(data.billingDay);
 
+    const formatDualShort = (iso: string): string => {
+      const dual = formatDualCalendarDate(iso, locale);
+      return dual.ec ? `${dual.gc} (${dual.ec} EC)` : iso.slice(0, 10);
+    };
+    const formattedStart = formatDualShort(data.startDate);
+    const formattedEnd = formatDualShort(data.endDate);
+    const renewals = data.renewals ?? [];
+
+    const termRows: [string, string][] = [
+      [dict.word.leaseNumber, data.leaseNumber],
+      [dict.word.buildingAddress, `${data.buildingName} (${data.buildingAddress})`],
+      [
+        dict.word.premisesRoom,
+        `${dict.roomPrefix} ${data.roomNumber} (${dict.word.floorLabel(data.floor, data.roomType, data.sizeSqm)})`,
+      ],
+      [dict.word.tenantName, data.tenantName],
+    ];
+    if (data.tenantAmharicName) {
+      termRows.push([dict.word.tenantAmharicName, data.tenantAmharicName]);
+    }
+    if (data.tenantBrandName) {
+      termRows.push([dict.word.tenantBrandName, data.tenantBrandName]);
+    }
+    if (data.tenantTinNumber) {
+      termRows.push([dict.word.tenantTinNumber, data.tenantTinNumber]);
+    }
+    if (data.tenantContactPerson) {
+      termRows.push([dict.word.tenantContactPerson, data.tenantContactPerson]);
+    }
+    termRows.push(
+      [
+        dict.word.tenantPhone,
+        data.tenantSecondaryPhone
+          ? `${data.tenantPhone} / ${data.tenantSecondaryPhone}`
+          : data.tenantPhone,
+      ],
+      [dict.word.idPassportRef, data.tenantIdNumber ?? dict.word.idOnFile],
+      [dict.word.leaseTerm, dict.word.leaseTermRange(formattedStart, formattedEnd)],
+      ...(renewals.length > 0 && data.initialMonthlyRentCents !== undefined
+        ? [
+            [
+              dict.word.initialMonthlyRent,
+              formatCents(data.initialMonthlyRentCents, 'ETB', intlLocale),
+            ] as [string, string],
+          ]
+        : []),
+      [dict.word.monthlyRent, formatCents(data.monthlyRentCents, 'ETB', intlLocale)],
+      [dict.word.taxTermsLabel, dict.word.taxTermsValue(data.vatEnabled, data.withholdingRateBps)],
+      [dict.word.securityDeposit, formatCents(data.depositCents, 'ETB', intlLocale)],
+      [dict.word.monthlyBillingDay, dict.word.billingDayText(data.billingDay)],
+    );
+
     const termsTable = buildParagraphTable(
       [dict.word.contractTermHeader, dict.word.valueHeader],
-      [
-        [dict.word.leaseNumber, data.leaseNumber],
-        [dict.word.buildingAddress, `${data.buildingName} (${data.buildingAddress})`],
-        [
-          dict.word.premisesRoom,
-          `${dict.roomPrefix} ${data.roomNumber} (${dict.word.floorLabel(data.floor, data.roomType, data.sizeSqm)})`,
-        ],
-        [dict.word.tenantName, data.tenantName],
-        [dict.word.tenantPhone, data.tenantPhone],
-        [dict.word.idPassportRef, data.tenantIdNumber ?? dict.word.idOnFile],
-        [dict.word.leaseTerm, dict.word.leaseTermRange(data.startDate, data.endDate)],
-        [dict.word.monthlyRent, formatCents(data.monthlyRentCents, 'ETB', intlLocale)],
-        [
-          dict.word.taxTermsLabel,
-          dict.word.taxTermsValue(data.vatEnabled, data.withholdingRateBps),
-        ],
-        [dict.word.securityDeposit, formatCents(data.depositCents, 'ETB', intlLocale)],
-        [dict.word.monthlyBillingDay, dict.word.billingDayText(data.billingDay)],
-      ],
+      termRows,
     );
+
+    const renewalSection: Array<Paragraph | Table> = [];
+    if (renewals.length > 0) {
+      renewalSection.push(
+        new Paragraph({
+          text: dict.word.renewalHistoryHeading,
+          heading: HeadingLevel.HEADING_2,
+          spacing: { before: 180, after: 80 },
+        }),
+        buildParagraphTable(
+          [...dict.word.renewalHistoryHeaders],
+          renewals.map((r) => {
+            const deltaFormatted =
+              r.rentChangeCents === 0
+                ? '—'
+                : `${r.rentChangeCents > 0 ? '+' : '-'}${formatCents(Math.abs(r.rentChangeCents), 'ETB', intlLocale)}`;
+            return [
+              formatDualShort(r.renewedAt),
+              dict.word.leaseTermRange(
+                formatDualShort(r.previousEndDate),
+                formatDualShort(r.newEndDate),
+              ),
+              formatCents(r.previousMonthlyRentCents, 'ETB', intlLocale),
+              `${formatCents(r.newMonthlyRentCents, 'ETB', intlLocale)} (${deltaFormatted})`,
+              r.notes ?? '—',
+            ];
+          }),
+        ),
+      );
+    }
 
     const utilitiesSection: Array<Paragraph | Table> = [
       new Paragraph({
@@ -251,6 +315,7 @@ export class WordDocumentService {
             ),
             new Paragraph({ text: '' }),
             termsTable,
+            ...renewalSection,
             ...utilitiesSection,
             new Paragraph({
               text: dict.word.covenantsHeading,

@@ -74,6 +74,8 @@ export const reportsAm: DeepWidenString<typeof reportsEn> = {
     roomPerformance: 'ክፍሎች እና ወለሎች',
     expenseLedger: 'የወጪ ደረሰኞች',
     expenseCategories: 'በምድብ',
+    tenantRoster: 'የተከራዮች ዝርዝር',
+    leaseRenewals: 'የውል እድሳት ታሪክ ({{count}})',
   },
   statuses: {
     CHARGE: 'ደረሰኝ',
@@ -174,5 +176,13 @@ export const reportsAm: DeepWidenString<typeof reportsEn> = {
     receiptRef: 'ደረሰኝ ቁ.',
     leaseStatus: 'የውል ሁኔታ',
     taxTerms: 'ግብር',
+    renewalsBadge: '{{count}} እድሳት(ቶች)',
+    initialRentShort: 'መነሻ: {{amount}}',
+    renewedOn: 'የታደሰበት ቀን',
+    extendedTerm: 'የተራዘመ ጊዜ',
+    previousRent: 'ቀዳሚ ኪራይ',
+    newRent: 'አዲስ ኪራይ',
+    rentChange: 'የኪራይ ለውጥ',
+    renewalNotes: 'ማስታወሻ',
   },
 };

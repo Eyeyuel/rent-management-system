@@ -69,4 +69,13 @@ export class TenantsController {
   ): Promise<TenantDocumentRecord> {
     return this.tenantsService.uploadDocument(id, body, user.id);
   }
+
+  @Delete(':id/documents/:docId')
+  deleteDocument(
+    @Param('id') id: string,
+    @Param('docId') docId: string,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<{ deleted: true }> {
+    return this.tenantsService.deleteDocument(id, docId, user.id);
+  }
 }

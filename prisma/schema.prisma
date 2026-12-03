@@ -95,6 +95,7 @@ model User {
   uploadedDocuments TenantDocument[]
   recordedPayments  PaymentEntry[]
   recordedExpenses  Expense[]
+  leaseRenewals     LeaseRenewal[]
 }
 
 model Session {
@@ -200,7 +201,12 @@ model Tenant {
   id               String    @id @default(cuid())
   buildingId       String
   fullName         String
+  amharicName      String?
+  brandName        String?
+  tinNumber        String?
+  contactPerson    String?
   phone            String
+  secondaryPhone   String?
   email            String?
   idNumber         String?
   emergencyContact String?
@@ -260,10 +266,29 @@ model Lease {
   charges   RentCharge[]
   payments  PaymentEntry[]
   utilities LeaseUtilityConfig[]
+  renewals  LeaseRenewal[]
 
   @@index([roomId])
   @@index([tenantId])
   @@index([status])
+}
+
+model LeaseRenewal {
+  id                       String   @id @default(cuid())
+  leaseId                  String
+  previousEndDate          DateTime
+  newEndDate               DateTime
+  previousMonthlyRentCents Int
+  newMonthlyRentCents      Int
+  notes                    String?
+  performedByUserId        String?
+  renewedAt                DateTime @default(now())
+
+  lease       Lease @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+  performedBy User? @relation(fields: [performedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([leaseId])
+  @@index([renewedAt])
 }
 
 model LeaseUtilityConfig {

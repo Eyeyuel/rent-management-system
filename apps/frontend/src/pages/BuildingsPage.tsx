@@ -242,29 +242,17 @@ export function BuildingsPage() {
         subtitle={t('buildings:subtitle')}
         actions={
           canManage ? (
-            <>
-              <Button
-                variant="outlined"
-                startIcon={<AddIcon />}
-                onClick={() => {
-                  setEditingBuilding(null);
-                  setBuildingDialogOpen(true);
-                }}
-              >
-                {t('buildings:addBuilding')}
-              </Button>
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                disabled={buildings.length === 0}
-                onClick={() => {
-                  setEditingRoom(null);
-                  setRoomDialogOpen(true);
-                }}
-              >
-                {t('buildings:addRoom')}
-              </Button>
-            </>
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              disabled={buildings.length === 0}
+              onClick={() => {
+                setEditingRoom(null);
+                setRoomDialogOpen(true);
+              }}
+            >
+              {t('buildings:addRoom')}
+            </Button>
           ) : undefined
         }
       />
