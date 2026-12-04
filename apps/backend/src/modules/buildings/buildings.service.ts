@@ -67,10 +67,10 @@ export class BuildingsService {
   }
 
   async createBuilding(input: CreateBuildingInput, actorId: string): Promise<BuildingRecord> {
-    const existing = await this.prisma.building.findUnique({
-      where: { code: input.code },
+    const existing = await this.prisma.building.findFirst({
+      where: { code: input.code, deletedAt: null },
     });
-    if (existing && !existing.deletedAt) {
+    if (existing) {
       throw new ConflictException(`Building code "${input.code}" already exists`);
     }
 
@@ -129,7 +129,9 @@ export class BuildingsService {
     }
 
     if (input.code && input.code !== existing.code) {
-      const clash = await this.prisma.building.findUnique({ where: { code: input.code } });
+      const clash = await this.prisma.building.findFirst({
+        where: { code: input.code, deletedAt: null, NOT: { id } },
+      });
       if (clash) {
         throw new ConflictException(`Building code "${input.code}" is already in use`);
       }
@@ -212,7 +214,7 @@ export class BuildingsService {
       },
     });
     if (activeLeases > 0) {
-      throw new ConflictException('Cannot archive a building that still has active leases');
+      throw new ConflictException('Cannot delete a building that still has active leases');
     }
 
     const now = new Date();
@@ -505,7 +507,7 @@ export class BuildingsService {
       where: { roomId: id, status: 'ACTIVE', deletedAt: null },
     });
     if (activeLeases > 0) {
-      throw new ConflictException('Cannot archive a room with an active lease');
+      throw new ConflictException('Cannot delete a room with an active lease');
     }
 
     await this.prisma.$transaction(async (tx) => {

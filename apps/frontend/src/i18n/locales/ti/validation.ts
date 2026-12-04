@@ -47,7 +47,7 @@ export const validationTi: DeepWidenString<typeof validationEn> = {
     'Category is required': 'ምድብ የድሊ እዩ',
     'Expense amount must be positive': 'መጠን ወጻኢ ካብ 0 ክዓቢ ኣለዎ',
     'Expense date is required': 'ዕለት ወጻኢ የድሊ እዩ',
-    'Void reason is required': 'ምኽንያት ምስራዝ የድሊ እዩ',
+    'Void reason is required': 'ምኽንያት ምፍራስ የድሊ እዩ',
     'Lease ID is required': 'መለለዪ ውዕል የድሊ እዩ',
     'Backup file path is required': 'መንገዲ ፋይል መጠባበቒ የድሊ እዩ',
     'Utility name is required': 'ስም መገልገሊ የድሊ እዩ',

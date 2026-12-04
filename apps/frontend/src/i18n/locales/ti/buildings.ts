@@ -46,21 +46,30 @@ export const buildingsTi: DeepWidenString<typeof buildingsEn> = {
     viewRoom: 'ዝርዝር ክፍሊ ርአ',
     viewRoomAria: 'ዝርዝር ክፍሊ {{roomNumber}} ርአ',
     editRoom: 'ክፍሊ ኣርትዕ',
-    archiveRoom: 'ክፍሊ ናብ መዝገብ ኣእቱ',
+    deleteRoom: 'ክፍሊ ደምስስ',
     editBuilding: 'ህንጻ ኣርትዕ',
-    archiveBuilding: 'ህንጻ ናብ መዝገብ ኣእቱ',
+    deleteBuilding: 'ህንጻ ደምስስ',
   },
   toasts: {
-    archivedBuilding: '{{name}} ናብ መዝገብ ኣትዩ',
-    archiveBuildingError: 'ህንጻ ናብ መዝገብ ምእታው ኣይተኻእለን',
-    archivedRoom: 'ክፍሊ {{roomNumber}} ናብ መዝገብ ኣትዩ',
-    archiveRoomError: 'ክፍሊ ናብ መዝገብ ምእታው ኣይተኻእለን',
+    deletedBuilding: '{{name}} ተደምሲሱ',
+    deleteBuildingError: 'ህንጻ ምድምሳስ ኣይተኻእለን',
+    deletedRoom: 'ክፍሊ {{roomNumber}} ተደምሲሱ',
+    deleteRoomError: 'ክፍሊ ምድምሳስ ኣይተኻእለን',
     buildingAdded: 'ህንጻ ተወሲኹ',
     buildingUpdated: 'ህንጻ ተዘሚኑ',
     buildingSaveError: 'ህንጻ ምዕቃብ ኣይተኻእለን',
     roomAdded: 'ክፍሊ ተወሲኹ',
     roomUpdated: 'ክፍሊ ተዘሚኑ',
     roomSaveError: 'ክፍሊ ምዕቃብ ኣይተኻእለን',
+  },
+  deleteConfirm: {
+    buildingTitle: 'ህንጻ ደምስስ',
+    buildingDescription: 'እዚ ነቲ ህንጻ ካብ ንጡፋት ዝርዝራት የውጽኦ፤ ናይ ቀደም ውዕላት ክራይ፣ ደረሰኛትን መዝገብ ኦዲትን ግን ይዕቀቡ።',
+    buildingWarning:
+      'ኣብዚ ህንጻ ዘለዉ ኩሎም {{count}} ክፍሊ(ታት) እውን ክድምሰሱ እዮም። ንጡፍ ውዕል ክራይ ዘለዎም ህንጻታት ምድምሳስ ኣይከኣልን።',
+    roomTitle: 'ክፍሊ ደምስስ',
+    roomDescription:
+      'እዚ ንክፍሊ {{roomNumber}} ካብ ንጡፋት ዝርዝራት የውጽኦ፤ ታሪኽ ናይ ቀደም ውዕልን ክፍሊትን ግን ይዕቀብ። ንጡፍ ውዕል ዘለዎ ክፍሊ ምድምሳስ ኣይከኣልን።',
   },
   summary: {
     allBuildingsChip: 'ኩሎም ህንጻታት',
@@ -69,7 +78,7 @@ export const buildingsTi: DeepWidenString<typeof buildingsEn> = {
     occupiedBadge: '{{count}} ዝተታሕዙ',
     vacantBadge: '{{count}} ክፍቲ',
     editAria: '{{name}} ኣርትዕ',
-    archiveAria: '{{name}} ናብ መዝገብ ኣእቱ',
+    deleteAria: '{{name}} ደምስስ',
     noBuildings: 'ክሳብ ሕጂ ዝተመዝገበ ህንጻ የለን',
     vatBadge: 'ነባሪ 15% ተ.እ.ታ',
     withholdingBadge: 'WHT {{rate}}%',
@@ -150,6 +159,7 @@ export const buildingsTi: DeepWidenString<typeof buildingsEn> = {
     selectBuildingHint: 'ቅጥዕታት መገልገልን ኣገልግሎትን ንምምሕዳር ካብ ላዕሊ ሓደ ህንጻ ምረጽ።',
     addUtility: 'መገልገሊ / ክፍሊት ወስኽ',
     editUtility: 'መገልገሊ / ክፍሊት ኣርትዕ',
+    deleteUtility: 'መገልገሊ / ክፍሊት ደምስስ',
     noUtilitiesTitle: 'ዝተዋደደ ቅጥዒ መገልገሊ የለን',
     noUtilitiesDesc: 'ምስ ውዕላት ብቐጥታ ንኽተኣሳሰሩ ቅጥዕታት ማይ፣ መብራህቲ፣ ኢንተርኔት ወይ ጽሬት ወስኽ።',
     columns: {
@@ -189,8 +199,12 @@ export const buildingsTi: DeepWidenString<typeof buildingsEn> = {
     toasts: {
       saved: 'ቅጥዒ መገልገሊ ተዓቂቡ',
       saveError: 'ቅጥዒ መገልገሊ ምዕቃብ ኣይተኻእለን',
-      archived: '{{name}} ናብ መዝገብ ኣትዩ',
-      archiveError: 'ቅጥዒ መገልገሊ ናብ መዝገብ ምእታው ኣይተኻእለን',
+      deleted: '{{name}} ተደምሲሱ',
+      deleteError: 'ቅጥዒ መገልገሊ ምድምሳስ ኣይተኻእለን',
+    },
+    deleteConfirm: {
+      title: 'መገልገሊ / ክፍሊት ደምስስ',
+      description: 'እዚ ን"{{name}}" ካብ መጻኢ ውዕላት የውጽኦ። ህልዋት ውዕላትን ናይ ቀደም ደረሰኛትን ኣይትንከፉን።',
     },
   },
 };

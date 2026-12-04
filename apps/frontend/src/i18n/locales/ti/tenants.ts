@@ -47,13 +47,13 @@ export const tenantsTi: DeepWidenString<typeof tenantsEn> = {
   },
   tooltips: {
     editTenant: 'ተኻራዪ ኣርትዕ',
-    archiveTenant: 'ተኻራዪ ናብ መዝገብ ኣእቱ',
+    deleteTenant: 'ተኻራዪ ደምስስ',
     viewLeaseHistory: 'ዝርዝር ውዕልን ታሪኽ ዕደሳን',
     exportWordAgreement: 'ስምምዕ ክራይ Word ኣውጽእ',
     billingSettings: 'ግብርን መገልገሊታትን ኣዋድድ',
     renewLease: 'ውዕል ኣሐድስ',
     terminateLease: 'ውዕል ኣቋርጽ',
-    deleteDocument: 'ሰነድ ሰርዝ',
+    deleteDocument: 'ሰነድ ደምስስ',
     removeStagedFile: 'ዝተመርጸ ፋይል ኣልግስ',
   },
   terminate: {
@@ -63,9 +63,18 @@ export const tenantsTi: DeepWidenString<typeof tenantsEn> = {
     confirmLabel: 'ውዕል ኣቋርጽ',
     reasonLabel: 'ምኽንያት ምቁራጽ',
   },
+  deleteConfirm: {
+    title: 'ተኻራዪ ደምስስ',
+    description:
+      'እዚ ን{{fullName}} ካብ ዝርዝር ንጡፋት ተኻረይቲ የውጽኦ፤ ታሪኽ ናይ ቀደም ውዕላት፣ ደረሰኛትን ክፍሊታትን ግን ይዕቀብ። ንጡፍ ውዕል ዘለዎ ተኻራዪ ምድምሳስ ኣይከኣልን።',
+  },
+  deleteDocumentConfirm: {
+    title: 'ሰነድ ደምስስ',
+    description: 'እዚ ን"{{fileName}}" ካብ መዝገብ እዚ ተኻራዪ ብቐዋሚነት ይድምስሶ።',
+  },
   toasts: {
-    archivedTenant: 'ተኻራዪ {{fullName}} ናብ መዝገብ ኣትዩ',
-    archiveTenantError: 'ተኻራዪ ናብ መዝገብ ምእታው ኣይተኻእለን',
+    deletedTenant: 'ተኻራዪ {{fullName}} ተደምሲሱ',
+    deleteTenantError: 'ተኻራዪ ምድምሳስ ኣይተኻእለን',
     savedWordAgreement: 'ስምምዕ Word ተዓቂቡ: {{fileName}}',
     exportAgreementError: 'ስምምዕ ምውጻእ ኣይተኻእለን',
     terminatedLease: 'ውዕል {{leaseNumber}} ተቛሪጹ ክፍሊ ክፍቲ ኮይኑ',
@@ -80,8 +89,8 @@ export const tenantsTi: DeepWidenString<typeof tenantsEn> = {
     leaseBillingSaved: 'ን{{leaseNumber}} ክፍሊት፣ ተ.እ.ታን መገልገሊታትን ተዘሚኖም',
     leaseBillingError: 'ቅጥዕታት ክፍሊት ውዕል ምዕቃብ ኣይተኻእለን',
     documentUploaded: '{{fileName}} ተጻዒኑ',
-    documentDeleted: '{{fileName}} ተሰሪዙ',
-    deleteDocumentError: 'ሰነድ ምስራዝ ኣይተኻእለን',
+    documentDeleted: '{{fileName}} ተደምሲሱ',
+    deleteDocumentError: 'ሰነድ ምድምሳስ ኣይተኻእለን',
     fileTooLarge: '{{fileName}} ባዶ ዘይኮነን ትሕቲ 10 MB ክኸውን ኣለዎ',
     partialDocumentUploadError: 'ተኻራዪ ተዓቂቡ፣ ግን {{count}} ኣባሪ(ታት) ምጽዓን ኣይተዓወተን።',
     uploadFailed: 'ምጽዓን ኣይተዓወተን',

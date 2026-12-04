@@ -1,5 +1,5 @@
 import AddIcon from '@mui/icons-material/Add';
-import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
+import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { Button, IconButton, MenuItem, Skeleton, Stack, TextField, Tooltip } from '@mui/material';
@@ -14,6 +14,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ConfirmDeleteDialog,
   DataTable,
   type DataTableColumn,
   ErrorState,
@@ -42,7 +43,7 @@ export function BuildingsPage() {
   const setActiveBuildingId = useAppStore((s) => s.setActiveBuildingId);
   const language = useAppStore((s) => s.language);
   const canManage = hasRole(userRole, ['ADMIN', 'ACCOUNTANT']);
-  const canArchive = hasRole(userRole, ['ADMIN']);
+  const canDelete = hasRole(userRole, ['ADMIN']);
 
   const [selectedStatus, setSelectedStatus] = useState<RoomStatus | ''>('');
   const [buildingDialogOpen, setBuildingDialogOpen] = useState(false);
@@ -50,6 +51,8 @@ export function BuildingsPage() {
   const [roomDialogOpen, setRoomDialogOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<RoomRecord | null>(null);
   const [selectedDetailRoomId, setSelectedDetailRoomId] = useState<string | null>(null);
+  const [deleteBuildingTarget, setDeleteBuildingTarget] = useState<BuildingRecord | null>(null);
+  const [deleteRoomTarget, setDeleteRoomTarget] = useState<RoomRecord | null>(null);
 
   const buildingsQuery = useQuery({
     queryKey: queryKeys.buildings,
@@ -74,31 +77,31 @@ export function BuildingsPage() {
 
   const refreshProperties = useCallback(() => invalidatePropertyGraph(queryClient), [queryClient]);
 
-  const handleArchiveBuilding = async (building: BuildingRecord) => {
+  const handleDeleteBuilding = async (building: BuildingRecord) => {
     try {
       await buildingsService.archiveBuilding(building.id);
-      showToast(t('buildings:toasts.archivedBuilding', { name: building.name }), 'success');
+      showToast(t('buildings:toasts.deletedBuilding', { name: building.name }), 'success');
       if (activeBuildingId === building.id) {
         setActiveBuildingId(null);
       }
       await refreshProperties();
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : t('buildings:toasts.archiveBuildingError'),
+        err instanceof Error ? err.message : t('buildings:toasts.deleteBuildingError'),
         'error',
       );
     }
   };
 
-  const handleArchiveRoom = useCallback(
+  const handleDeleteRoom = useCallback(
     async (room: RoomRecord) => {
       try {
         await buildingsService.archiveRoom(room.id);
-        showToast(t('buildings:toasts.archivedRoom', { roomNumber: room.roomNumber }), 'success');
+        showToast(t('buildings:toasts.deletedRoom', { roomNumber: room.roomNumber }), 'success');
         await refreshProperties();
       } catch (err) {
         showToast(
-          err instanceof Error ? err.message : t('buildings:toasts.archiveRoomError'),
+          err instanceof Error ? err.message : t('buildings:toasts.deleteRoomError'),
           'error',
         );
       }
@@ -211,10 +214,15 @@ export function BuildingsPage() {
                   </IconButton>
                 </Tooltip>
               ) : null}
-              {canArchive ? (
-                <Tooltip title={t('buildings:tooltips.archiveRoom')}>
-                  <IconButton size="small" onClick={() => void handleArchiveRoom(room)}>
-                    <ArchiveOutlinedIcon fontSize="small" />
+              {canDelete ? (
+                <Tooltip title={t('buildings:tooltips.deleteRoom')}>
+                  <IconButton
+                    size="small"
+                    aria-label={t('buildings:tooltips.deleteRoom')}
+                    onClick={() => setDeleteRoomTarget(room)}
+                    sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}
+                  >
+                    <DeleteOutlineOutlinedIcon fontSize="small" />
                   </IconButton>
                 </Tooltip>
               ) : null}
@@ -223,7 +231,7 @@ export function BuildingsPage() {
         },
       } satisfies DataTableColumn<RoomRecord, unknown>,
     ],
-    [canManage, canArchive, formatMoney, handleArchiveRoom, language, sizeFormatter, t],
+    [canManage, canDelete, formatMoney, language, sizeFormatter, t],
   );
 
   if (buildingsQuery.isError) {
@@ -274,7 +282,7 @@ export function BuildingsPage() {
           buildings={displayedBuildings}
           selectedBuildingId={effectiveBuildingId}
           canManage={canManage}
-          canArchive={canArchive}
+          canDelete={canDelete}
           onSelectBuilding={(id) => {
             if (id) setActiveBuildingId(id);
           }}
@@ -282,7 +290,7 @@ export function BuildingsPage() {
             setEditingBuilding(building);
             setBuildingDialogOpen(true);
           }}
-          onArchiveBuilding={(building) => void handleArchiveBuilding(building)}
+          onDeleteBuilding={(building) => setDeleteBuildingTarget(building)}
         />
       )}
 
@@ -347,6 +355,47 @@ export function BuildingsPage() {
         onEditRoom={(room) => {
           setEditingRoom(room);
           setRoomDialogOpen(true);
+        }}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteBuildingTarget)}
+        title={t('buildings:deleteConfirm.buildingTitle')}
+        itemLabel={
+          deleteBuildingTarget
+            ? `${deleteBuildingTarget.code} — ${deleteBuildingTarget.name}`
+            : undefined
+        }
+        description={t('buildings:deleteConfirm.buildingDescription')}
+        warningNote={
+          deleteBuildingTarget && deleteBuildingTarget.roomCount > 0
+            ? t('buildings:deleteConfirm.buildingWarning', {
+                count: deleteBuildingTarget.roomCount,
+              })
+            : undefined
+        }
+        onClose={() => setDeleteBuildingTarget(null)}
+        onConfirm={async () => {
+          if (!deleteBuildingTarget) return;
+          await handleDeleteBuilding(deleteBuildingTarget);
+        }}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteRoomTarget)}
+        title={t('buildings:deleteConfirm.roomTitle')}
+        itemLabel={
+          deleteRoomTarget
+            ? `${deleteRoomTarget.buildingCode} · #${deleteRoomTarget.roomNumber}`
+            : undefined
+        }
+        description={t('buildings:deleteConfirm.roomDescription', {
+          roomNumber: deleteRoomTarget?.roomNumber ?? '',
+        })}
+        onClose={() => setDeleteRoomTarget(null)}
+        onConfirm={async () => {
+          if (!deleteRoomTarget) return;
+          await handleDeleteRoom(deleteRoomTarget);
         }}
       />
     </Stack>

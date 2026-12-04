@@ -16,7 +16,7 @@ import { formatDisplayDate } from '@rent/shared-utils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LoadingState, useToast } from '../../components/index.ts';
+import { ConfirmDeleteDialog, LoadingState, useToast } from '../../components/index.ts';
 import { backupsService } from '../../services/backups-notifications.service.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 import { openLocalPathViaDesktop } from '../../utils/desktop-files.ts';
@@ -26,6 +26,9 @@ export function BackupsTab() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<{ filePath: string; fileName: string } | null>(
+    null,
+  );
 
   const backupsQuery = useQuery({
     queryKey: queryKeys.backups,
@@ -64,21 +67,7 @@ export function BackupsTab() {
     }
   };
 
-  const handleRestoreBackup = async (sourcePath?: string) => {
-    let targetPath = sourcePath;
-    if (!targetPath) {
-      if (!window.desktopApi?.selectOpenPath) {
-        showToast(t('backups.fileDesktopRequired'), 'info');
-        return;
-      }
-      const picked = await window.desktopApi.selectOpenPath({
-        title: t('backups.selectDbFile'),
-        filters: [{ name: t('backups.sqliteDatabaseFilter'), extensions: ['db'] }],
-      });
-      if (!picked) return;
-      targetPath = picked;
-    }
-
+  const executeRestoreBackup = async (targetPath: string) => {
     setBusy(true);
     try {
       const res = await backupsService.restoreBackup(targetPath);
@@ -95,6 +84,20 @@ export function BackupsTab() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handlePickExternalBackupForRestore = async () => {
+    if (!window.desktopApi?.selectOpenPath) {
+      showToast(t('backups.fileDesktopRequired'), 'info');
+      return;
+    }
+    const picked = await window.desktopApi.selectOpenPath({
+      title: t('backups.selectDbFile'),
+      filters: [{ name: t('backups.sqliteDatabaseFilter'), extensions: ['db'] }],
+    });
+    if (!picked) return;
+    const fileName = picked.split(/[\\/]/).pop() || picked;
+    setRestoreTarget({ filePath: picked, fileName });
   };
 
   return (
@@ -129,7 +132,7 @@ export function BackupsTab() {
                 variant="outlined"
                 color="warning"
                 startIcon={<RestorePageOutlinedIcon />}
-                onClick={() => void handleRestoreBackup()}
+                onClick={() => void handlePickExternalBackupForRestore()}
                 disabled={busy}
               >
                 {t('backups.restoreFromDbFile')}
@@ -162,7 +165,9 @@ export function BackupsTab() {
                       <Button
                         size="small"
                         color="warning"
-                        onClick={() => void handleRestoreBackup(entry.filePath)}
+                        onClick={() =>
+                          setRestoreTarget({ filePath: entry.filePath, fileName: entry.fileName })
+                        }
                         disabled={busy}
                       >
                         {t('backups.restore')}
@@ -183,6 +188,22 @@ export function BackupsTab() {
           </CardContent>
         </Card>
       )}
+
+      <ConfirmDeleteDialog
+        open={Boolean(restoreTarget)}
+        title={t('backups.restoreConfirmTitle')}
+        itemLabel={restoreTarget?.fileName}
+        description={t('backups.restoreConfirmDescription')}
+        warningNote={t('backups.restoreConfirmWarning')}
+        confirmLabel={t('backups.restoreConfirmLabel')}
+        confirmColor="warning"
+        icon={<RestorePageOutlinedIcon fontSize="small" />}
+        onClose={() => setRestoreTarget(null)}
+        onConfirm={async () => {
+          if (!restoreTarget) return;
+          await executeRestoreBackup(restoreTarget.filePath);
+        }}
+      />
     </Stack>
   );
 }

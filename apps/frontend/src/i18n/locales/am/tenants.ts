@@ -47,13 +47,13 @@ export const tenantsAm: DeepWidenString<typeof tenantsEn> = {
   },
   tooltips: {
     editTenant: 'ተከራይ አርትዕ',
-    archiveTenant: 'ተከራይን በማህደር አስቀምጥ',
+    deleteTenant: 'ተከራይ አጥፋ',
     viewLeaseHistory: 'የውል ዝርዝር እና የእድሳት ታሪክ',
     exportWordAgreement: 'የWord የኪራይ ስምምነት አውጣ',
     billingSettings: 'ግብር እና መገልገያዎችን አዋቅር',
     renewLease: 'ውል አድስ',
     terminateLease: 'ውል አቋርጥ',
-    deleteDocument: 'ሰነድ ሰርዝ',
+    deleteDocument: 'ሰነድ አጥፋ',
     removeStagedFile: 'የተመረጠውን ፋይል አስወግድ',
   },
   terminate: {
@@ -63,9 +63,18 @@ export const tenantsAm: DeepWidenString<typeof tenantsEn> = {
     confirmLabel: 'ውል አቋርጥ',
     reasonLabel: 'የማቋረጥ ምክንያት',
   },
+  deleteConfirm: {
+    title: 'ተከራይ አጥፋ',
+    description:
+      'ይህ {{fullName}}ን ከንቁ ተከራዮች ዝርዝር ያስወግዳል፤ የቀድሞ ውሎች፣ ደረሰኞች እና የክፍያ ታሪክ ግን እንደተጠበቁ ይቆያሉ። ንቁ ውል ያለውን ተከራይ ማጥፋት አይቻልም።',
+  },
+  deleteDocumentConfirm: {
+    title: 'ሰነድ አጥፋ',
+    description: 'ይህ "{{fileName}}"ን ከዚህ ተከራይ መዝገብ በቋሚነት ያጠፋዋል።',
+  },
   toasts: {
-    archivedTenant: 'ተከራይ {{fullName}} በማህደር ተቀምጧል',
-    archiveTenantError: 'ተከራዩን በማህደር ማስቀመጥ አልተቻለም',
+    deletedTenant: 'ተከራይ {{fullName}} ጠፍቷል',
+    deleteTenantError: 'ተከራዩን ማጥፋት አልተቻለም',
     savedWordAgreement: 'የWord ስምምነት ተቀምጧል: {{fileName}}',
     exportAgreementError: 'ስምምነቱን ማውጣት አልተቻለም',
     terminatedLease: 'ውል {{leaseNumber}} ተቋርጧል እና ክፍሉ ነጻ ሆኗል',
@@ -80,8 +89,8 @@ export const tenantsAm: DeepWidenString<typeof tenantsEn> = {
     leaseBillingSaved: 'ለ{{leaseNumber}} ክፍያ፣ ተ.እ.ታ እና መገልገያዎች ተዘምነዋል',
     leaseBillingError: 'የውል ክፍያ ቅንብሮችን ማስቀመጥ አልተቻለም',
     documentUploaded: '{{fileName}} ተሰቅሏል',
-    documentDeleted: '{{fileName}} ተሰርዟል',
-    deleteDocumentError: 'ሰነዱን መሰረዝ አልተቻለም',
+    documentDeleted: '{{fileName}} ጠፍቷል',
+    deleteDocumentError: 'ሰነዱን ማጥፋት አልተቻለም',
     fileTooLarge: '{{fileName}} ባዶ ያልሆነ እና ከ10 ሜባ ያነሰ መሆን አለበት',
     partialDocumentUploadError: 'ተከራዩ ተቀምጧል፣ ነገር ግን {{count}} አባሪ(ዎች) መስቀል አልተቻለም።',
     uploadFailed: 'መስቀል አልተሳካም',

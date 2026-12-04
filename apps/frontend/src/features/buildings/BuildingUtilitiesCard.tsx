@@ -1,5 +1,5 @@
 import AddIcon from '@mui/icons-material/Add';
-import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
+import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import {
   Box,
@@ -21,7 +21,7 @@ import type { BuildingRecord, UtilityTemplateRecord } from '@rent/shared-types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useToast } from '../../components/index.ts';
+import { ConfirmDeleteDialog, useToast } from '../../components/index.ts';
 import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 import { buildingsService } from '../../services/buildings.service.ts';
 import { invalidatePropertyGraph, queryKeys } from '../../services/query-keys.ts';
@@ -40,6 +40,7 @@ export function BuildingUtilitiesCard({ building, canManage }: BuildingUtilities
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUtility, setEditingUtility] = useState<UtilityTemplateRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<UtilityTemplateRecord | null>(null);
 
   const utilitiesQuery = useQuery({
     queryKey: queryKeys.buildingUtilities(building?.id),
@@ -64,13 +65,13 @@ export function BuildingUtilitiesCard({ building, canManage }: BuildingUtilities
 
   const utilities = utilitiesQuery.data ?? [];
 
-  const handleArchive = async (item: UtilityTemplateRecord) => {
+  const handleDeleteUtility = async (item: UtilityTemplateRecord) => {
     try {
       await buildingsService.archiveUtility(item.id);
-      showToast(t('utilities.toasts.archived', { name: item.name }), 'success');
+      showToast(t('utilities.toasts.deleted', { name: item.name }), 'success');
       await invalidatePropertyGraph(queryClient);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('utilities.toasts.archiveError'), 'error');
+      showToast(err instanceof Error ? err.message : t('utilities.toasts.deleteError'), 'error');
     }
   };
 
@@ -189,9 +190,17 @@ export function BuildingUtilitiesCard({ building, canManage }: BuildingUtilities
                               <EditOutlinedIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
-                          <Tooltip title={t('tooltips.archiveRoom')}>
-                            <IconButton size="small" onClick={() => void handleArchive(item)}>
-                              <ArchiveOutlinedIcon fontSize="small" />
+                          <Tooltip title={t('utilities.deleteUtility')}>
+                            <IconButton
+                              size="small"
+                              aria-label={t('utilities.deleteUtility')}
+                              onClick={() => setDeleteTarget(item)}
+                              sx={{
+                                color: 'text.secondary',
+                                '&:hover': { color: 'error.main' },
+                              }}
+                            >
+                              <DeleteOutlineOutlinedIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
                         </Stack>
@@ -213,6 +222,20 @@ export function BuildingUtilitiesCard({ building, canManage }: BuildingUtilities
             setEditingUtility(null);
           }}
           onSaved={() => invalidatePropertyGraph(queryClient)}
+        />
+
+        <ConfirmDeleteDialog
+          open={Boolean(deleteTarget)}
+          title={t('utilities.deleteConfirm.title')}
+          itemLabel={deleteTarget?.name}
+          description={t('utilities.deleteConfirm.description', {
+            name: deleteTarget?.name ?? '',
+          })}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={async () => {
+            if (!deleteTarget) return;
+            await handleDeleteUtility(deleteTarget);
+          }}
         />
       </CardContent>
     </Card>

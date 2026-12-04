@@ -1,6 +1,16 @@
-import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
+import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import { Box, Card, CardContent, Chip, Grid, IconButton, Stack, Typography } from '@mui/material';
+import {
+  Box,
+  Card,
+  CardContent,
+  Chip,
+  Grid,
+  IconButton,
+  Stack,
+  Tooltip,
+  Typography,
+} from '@mui/material';
 import type { BuildingRecord } from '@rent/shared-types';
 import { useTranslation } from 'react-i18next';
 
@@ -8,22 +18,23 @@ interface BuildingSummaryCardsProps {
   buildings: BuildingRecord[];
   selectedBuildingId: string;
   canManage: boolean;
-  canArchive: boolean;
+  canDelete: boolean;
   onSelectBuilding: (buildingId: string) => void;
   onEditBuilding: (building: BuildingRecord) => void;
-  onArchiveBuilding: (building: BuildingRecord) => void;
+  onDeleteBuilding: (building: BuildingRecord) => void;
 }
 
 export function BuildingSummaryCards({
   buildings,
   selectedBuildingId,
   canManage,
-  canArchive,
+  canDelete,
   onSelectBuilding,
   onEditBuilding,
-  onArchiveBuilding,
+  onDeleteBuilding,
 }: BuildingSummaryCardsProps) {
   const { t } = useTranslation('buildings');
+  const selectable = buildings.length > 1;
 
   return (
     <Grid container spacing={2}>
@@ -35,9 +46,9 @@ export function BuildingSummaryCards({
               variant={selected ? 'elevation' : 'outlined'}
               sx={{
                 borderColor: selected ? 'primary.main' : undefined,
-                cursor: 'pointer',
+                cursor: selectable ? 'pointer' : 'default',
               }}
-              onClick={() => onSelectBuilding(selected ? '' : building.id)}
+              onClick={selectable ? () => onSelectBuilding(selected ? '' : building.id) : undefined}
             >
               <CardContent>
                 <Stack
@@ -57,28 +68,33 @@ export function BuildingSummaryCards({
                   </Box>
                   <Stack direction="row" spacing={0.5}>
                     {canManage ? (
-                      <IconButton
-                        size="small"
-                        aria-label={t('summary.editAria', { name: building.name })}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onEditBuilding(building);
-                        }}
-                      >
-                        <EditOutlinedIcon fontSize="small" />
-                      </IconButton>
+                      <Tooltip title={t('tooltips.editBuilding')}>
+                        <IconButton
+                          size="small"
+                          aria-label={t('summary.editAria', { name: building.name })}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onEditBuilding(building);
+                          }}
+                        >
+                          <EditOutlinedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
                     ) : null}
-                    {canArchive ? (
-                      <IconButton
-                        size="small"
-                        aria-label={t('summary.archiveAria', { name: building.name })}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onArchiveBuilding(building);
-                        }}
-                      >
-                        <ArchiveOutlinedIcon fontSize="small" />
-                      </IconButton>
+                    {canDelete ? (
+                      <Tooltip title={t('tooltips.deleteBuilding')}>
+                        <IconButton
+                          size="small"
+                          aria-label={t('summary.deleteAria', { name: building.name })}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onDeleteBuilding(building);
+                          }}
+                          sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}
+                        >
+                          <DeleteOutlineOutlinedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
                     ) : null}
                   </Stack>
                 </Stack>

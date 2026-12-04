@@ -293,7 +293,7 @@ export class TenantsService {
       where: { tenantId: id, status: 'ACTIVE', deletedAt: null },
     });
     if (activeLeases > 0) {
-      throw new ConflictException('Cannot archive a tenant with an active lease');
+      throw new ConflictException('Cannot delete a tenant with an active lease');
     }
 
     await this.prisma.$transaction(async (tx) => {

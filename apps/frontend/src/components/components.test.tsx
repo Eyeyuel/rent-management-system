@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 import { z } from 'zod';
 import { AppProviders } from '../app/AppProviders.tsx';
 import { useZodForm } from '../hooks/useZodForm.ts';
+import { ConfirmDeleteDialog } from './ConfirmDeleteDialog.tsx';
 import { ConfirmReasonDialog } from './ConfirmReasonDialog.tsx';
 import { DataTable, type DataTableColumn } from './DataTable.tsx';
 import { FormDialog } from './form/FormDialog.tsx';
@@ -191,5 +192,39 @@ describe('Shared Reusable UI & Form Primitives', () => {
 
     expect(screen.getByText('101')).toBeInTheDocument();
     expect(screen.getByText('202')).toBeInTheDocument();
+  });
+
+  it('requires explicit confirmation before invoking onConfirm in ConfirmDeleteDialog', async () => {
+    const onConfirm = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <AppProviders queryClient={new QueryClient()}>
+        <ConfirmDeleteDialog
+          open
+          title="Delete Building"
+          itemLabel="BLD-A — Bole Tower"
+          description="Removes building from active listings."
+          warningNote="All 12 room(s) will also be deleted."
+          onClose={onClose}
+          onConfirm={onConfirm}
+        />
+      </AppProviders>,
+    );
+
+    expect(screen.getByText('Delete Building')).toBeInTheDocument();
+    expect(screen.getByText('BLD-A — Bole Tower')).toBeInTheDocument();
+    expect(screen.getByText('All 12 room(s) will also be deleted.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => {
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(2);
+    });
   });
 });

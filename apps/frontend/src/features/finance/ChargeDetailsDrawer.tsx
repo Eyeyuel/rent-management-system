@@ -24,7 +24,7 @@ import type { ChargeLineType, RentChargeRecord } from '@rent/shared-types';
 import { formatDisplayDate } from '@rent/shared-utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppDrawer, StatusChip, useToast } from '../../components/index.ts';
+import { AppDrawer, ConfirmDeleteDialog, StatusChip, useToast } from '../../components/index.ts';
 import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 import { financeService } from '../../services/finance.service.ts';
 import { printPdfViaDesktop } from '../../utils/desktop-files.ts';
@@ -58,6 +58,11 @@ export function ChargeDetailsDrawer({
     useState<Extract<ChargeLineType, 'UTILITY' | 'SERVICE_FEE'>>('UTILITY');
   const [newAmount, setNewAmount] = useState('');
   const [busy, setBusy] = useState(false);
+  const [deleteLineTarget, setDeleteLineTarget] = useState<{
+    id: string;
+    label: string;
+    amountCents: number;
+  } | null>(null);
   const [renderedAtMs] = useState(() => Date.now());
 
   if (!charge) return null;
@@ -221,7 +226,13 @@ export function ChargeDetailsDrawer({
                             size="small"
                             color="error"
                             disabled={busy}
-                            onClick={() => void handleRemoveLine(line.id)}
+                            onClick={() =>
+                              setDeleteLineTarget({
+                                id: line.id,
+                                label: line.label,
+                                amountCents: line.amountCents,
+                              })
+                            }
                           >
                             <DeleteOutlineOutlinedIcon fontSize="small" />
                           </IconButton>
@@ -366,6 +377,21 @@ export function ChargeDetailsDrawer({
           </Stack>
         </Paper>
       </Stack>
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteLineTarget)}
+        title={t('finance:invoiceDrawer.removeLineConfirmTitle')}
+        itemLabel={deleteLineTarget?.label}
+        description={t('finance:invoiceDrawer.removeLineConfirmDesc', {
+          label: deleteLineTarget?.label ?? '',
+          amount: deleteLineTarget ? formatMoney(deleteLineTarget.amountCents) : '',
+        })}
+        onClose={() => setDeleteLineTarget(null)}
+        onConfirm={async () => {
+          if (!deleteLineTarget) return;
+          await handleRemoveLine(deleteLineTarget.id);
+        }}
+      />
     </AppDrawer>
   );
 }

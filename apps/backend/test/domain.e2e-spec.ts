@@ -360,8 +360,48 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .send({ status: 'OCCUPIED' })
       .expect(400);
 
+    // Deleting a vacant room allows reusing the same room number immediately
+    await request(server)
+      .delete(`/rooms/${tenthFloorRoom.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    const reusedRoomRes = await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: numBuilding.id,
+        roomNumber: '1102',
+        floor: 11,
+        roomType: 'Office',
+        monthlyRate: 32000,
+      })
+      .expect(201);
+    expect((reusedRoomRes.body as RoomRecord).roomNumber).toBe('1102');
+
     await request(server)
       .delete(`/buildings/${numBuilding.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    // Deleting an empty/unleased building allows reusing its building code
+    const reusedBuildingRes = await request(server)
+      .post('/buildings')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Kazanchis Annex Reused',
+        code: numBuilding.code,
+        address: 'Kazanchis, Addis Ababa',
+        totalFloors: 5,
+      })
+      .expect(201);
+
+    await request(server)
+      .delete(`/buildings/${(reusedBuildingRes.body as BuildingRecord).id}`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);

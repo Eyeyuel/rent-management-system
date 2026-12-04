@@ -16,7 +16,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChangeEvent } from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppDialog, useToast } from '../../components/index.ts';
+import { AppDialog, ConfirmDeleteDialog, useToast } from '../../components/index.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
 import { openLocalPathViaDesktop } from '../../utils/desktop-files.ts';
@@ -37,6 +37,9 @@ export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialog
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
+  const [deleteDocTarget, setDeleteDocTarget] = useState<{ id: string; fileName: string } | null>(
+    null,
+  );
 
   const docsQuery = useQuery({
     queryKey: queryKeys.tenantDocuments(tenant?.id),
@@ -131,7 +134,7 @@ export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialog
                       size="small"
                       color="error"
                       disabled={busy}
-                      onClick={() => void handleDeleteDocument(doc.id, doc.fileName)}
+                      onClick={() => setDeleteDocTarget({ id: doc.id, fileName: doc.fileName })}
                     >
                       <DeleteOutlineOutlinedIcon fontSize="small" />
                     </IconButton>
@@ -152,6 +155,20 @@ export function TenantDocumentsDialog({ tenant, onClose }: TenantDocumentsDialog
           ) : null}
         </List>
       </Stack>
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteDocTarget)}
+        title={t('tenants:deleteDocumentConfirm.title')}
+        itemLabel={deleteDocTarget?.fileName}
+        description={t('tenants:deleteDocumentConfirm.description', {
+          fileName: deleteDocTarget?.fileName ?? '',
+        })}
+        onClose={() => setDeleteDocTarget(null)}
+        onConfirm={async () => {
+          if (!deleteDocTarget) return;
+          await handleDeleteDocument(deleteDocTarget.id, deleteDocTarget.fileName);
+        }}
+      />
     </AppDialog>
   );
 }

@@ -4,7 +4,7 @@ export const commonAm: DeepWidenString<typeof commonEn> = {
   actions: {
     save: 'አስቀምጥ',
     saving: 'በማስቀመጥ ላይ...',
-    cancel: 'ሰርዝ',
+    cancel: 'ተው',
     close: 'ዝጋ',
     closeDialog: 'መስኮቱን ዝጋ',
     closePanel: 'ፓነሉን ዝጋ',
@@ -14,7 +14,7 @@ export const commonAm: DeepWidenString<typeof commonEn> = {
     processing: 'በሂደት ላይ...',
     edit: 'አርትዕ',
     archive: 'መዝግብ አስቀምጥ',
-    delete: 'ሰርዝ',
+    delete: 'አጥፋ',
     add: 'ጨምር',
     retry: 'እንደገና ሞክር',
     refresh: 'አድስ',

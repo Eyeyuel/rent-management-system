@@ -14,7 +14,7 @@ export const commonTi: DeepWidenString<typeof commonEn> = {
     processing: 'ኣብ መስርሕ...',
     edit: 'ኣርትዕ',
     archive: 'ናብ መዝገብ ኣእቱ',
-    delete: 'ሰርዝ',
+    delete: 'ደምስስ',
     add: 'ወስኽ',
     retry: 'ዳግማይ ፈትን',
     refresh: 'ኣሐድስ',

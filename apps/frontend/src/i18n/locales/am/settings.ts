@@ -45,6 +45,10 @@ export const settingsAm: DeepWidenString<typeof settingsEn> = {
     locate: 'ክፈት',
     restore: 'መልስ',
     entrySecondary: '{{sizeBytes}} ባይት • {{date}}',
+    restoreConfirmTitle: 'ዳታቤዝ ከምትኬ መልስ',
+    restoreConfirmDescription: 'ይህ አሁን ያለውን ዳታቤዝ በተመረጠው የምትኬ ፋይል ይተካዋል።',
+    restoreConfirmWarning: 'ከመመለስ በፊት አውቶማቲክ የደህንነት ቅጂ ይቀመጣል። ከምትኬው በኋላ የተመዘገቡ አዳዲስ ለውጦች ይቀየራሉ።',
+    restoreConfirmLabel: 'ዳታቤዝ መልስ',
   },
   users: {
     activatedVerb: 'ነቅቷል',

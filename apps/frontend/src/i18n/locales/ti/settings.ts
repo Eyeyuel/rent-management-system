@@ -46,6 +46,10 @@ export const settingsTi: DeepWidenString<typeof settingsEn> = {
     locate: 'ርከብ',
     restore: 'ምለስ',
     entrySecondary: '{{sizeBytes}} ባይት • {{date}}',
+    restoreConfirmTitle: 'ዳታቤዝ ካብ መጠባበቒ ምለስ',
+    restoreConfirmDescription: 'እዚ ነቲ ናይ ሕጂ ዳታቤዝ ብዝተመርጸ መጠባበቒ ፋይል ይትክኦ።',
+    restoreConfirmWarning: 'ቅድሚ ምምላስ ኣውቶማቲክ ቅዳሕ ድሕነት ክዕቀብ እዩ። ድሕሪ ምምላስ ዝተመዝገቡ ሓደሽቲ ለውጥታት ክቕየሩ እዮም።',
+    restoreConfirmLabel: 'ዳታቤዝ ምለስ',
   },
   users: {
     activatedVerb: 'ነቒሑ',

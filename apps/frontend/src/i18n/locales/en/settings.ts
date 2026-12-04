@@ -44,6 +44,12 @@ export const settingsEn = {
     locate: 'Locate',
     restore: 'Restore',
     entrySecondary: '{{sizeBytes}} bytes • {{date}}',
+    restoreConfirmTitle: 'Restore Database Backup',
+    restoreConfirmDescription:
+      'This replaces the current live database with the selected backup file.',
+    restoreConfirmWarning:
+      'An automatic safety snapshot of your current database will be saved first. Changes made after this backup will be overwritten.',
+    restoreConfirmLabel: 'Restore Database',
   },
   users: {
     activatedVerb: 'activated',

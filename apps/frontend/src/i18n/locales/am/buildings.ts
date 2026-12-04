@@ -46,21 +46,31 @@ export const buildingsAm: DeepWidenString<typeof buildingsEn> = {
     viewRoom: 'የክፍል ዝርዝር ይመልከቱ',
     viewRoomAria: 'የክፍል {{roomNumber}} ዝርዝር ይመልከቱ',
     editRoom: 'ክፍል አርትዕ',
-    archiveRoom: 'ክፍልን በማህደር አስቀምጥ',
+    deleteRoom: 'ክፍል አጥፋ',
     editBuilding: 'ህንጻ አርትዕ',
-    archiveBuilding: 'ህንጻን በማህደር አስቀምጥ',
+    deleteBuilding: 'ህንጻ አጥፋ',
   },
   toasts: {
-    archivedBuilding: '{{name}} በማህደር ተቀምጧል',
-    archiveBuildingError: 'ህንጻውን በማህደር ማስቀመጥ አልተቻለም',
-    archivedRoom: 'ክፍል {{roomNumber}} በማህደር ተቀምጧል',
-    archiveRoomError: 'ክፍሉን በማህደር ማስቀመጥ አልተቻለም',
+    deletedBuilding: '{{name}} ጠፍቷል',
+    deleteBuildingError: 'ህንጻውን ማጥፋት አልተቻለም',
+    deletedRoom: 'ክፍል {{roomNumber}} ጠፍቷል',
+    deleteRoomError: 'ክፍሉን ማጥፋት አልተቻለም',
     buildingAdded: 'ህንጻ ታክሏል',
     buildingUpdated: 'ህንጻ ተዘምኗል',
     buildingSaveError: 'ህንጻውን ማስቀመጥ አልተቻለም',
     roomAdded: 'ክፍል ታክሏል',
     roomUpdated: 'ክፍል ተዘምኗል',
     roomSaveError: 'ክፍሉን ማስቀመጥ አልተቻለም',
+  },
+  deleteConfirm: {
+    buildingTitle: 'ህንጻ አጥፋ',
+    buildingDescription:
+      'ይህ ህንጻውን ከንቁ ዝርዝሮች ያስወግዳል፤ የቀድሞ የኪራይ ውሎች፣ ደረሰኞች እና የኦዲት መዝገቦች ግን እንደተጠበቁ ይቆያሉ።',
+    buildingWarning:
+      'በዚህ ህንጻ ውስጥ ያሉ ሁሉም {{count}} ክፍል(ሎች) አብረው ይጠፋሉ። ንቁ የኪራይ ውል ያላቸውን ህንጻዎች ማጥፋት አይቻልም።',
+    roomTitle: 'ክፍል አጥፋ',
+    roomDescription:
+      'ይህ ክፍል {{roomNumber}}ን ከንቁ ዝርዝሮች ያስወግዳል፤ የቀድሞ የኪራይ ውል እና የክፍያ ታሪክ ግን እንደተጠበቀ ይቆያል። ንቁ የኪራይ ውል ያለውን ክፍል ማጥፋት አይቻልም።',
   },
   summary: {
     allBuildingsChip: 'ሁሉም ህንጻዎች',
@@ -69,7 +79,7 @@ export const buildingsAm: DeepWidenString<typeof buildingsEn> = {
     occupiedBadge: '{{count}} የተያዙ',
     vacantBadge: '{{count}} ክፍት',
     editAria: '{{name}} አርትዕ',
-    archiveAria: '{{name}} በማህደር አስቀምጥ',
+    deleteAria: '{{name}} አጥፋ',
     noBuildings: 'እስካሁን የተመዘገበ ህንጻ የለም',
     vatBadge: 'ነባሪ 15% ተ.እ.ታ',
     withholdingBadge: 'WHT {{rate}}%',
@@ -150,6 +160,7 @@ export const buildingsAm: DeepWidenString<typeof buildingsEn> = {
     selectBuildingHint: 'የመገልገያ እና የአገልግሎት አብነቶችን ለማስተዳደር ከላይ አንድ ህንጻ ይምረጡ።',
     addUtility: 'መገልገያ / ክፍያ ጨምር',
     editUtility: 'መገልገያ / ክፍያ አርትዕ',
+    deleteUtility: 'መገልገያ / ክፍያ አጥፋ',
     noUtilitiesTitle: 'ምንም የመገልገያ አብነት አልተዋቀረም',
     noUtilitiesDesc: 'ከውሎች ጋር በቀጥታ እንዲያያዙ የውሃ፣ የመብራት፣ የኢንተርኔት ወይም የጽዳት አብነቶችን ያክሉ።',
     columns: {
@@ -189,8 +200,12 @@ export const buildingsAm: DeepWidenString<typeof buildingsEn> = {
     toasts: {
       saved: 'የመገልገያ አብነት ተቀምጧል',
       saveError: 'የመገልገያ አብነቱን ማስቀመጥ አልተቻለም',
-      archived: '{{name}} በማህደር ተቀምጧል',
-      archiveError: 'የመገልገያ አብነቱን በማህደር ማስቀመጥ አልተቻለም',
+      deleted: '{{name}} ጠፍቷል',
+      deleteError: 'የመገልገያ አብነቱን ማጥፋት አልተቻለም',
+    },
+    deleteConfirm: {
+      title: 'መገልገያ / ክፍያ አጥፋ',
+      description: 'ይህ "{{name}}"ን ከወደፊት ውሎች ያስወግዳል። ነባር ውሎች እና የቀድሞ ደረሰኞች አይነኩም።',
     },
   },
 };

@@ -154,6 +154,9 @@ export const financeEn = {
     lineAmount: 'Amount (ETB)',
     addLineButton: 'Add Line',
     removeLineTooltip: 'Remove line item',
+    removeLineConfirmTitle: 'Delete Charge Line',
+    removeLineConfirmDesc:
+      'This removes "{{label}}" ({{amount}}) from this invoice and recalculates the total.',
     printInvoiceButton: 'Print Invoice PDF',
     breakdownTitle: 'Tax & Total Summary',
     baseRent: 'Base Monthly Rent',

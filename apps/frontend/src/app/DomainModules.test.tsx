@@ -119,8 +119,24 @@ describe('Phase 8 Domain UI Modules', () => {
     expect(screen.getByText('Selam Trading')).toBeInTheDocument();
     expect(screen.queryByText('101')).not.toBeInTheDocument();
 
+    await user.clear(searchInput);
+    expect(await screen.findByText('101')).toBeInTheDocument();
+
+    const deleteRoomSpy = vi
+      .spyOn(buildingsService, 'archiveRoom')
+      .mockResolvedValue({ archived: true });
+    const deleteButtons = screen.getAllByRole('button', { name: 'Delete room' });
+    await user.click(deleteButtons[0]!);
+    expect(deleteRoomSpy).not.toHaveBeenCalled();
+    expect(await screen.findByText('Delete Room')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Delete$/i }));
+    await waitFor(() => {
+      expect(deleteRoomSpy).toHaveBeenCalledWith('r1');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
     // Opening the Room Details drawer shows size, computed rate/m², and full description without crowding the table
-    await user.click(screen.getByRole('button', { name: 'View details for room 202' }));
+    await user.click(await screen.findByRole('button', { name: 'View details for room 202' }));
     expect(await screen.findByText('Room 202 Details')).toBeInTheDocument();
     expect(
       screen.getByText('Street-level retail storefront with double glass entrance.'),

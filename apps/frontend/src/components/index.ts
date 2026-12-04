@@ -1,5 +1,6 @@
 export { AppDialog } from './AppDialog.tsx';
 export { AppDrawer } from './AppDrawer.tsx';
+export { ConfirmDeleteDialog } from './ConfirmDeleteDialog.tsx';
 export { ConfirmReasonDialog } from './ConfirmReasonDialog.tsx';
 export { DataTable, type DataTableColumn } from './DataTable.tsx';
 export { DualCalendarDateField } from './form/DualCalendarDateField.tsx';

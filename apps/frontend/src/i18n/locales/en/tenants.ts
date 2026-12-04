@@ -45,7 +45,7 @@ export const tenantsEn = {
   },
   tooltips: {
     editTenant: 'Edit tenant',
-    archiveTenant: 'Archive tenant',
+    deleteTenant: 'Delete tenant',
     viewLeaseHistory: 'Lease details & renewal history',
     exportWordAgreement: 'Export Word Lease Agreement',
     billingSettings: 'Configure Tax & Utilities',
@@ -61,9 +61,18 @@ export const tenantsEn = {
     confirmLabel: 'Terminate Lease',
     reasonLabel: 'Termination Reason',
   },
+  deleteConfirm: {
+    title: 'Delete Tenant',
+    description:
+      'This removes {{fullName}} from active tenant lists while keeping past leases, invoices, and payment history intact. Tenants with an active lease cannot be deleted.',
+  },
+  deleteDocumentConfirm: {
+    title: 'Delete Document',
+    description: 'This permanently removes "{{fileName}}" from this tenant’s attachments.',
+  },
   toasts: {
-    archivedTenant: 'Archived tenant {{fullName}}',
-    archiveTenantError: 'Unable to archive tenant',
+    deletedTenant: 'Deleted tenant {{fullName}}',
+    deleteTenantError: 'Unable to delete tenant',
     savedWordAgreement: 'Saved Word agreement: {{fileName}}',
     exportAgreementError: 'Failed to export agreement',
     terminatedLease: 'Terminated {{leaseNumber}} and freed room',

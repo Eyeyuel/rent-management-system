@@ -43,21 +43,31 @@ export const buildingsEn = {
     viewRoom: 'View room details',
     viewRoomAria: 'View details for room {{roomNumber}}',
     editRoom: 'Edit room',
-    archiveRoom: 'Archive room',
+    deleteRoom: 'Delete room',
     editBuilding: 'Edit building',
-    archiveBuilding: 'Archive building',
+    deleteBuilding: 'Delete building',
   },
   toasts: {
-    archivedBuilding: 'Archived {{name}}',
-    archiveBuildingError: 'Unable to archive building',
-    archivedRoom: 'Archived room {{roomNumber}}',
-    archiveRoomError: 'Unable to archive room',
+    deletedBuilding: 'Deleted {{name}}',
+    deleteBuildingError: 'Unable to delete building',
+    deletedRoom: 'Deleted room {{roomNumber}}',
+    deleteRoomError: 'Unable to delete room',
     buildingAdded: 'Building added',
     buildingUpdated: 'Building updated',
     buildingSaveError: 'Unable to save building',
     roomAdded: 'Room added',
     roomUpdated: 'Room updated',
     roomSaveError: 'Unable to save room',
+  },
+  deleteConfirm: {
+    buildingTitle: 'Delete Building',
+    buildingDescription:
+      'This removes the building from active listings while keeping historical leases, invoices, and audit logs intact.',
+    buildingWarning:
+      'All {{count}} room(s) in this building will also be deleted. Buildings with active leases cannot be deleted.',
+    roomTitle: 'Delete Room',
+    roomDescription:
+      'This removes room {{roomNumber}} from active listings while keeping past lease and payment history intact. Rooms with an active lease cannot be deleted.',
   },
   summary: {
     allBuildingsChip: 'All Buildings',
@@ -66,7 +76,7 @@ export const buildingsEn = {
     occupiedBadge: '{{count}} Occupied',
     vacantBadge: '{{count}} Vacant',
     editAria: 'Edit {{name}}',
-    archiveAria: 'Archive {{name}}',
+    deleteAria: 'Delete {{name}}',
     noBuildings: 'No buildings registered yet',
     vatBadge: '15% VAT Default',
     withholdingBadge: 'WHT {{rate}}%',
@@ -151,6 +161,7 @@ export const buildingsEn = {
       'Select a specific building above to manage its utility & service fee templates.',
     addUtility: 'Add Utility / Fee',
     editUtility: 'Edit Utility / Fee',
+    deleteUtility: 'Delete utility / fee',
     noUtilitiesTitle: 'No utility templates configured',
     noUtilitiesDesc:
       'Add water, electricity, internet, or cleaning templates to auto-attach to leases.',
@@ -191,8 +202,13 @@ export const buildingsEn = {
     toasts: {
       saved: 'Utility template saved',
       saveError: 'Unable to save utility template',
-      archived: 'Archived {{name}}',
-      archiveError: 'Unable to archive utility template',
+      deleted: 'Deleted {{name}}',
+      deleteError: 'Unable to delete utility template',
+    },
+    deleteConfirm: {
+      title: 'Delete Utility / Fee',
+      description:
+        'This removes "{{name}}" from future leases. Existing leases and historical invoices are not affected.',
     },
   },
 } as const;

@@ -134,17 +134,17 @@ model AuditLog {
 }
 
 model Building {
-  id                       String    @id @default(cuid())
-  name                     String
-  code                     String    @unique
-  address                  String
-  totalFloors              Int       @default(1)
-  defaultVatEnabled        Boolean   @default(false)
-  defaultWithholdingRateBps Int      @default(0)
-  notes                    String?
-  createdAt                DateTime  @default(now())
-  updatedAt                DateTime  @updatedAt
-  deletedAt                DateTime?
+  id                        String    @id @default(cuid())
+  name                      String
+  code                      String
+  address                   String
+  totalFloors               Int       @default(1)
+  defaultVatEnabled         Boolean   @default(false)
+  defaultWithholdingRateBps Int       @default(0)
+  notes                     String?
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+  deletedAt                 DateTime?
 
   rooms     Room[]
   tenants   Tenant[]
@@ -152,6 +152,7 @@ model Building {
   utilities UtilityTemplate[]
 
   @@index([name])
+  @@index([code])
 }
 
 model UtilityTemplate {
@@ -192,7 +193,7 @@ model Room {
   building Building @relation(fields: [buildingId], references: [id], onDelete: Restrict)
   leases   Lease[]
 
-  @@unique([buildingId, roomNumber])
+  @@index([buildingId, roomNumber])
   @@index([buildingId])
   @@index([status])
 }

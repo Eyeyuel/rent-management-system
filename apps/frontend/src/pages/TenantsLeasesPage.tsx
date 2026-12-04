@@ -1,6 +1,6 @@
 import AddIcon from '@mui/icons-material/Add';
-import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
+import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
@@ -25,6 +25,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ConfirmDeleteDialog,
   ConfirmReasonDialog,
   DataTable,
   type DataTableColumn,
@@ -67,6 +68,7 @@ export function TenantsLeasesPage() {
   const [billingTarget, setBillingTarget] = useState<LeaseRecord | null>(null);
   const [renewTarget, setRenewTarget] = useState<LeaseRecord | null>(null);
   const [terminateTarget, setTerminateTarget] = useState<LeaseRecord | null>(null);
+  const [deleteTenantTarget, setDeleteTenantTarget] = useState<TenantRecord | null>(null);
   const [detailsLeaseId, setDetailsLeaseId] = useState<string | null>(null);
 
   const buildingsQuery = useQuery({
@@ -110,15 +112,15 @@ export function TenantsLeasesPage() {
 
   const refreshLeasing = useCallback(() => invalidateLeasingGraph(queryClient), [queryClient]);
 
-  const handleArchiveTenant = useCallback(
+  const handleDeleteTenant = useCallback(
     async (tenant: TenantRecord) => {
       try {
         await tenantsLeasesService.archiveTenant(tenant.id);
-        showToast(t('tenants:toasts.archivedTenant', { fullName: tenant.fullName }), 'success');
+        showToast(t('tenants:toasts.deletedTenant', { fullName: tenant.fullName }), 'success');
         await refreshLeasing();
       } catch (err) {
         showToast(
-          err instanceof Error ? err.message : t('tenants:toasts.archiveTenantError'),
+          err instanceof Error ? err.message : t('tenants:toasts.deleteTenantError'),
           'error',
         );
       }
@@ -228,9 +230,14 @@ export function TenantsLeasesPage() {
                 </IconButton>
               </Tooltip>
               {canTerminate ? (
-                <Tooltip title={t('tenants:tooltips.archiveTenant')}>
-                  <IconButton size="small" onClick={() => void handleArchiveTenant(tenant)}>
-                    <ArchiveOutlinedIcon fontSize="small" />
+                <Tooltip title={t('tenants:tooltips.deleteTenant')}>
+                  <IconButton
+                    size="small"
+                    aria-label={t('tenants:tooltips.deleteTenant')}
+                    onClick={() => setDeleteTenantTarget(tenant)}
+                    sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}
+                  >
+                    <DeleteOutlineOutlinedIcon fontSize="small" />
                   </IconButton>
                 </Tooltip>
               ) : null}
@@ -239,7 +246,7 @@ export function TenantsLeasesPage() {
         },
       },
     ],
-    [canTerminate, handleArchiveTenant, t],
+    [canTerminate, t],
   );
 
   const leaseColumns = useMemo<Array<DataTableColumn<LeaseRecord, unknown>>>(
@@ -583,6 +590,20 @@ export function TenantsLeasesPage() {
               'error',
             );
           }
+        }}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteTenantTarget)}
+        title={t('tenants:deleteConfirm.title')}
+        itemLabel={deleteTenantTarget?.fullName}
+        description={t('tenants:deleteConfirm.description', {
+          fullName: deleteTenantTarget?.fullName ?? '',
+        })}
+        onClose={() => setDeleteTenantTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTenantTarget) return;
+          await handleDeleteTenant(deleteTenantTarget);
         }}
       />
     </Stack>
