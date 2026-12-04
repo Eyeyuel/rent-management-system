@@ -449,6 +449,7 @@ export class FinanceService {
         leaseId: lease.id,
         leaseNumber: lease.leaseNumber,
         roomNumber: lease.room.roomNumber,
+        roomSizeSqm: lease.room.sizeSqm ?? null,
         tenantName: lease.tenant.fullName,
         alreadyGenerated: lease.charges.length > 0,
         baseRentCents,
@@ -490,6 +491,7 @@ export class FinanceService {
         ...(input.buildingId ? { room: { buildingId: input.buildingId } } : {}),
       },
       include: {
+        room: { select: { roomNumber: true, sizeSqm: true } },
         charges: {
           where: { periodMonth: input.periodMonth },
           select: { id: true },
@@ -538,9 +540,8 @@ export class FinanceService {
           },
         ];
 
-        const meterReadingUpdates: Array<{ id: string; reading: number }> = [];
-
         for (const config of lease.utilities) {
+          const configLineType = config.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY';
           const overrideIdx = leaseOverrides.findIndex(
             (item, idx) =>
               !matchedOverrideIndices.has(idx) &&
@@ -555,49 +556,39 @@ export class FinanceService {
             const lineType =
               override.lineType === 'SERVICE_FEE' || override.lineType === 'UTILITY'
                 ? override.lineType
-                : config.lineType === 'SERVICE_FEE'
-                  ? 'SERVICE_FEE'
-                  : 'UTILITY';
+                : configLineType;
             const label = override.label.trim() || config.name;
 
-            if (config.billingMode === 'METERED' || override.currentReading !== undefined) {
-              const previousReading = override.previousReading ?? config.lastMeterReading ?? 0;
-              if (override.currentReading !== undefined) {
-                if (override.currentReading < previousReading) {
-                  throw new BadRequestException(
-                    `Current reading for ${label} cannot be less than previous reading`,
-                  );
-                }
-                const unitRateCents =
-                  override.unitRate !== undefined
-                    ? toCents(override.unitRate)
-                    : config.unitRateCents;
-                const computedAmountCents = Math.round(
-                  (override.currentReading - previousReading) * unitRateCents,
-                );
-                const amountCents =
-                  override.amount !== undefined ? toCents(override.amount) : computedAmountCents;
+            if (config.billingMode === 'PER_SQM') {
+              const unitRateCents =
+                override.unitRate !== undefined ? toCents(override.unitRate) : config.unitRateCents;
+              const areaSqm =
+                override.quantity !== undefined ? override.quantity : lease.room.sizeSqm;
 
+              if (override.amount !== undefined) {
+                const amountCents = toCents(override.amount);
                 if (amountCents > 0) {
                   lineItemsToCreate.push({
                     leaseUtilityConfigId: config.id,
                     lineType,
                     label,
-                    quantity: override.currentReading - previousReading,
+                    quantity: areaSqm ?? null,
                     amountCents,
-                    previousReading,
-                    currentReading: override.currentReading,
                     unitRateCents,
                   });
                 }
-                meterReadingUpdates.push({ id: config.id, reading: override.currentReading });
-              } else if (override.amount !== undefined && toCents(override.amount) > 0) {
-                lineItemsToCreate.push({
-                  leaseUtilityConfigId: config.id,
-                  lineType,
-                  label,
-                  amountCents: toCents(override.amount),
-                });
+              } else if (areaSqm !== null && areaSqm !== undefined && areaSqm > 0) {
+                const amountCents = Math.round(areaSqm * unitRateCents);
+                if (amountCents > 0) {
+                  lineItemsToCreate.push({
+                    leaseUtilityConfigId: config.id,
+                    lineType,
+                    label,
+                    quantity: areaSqm,
+                    amountCents,
+                    unitRateCents,
+                  });
+                }
               }
             } else {
               const amountCents =
@@ -614,10 +605,27 @@ export class FinanceService {
           } else if (config.billingMode === 'FIXED' && config.fixedAmountCents > 0) {
             lineItemsToCreate.push({
               leaseUtilityConfigId: config.id,
-              lineType: config.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
+              lineType: configLineType,
               label: config.name,
               amountCents: config.fixedAmountCents,
             });
+          } else if (
+            config.billingMode === 'PER_SQM' &&
+            lease.room.sizeSqm !== null &&
+            lease.room.sizeSqm > 0 &&
+            config.unitRateCents > 0
+          ) {
+            const amountCents = Math.round(lease.room.sizeSqm * config.unitRateCents);
+            if (amountCents > 0) {
+              lineItemsToCreate.push({
+                leaseUtilityConfigId: config.id,
+                lineType: configLineType,
+                label: config.name,
+                quantity: lease.room.sizeSqm,
+                amountCents,
+                unitRateCents: config.unitRateCents,
+              });
+            }
           }
         }
 
@@ -631,25 +639,18 @@ export class FinanceService {
           let amountCents = override.amount !== undefined ? toCents(override.amount) : 0;
           if (
             override.amount === undefined &&
-            override.currentReading !== undefined &&
+            override.quantity !== undefined &&
             unitRateCents !== undefined
           ) {
-            const prev = override.previousReading ?? 0;
-            if (override.currentReading < prev) {
-              throw new BadRequestException(
-                `Current reading for ${override.label} cannot be less than previous reading`,
-              );
-            }
-            amountCents = Math.round((override.currentReading - prev) * unitRateCents);
+            amountCents = Math.round(override.quantity * unitRateCents);
           }
 
           if (amountCents > 0) {
             lineItemsToCreate.push({
               lineType: override.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
               label: override.label,
+              quantity: override.quantity ?? null,
               amountCents,
-              previousReading: override.previousReading ?? null,
-              currentReading: override.currentReading ?? null,
               unitRateCents: unitRateCents ?? null,
             });
           }
@@ -684,13 +685,6 @@ export class FinanceService {
             lineItems: { create: lineItemsToCreate },
           },
         });
-
-        for (const readingUpdate of meterReadingUpdates) {
-          await tx.leaseUtilityConfig.update({
-            where: { id: readingUpdate.id },
-            data: { lastMeterReading: readingUpdate.reading },
-          });
-        }
 
         createdCount += 1;
       }
@@ -1384,13 +1378,15 @@ export class FinanceService {
       .map((line) => {
         const typeLabel = dict.invoice.lineTypes[line.lineType] ?? line.lineType;
         const meterInfo =
-          line.previousReading !== null && line.currentReading !== null
-            ? `${line.previousReading} → ${line.currentReading}${
-                line.unitRateCents !== null
-                  ? ` @ ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`
-                  : ''
-              }`
-            : '—';
+          line.quantity !== null && line.unitRateCents !== null
+            ? `${line.quantity} m² × ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`
+            : line.previousReading !== null && line.currentReading !== null
+              ? `${line.previousReading} → ${line.currentReading}${
+                  line.unitRateCents !== null
+                    ? ` @ ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`
+                    : ''
+                }`
+              : '—';
         return `<tr>
           <td>${escapeHtml(line.label)}</td>
           <td>${escapeHtml(typeLabel)}</td>

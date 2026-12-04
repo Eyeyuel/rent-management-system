@@ -156,7 +156,7 @@ export const buildingsEn = {
   utilities: {
     title: 'Utilities & Service Fee Templates',
     subtitle:
-      'Define fixed monthly charges (Internet, Security) or variable/metered utilities (Water, Electricity) for {{name}}.',
+      'Define fixed monthly charges (Internet, Security) or area-based utilities (Electricity, Water per m²) for {{name}}.',
     selectBuildingHint:
       'Select a specific building above to manage its utility & service fee templates.',
     addUtility: 'Add Utility / Fee',
@@ -175,8 +175,7 @@ export const buildingsEn = {
     },
     modes: {
       FIXED: 'Fixed Monthly',
-      VARIABLE: 'Variable Monthly Bill',
-      METERED: 'Metered Reading',
+      PER_SQM: 'Per m² (Area-Based)',
     },
     categories: {
       UTILITY: 'Utility',
@@ -191,12 +190,13 @@ export const buildingsEn = {
       category: 'Charge Category',
       billingMode: 'Billing Method',
       fixedAmount: 'Default Monthly Amount (ETB)',
-      variableHint:
-        'No fixed amount is set here. Because Variable Monthly Bills change by month and by room, you will enter each room’s amount individually when running Generate Charges.',
-      unitLabel: 'Meter Unit Label',
-      unitLabelHelper: 'e.g. kWh, m³',
-      unitRate: 'Rate per Unit (ETB)',
+      pricePerSqm: 'Price per m² (ETB/m²)',
+      perSqmHint:
+        'Each tenant’s monthly charge is calculated automatically as Room Size (m²) × Price per m².',
       isActive: 'Active template (auto-included on new leases)',
+      applyToActiveLeases: 'Apply to existing active leases in this building',
+      applyToActiveLeasesHelper:
+        'Adds or updates this utility and its rate on all currently active leases in this building.',
       saveUtility: 'Save Utility Template',
     },
     toasts: {

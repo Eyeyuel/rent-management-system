@@ -142,9 +142,9 @@ describe('Backend i18n & Document Generators', () => {
         {
           name: 'Electricity',
           lineType: 'UTILITY',
-          billingMode: 'METERED',
+          billingMode: 'PER_SQM',
           fixedAmountCents: 0,
-          unitLabel: 'kWh',
+          unitLabel: 'm²',
           unitRateCents: 350,
         },
       ],

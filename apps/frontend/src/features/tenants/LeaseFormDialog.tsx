@@ -435,10 +435,10 @@ export function LeaseFormDialog({
         <LeaseUtilitiesEditor
           items={activeUtilities}
           templates={utilitiesQuery.data ?? []}
+          roomSizeSqm={selectedRoom?.sizeSqm ?? null}
           onChange={handleUtilitiesChange}
           helperText={t('form.utilitiesHelper')}
           emptyText={t('form.emptyUtilitiesHint')}
-          meterReadingLabel={t('form.initialMeterReading')}
           loading={utilitiesQuery.isLoading}
           disabled={isSubmitting}
         />

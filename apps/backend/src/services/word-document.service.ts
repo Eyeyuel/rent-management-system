@@ -287,7 +287,7 @@ export class WordDocumentService {
             u.name,
             dict.statusMap[u.lineType] ?? u.lineType,
             dict.statusMap[u.billingMode] ?? u.billingMode,
-            u.billingMode === 'METERED'
+            u.billingMode === 'PER_SQM'
               ? formatCents(u.unitRateCents, 'ETB', intlLocale)
               : formatCents(u.fixedAmountCents, 'ETB', intlLocale),
             u.unitLabel ?? '—',

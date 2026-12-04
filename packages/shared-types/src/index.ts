@@ -33,7 +33,7 @@ export type LeaseStatus = (typeof LEASE_STATUSES)[number];
 export const CHARGE_STATUSES = ['OPEN', 'PARTIAL', 'PAID', 'VOID'] as const;
 export type ChargeStatus = (typeof CHARGE_STATUSES)[number];
 
-export const UTILITY_BILLING_MODES = ['FIXED', 'VARIABLE', 'METERED'] as const;
+export const UTILITY_BILLING_MODES = ['FIXED', 'PER_SQM'] as const;
 export type UtilityBillingMode = (typeof UTILITY_BILLING_MODES)[number];
 
 export const CHARGE_LINE_TYPES = ['BASE_RENT', 'UTILITY', 'SERVICE_FEE', 'LATE_FEE'] as const;
@@ -226,6 +226,7 @@ export interface LeaseRecord {
   leaseNumber: string;
   roomId: string;
   roomNumber: string;
+  roomSizeSqm?: number | null;
   buildingId: string;
   buildingName: string;
   tenantId: string;
@@ -770,6 +771,7 @@ export interface MonthlyBillingPreviewLeaseRow {
   leaseId: string;
   leaseNumber: string;
   roomNumber: string;
+  roomSizeSqm: number | null;
   tenantName: string;
   alreadyGenerated: boolean;
   baseRentCents: number;

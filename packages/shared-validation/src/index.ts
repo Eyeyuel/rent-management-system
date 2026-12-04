@@ -101,9 +101,19 @@ export const createUtilityTemplateSchema = z.object({
   unitLabel: z.string().trim().max(30).optional(),
   unitRate: z.coerce.number().min(0).default(0),
   isActive: z.boolean().default(true),
+  applyToActiveLeases: z.boolean().default(false),
 });
 
-export const updateUtilityTemplateSchema = createUtilityTemplateSchema.partial();
+export const updateUtilityTemplateSchema = z.object({
+  name: z.string().trim().min(2, 'Utility name is required').max(100).optional(),
+  lineType: extraChargeLineTypeSchema.optional(),
+  billingMode: utilityBillingModeSchema.optional(),
+  defaultAmount: z.coerce.number().min(0).optional(),
+  unitLabel: z.string().trim().max(30).optional(),
+  unitRate: z.coerce.number().min(0).optional(),
+  isActive: z.boolean().optional(),
+  applyToActiveLeases: z.boolean().optional(),
+});
 
 const ROOM_FORMAT_ERROR = 'Room number must match floor format (e.g. 001, 101, 1001, B101)';
 
@@ -296,6 +306,7 @@ export const generateChargeUtilityOverrideSchema = z.object({
   label: z.string().trim().min(1).max(100),
   lineType: extraChargeLineTypeSchema.default('UTILITY'),
   amount: z.coerce.number().min(0).optional(),
+  quantity: z.coerce.number().min(0).optional(),
   previousReading: z.coerce.number().min(0).optional(),
   currentReading: z.coerce.number().min(0).optional(),
   unitRate: z.coerce.number().min(0).optional(),

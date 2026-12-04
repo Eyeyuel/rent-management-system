@@ -237,6 +237,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
       buildingName: string;
       roomId: string;
       roomNumber: string;
+      roomSizeSqm: number | null;
       tenantName: string;
       startDate: Date;
       endDate: Date;
@@ -250,10 +251,9 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
         id: string;
         name: string;
         lineType: 'UTILITY' | 'SERVICE_FEE';
-        billingMode: 'FIXED' | 'VARIABLE' | 'METERED';
+        billingMode: 'FIXED' | 'PER_SQM';
         fixedAmountCents: number;
         unitRateCents: number;
-        runningMeterReading: number;
       }>;
     }
 
@@ -370,7 +370,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
                   fixedAmountCents: tpl.defaultAmountCents,
                   unitLabel: tpl.unitLabel,
                   unitRateCents: tpl.unitRateCents,
-                  lastMeterReading: tpl.billingMode === 'METERED' ? 1200 : null,
+                  lastMeterReading: null,
                   isEnabled: true,
                 })),
               },
@@ -386,6 +386,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
             buildingName: building.name,
             roomId: room.id,
             roomNumber: room.roomNumber,
+            roomSizeSqm: room.sizeSqm ?? null,
             tenantName: histTenant.fullName,
             startDate: histLease.startDate,
             endDate: isTerminated ? (histLease.terminatedAt ?? histEnd) : histEnd,
@@ -402,7 +403,6 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
               billingMode: u.billingMode,
               fixedAmountCents: u.fixedAmountCents,
               unitRateCents: u.unitRateCents,
-              runningMeterReading: u.billingMode === 'METERED' ? 200 + leaseSeq * 15 : 0,
             })),
           });
         }
@@ -463,7 +463,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
                 fixedAmountCents: tpl.defaultAmountCents,
                 unitLabel: tpl.unitLabel,
                 unitRateCents: tpl.unitRateCents,
-                lastMeterReading: tpl.billingMode === 'METERED' ? 100 + leaseSeq * 25 : null,
+                lastMeterReading: null,
                 isEnabled: true,
               })),
             },
@@ -479,6 +479,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
           buildingName: building.name,
           roomId: room.id,
           roomNumber: room.roomNumber,
+          roomSizeSqm: room.sizeSqm ?? null,
           tenantName: tenant.fullName,
           startDate: activeLease.startDate,
           endDate: activeLease.endDate,
@@ -495,7 +496,6 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
             billingMode: u.billingMode,
             fixedAmountCents: u.fixedAmountCents,
             unitRateCents: u.unitRateCents,
-            runningMeterReading: u.billingMode === 'METERED' ? 100 + leaseSeq * 25 : 0,
           })),
         });
       }
@@ -558,37 +558,20 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
                 amountCents: cfg.fixedAmountCents,
                 createdAt: chargeCreatedAt,
               });
-            } else if (cfg.billingMode === 'VARIABLE') {
-              const variationFactor = 0.75 + rand() * 0.7;
-              const variableCents = Math.max(
-                20_000,
-                Math.round((cfg.fixedAmountCents * variationFactor) / 500) * 500,
-              );
-              lineItemsData.push({
-                leaseUtilityConfigId: cfg.id,
-                lineType: cfg.lineType,
-                label: cfg.name,
-                amountCents: variableCents,
-                createdAt: chargeCreatedAt,
-              });
-            } else if (cfg.billingMode === 'METERED') {
-              const usageUnits = Math.round(65 + rand() * 145);
-              const previousReading = cfg.runningMeterReading;
-              const currentReading = previousReading + usageUnits;
-              cfg.runningMeterReading = currentReading;
-              const meteredCents = Math.round(usageUnits * cfg.unitRateCents);
-
-              lineItemsData.push({
-                leaseUtilityConfigId: cfg.id,
-                lineType: cfg.lineType,
-                label: cfg.name,
-                quantity: usageUnits,
-                previousReading,
-                currentReading,
-                unitRateCents: cfg.unitRateCents,
-                amountCents: meteredCents,
-                createdAt: chargeCreatedAt,
-              });
+            } else if (cfg.billingMode === 'PER_SQM' && cfg.unitRateCents > 0) {
+              const areaSqm = ctx.roomSizeSqm ?? 50;
+              const areaAmountCents = Math.round(areaSqm * cfg.unitRateCents);
+              if (areaAmountCents > 0) {
+                lineItemsData.push({
+                  leaseUtilityConfigId: cfg.id,
+                  lineType: cfg.lineType,
+                  label: cfg.name,
+                  quantity: areaSqm,
+                  unitRateCents: cfg.unitRateCents,
+                  amountCents: areaAmountCents,
+                  createdAt: chargeCreatedAt,
+                });
+              }
             }
           }
 
@@ -818,20 +801,8 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
       });
     }
 
-    // 4. Persist final meter readings onto active LeaseUtilityConfig rows
+    // 4. Add recent ledger adjustment sample on the first active lease
     await prisma.$transaction(async (tx) => {
-      for (const ctx of leaseContexts) {
-        for (const cfg of ctx.configs) {
-          if (cfg.billingMode === 'METERED') {
-            await tx.leaseUtilityConfig.update({
-              where: { id: cfg.id },
-              data: { lastMeterReading: cfg.runningMeterReading },
-            });
-          }
-        }
-      }
-
-      // Add a recent append-only ledger credit adjustment sample on the first active lease
       if (leaseContexts[0]) {
         const adjDate = daysBefore(now, 4, 16);
         await tx.paymentEntry.create({

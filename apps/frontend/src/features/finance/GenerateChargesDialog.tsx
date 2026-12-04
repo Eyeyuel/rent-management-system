@@ -26,21 +26,21 @@ import { financeService } from '../../services/finance.service.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 
 interface UtilityInputDraft {
+  unitRate?: string;
   amount?: string;
-  previousReading?: string;
-  currentReading?: string;
 }
 
 interface UtilityEvaluation {
   amountCents: number;
-  usageDelta: number | null;
-  invalidReading: boolean;
+  effectiveRateCents: number | null;
+  invalidInput: boolean;
+  missingArea: boolean;
 }
 
 interface LeaseBreakdown {
   utilitiesTotalCents: number;
   totalCents: number;
-  hasInvalidReading: boolean;
+  hasInvalidInput: boolean;
   evaluations: Map<string, UtilityEvaluation>;
 }
 
@@ -52,10 +52,9 @@ interface GenerateChargesDialogProps {
   onGenerated: () => Promise<void>;
 }
 
-const MODE_CHIP_COLORS: Record<UtilityBillingMode, 'default' | 'info' | 'warning'> = {
+const MODE_CHIP_COLORS: Record<UtilityBillingMode, 'default' | 'info'> = {
   FIXED: 'default',
-  VARIABLE: 'info',
-  METERED: 'warning',
+  PER_SQM: 'info',
 };
 
 function draftKey(leaseId: string, leaseUtilityConfigId: string) {
@@ -64,46 +63,70 @@ function draftKey(leaseId: string, leaseUtilityConfigId: string) {
 
 function evaluateUtilityDraft(
   util: MonthlyBillingPreviewUtilityRow,
+  roomSizeSqm: number | null,
   draft?: UtilityInputDraft,
 ): UtilityEvaluation {
   if (util.billingMode === 'FIXED') {
     return {
       amountCents: util.fixedAmountCents,
-      usageDelta: null,
-      invalidReading: false,
+      effectiveRateCents: null,
+      invalidInput: false,
+      missingArea: false,
     };
   }
 
-  if (util.billingMode === 'VARIABLE') {
-    const val = draft?.amount !== undefined ? Number(draft.amount) : util.fixedAmountCents / 100;
-    const amountCents = Number.isFinite(val) && val > 0 ? Math.round(val * 100) : 0;
+  const hasArea = roomSizeSqm !== null && roomSizeSqm > 0;
+  if (hasArea) {
+    const rateStr = draft?.unitRate ?? String(util.unitRateCents / 100);
+    if (rateStr.trim() === '') {
+      return {
+        amountCents: 0,
+        effectiveRateCents: 0,
+        invalidInput: false,
+        missingArea: false,
+      };
+    }
+    const rateVal = Number(rateStr);
+    if (!Number.isFinite(rateVal) || rateVal < 0) {
+      return {
+        amountCents: 0,
+        effectiveRateCents: null,
+        invalidInput: true,
+        missingArea: false,
+      };
+    }
+    const effectiveRateCents = Math.round(rateVal * 100);
     return {
-      amountCents,
-      usageDelta: null,
-      invalidReading: false,
+      amountCents: Math.round(roomSizeSqm * effectiveRateCents),
+      effectiveRateCents,
+      invalidInput: false,
+      missingArea: false,
     };
   }
 
-  const prevVal = Number(draft?.previousReading ?? util.lastMeterReading ?? 0);
-  const currStr = draft?.currentReading ?? '';
-  if (currStr === '') {
-    return { amountCents: 0, usageDelta: null, invalidReading: false };
+  const amountStr = draft?.amount ?? '';
+  if (amountStr.trim() === '') {
+    return {
+      amountCents: 0,
+      effectiveRateCents: null,
+      invalidInput: false,
+      missingArea: true,
+    };
   }
-
-  const currVal = Number(currStr);
-  if (!Number.isFinite(currVal) || !Number.isFinite(prevVal)) {
-    return { amountCents: 0, usageDelta: null, invalidReading: false };
+  const amountVal = Number(amountStr);
+  if (!Number.isFinite(amountVal) || amountVal < 0) {
+    return {
+      amountCents: 0,
+      effectiveRateCents: null,
+      invalidInput: true,
+      missingArea: true,
+    };
   }
-
-  if (currVal < prevVal) {
-    return { amountCents: 0, usageDelta: null, invalidReading: true };
-  }
-
-  const usageDelta = Number((currVal - prevVal).toFixed(2));
   return {
-    amountCents: Math.round((currVal - prevVal) * util.unitRateCents),
-    usageDelta,
-    invalidReading: false,
+    amountCents: Math.round(amountVal * 100),
+    effectiveRateCents: null,
+    invalidInput: false,
+    missingArea: true,
   };
 }
 
@@ -113,22 +136,22 @@ function computeLeaseBreakdown(
 ): LeaseBreakdown {
   const evaluations = new Map<string, UtilityEvaluation>();
   let utilitiesTotalCents = 0;
-  let hasInvalidReading = false;
+  let hasInvalidInput = false;
 
   for (const util of row.utilities) {
     const key = draftKey(row.leaseId, util.leaseUtilityConfigId);
-    const evalResult = evaluateUtilityDraft(util, drafts[key]);
+    const evalResult = evaluateUtilityDraft(util, row.roomSizeSqm, drafts[key]);
     evaluations.set(util.leaseUtilityConfigId, evalResult);
     utilitiesTotalCents += evalResult.amountCents;
-    if (evalResult.invalidReading) {
-      hasInvalidReading = true;
+    if (evalResult.invalidInput) {
+      hasInvalidInput = true;
     }
   }
 
   return {
     utilitiesTotalCents,
     totalCents: row.baseRentCents + row.vatCents - row.withholdingCents + utilitiesTotalCents,
-    hasInvalidReading,
+    hasInvalidInput,
     evaluations,
   };
 }
@@ -187,6 +210,7 @@ function GenerateChargesDialogContent({
   const { showToast } = useToast();
 
   const [drafts, setDrafts] = useState<Record<string, UtilityInputDraft>>({});
+  const [quickRates, setQuickRates] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
   const previewQuery = useQuery({
@@ -205,16 +229,51 @@ function GenerateChargesDialogContent({
     [drafts, rows],
   );
 
-  const unbilledRows = rows.filter((row) => !row.alreadyGenerated);
+  const unbilledRows = useMemo(() => rows.filter((row) => !row.alreadyGenerated), [rows]);
   const unbilledCount = unbilledRows.length;
   const alreadyBilledCount = rows.length - unbilledCount;
-  const hasInvalidReading = unbilledRows.some(
-    (row) => breakdowns.get(row.leaseId)?.hasInvalidReading,
-  );
+  const hasInvalidInput = unbilledRows.some((row) => breakdowns.get(row.leaseId)?.hasInvalidInput);
   const totalBatchCents = unbilledRows.reduce(
     (sum, row) => sum + (breakdowns.get(row.leaseId)?.totalCents ?? 0),
     0,
   );
+
+  const uniquePerSqmUtilities = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; defaultRate: string }>();
+    for (const row of unbilledRows) {
+      for (const util of row.utilities) {
+        if (util.billingMode !== 'PER_SQM') continue;
+        const normalizedKey = util.name.trim().toLowerCase();
+        if (!map.has(normalizedKey)) {
+          map.set(normalizedKey, {
+            key: normalizedKey,
+            name: util.name,
+            defaultRate: String(util.unitRateCents / 100),
+          });
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [unbilledRows]);
+
+  const applyQuickRate = (normalizedKey: string, rateValue: string) => {
+    const parsed = Number(rateValue);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (const row of unbilledRows) {
+        if (row.roomSizeSqm === null || row.roomSizeSqm <= 0) continue;
+        for (const util of row.utilities) {
+          if (util.billingMode === 'PER_SQM' && util.name.trim().toLowerCase() === normalizedKey) {
+            const key = draftKey(row.leaseId, util.leaseUtilityConfigId);
+            next[key] = { ...next[key], unitRate: rateValue };
+          }
+        }
+      }
+      return next;
+    });
+  };
 
   const handleConfirm = async () => {
     setSubmitting(true);
@@ -224,30 +283,27 @@ function GenerateChargesDialogContent({
       for (const row of unbilledRows) {
         const items: GenerateChargeUtilityOverrideInput[] = [];
         for (const util of row.utilities) {
+          if (util.billingMode !== 'PER_SQM') continue;
           const d = drafts[draftKey(row.leaseId, util.leaseUtilityConfigId)];
-          if (util.billingMode === 'VARIABLE') {
-            const val = d?.amount !== undefined ? Number(d.amount) : util.fixedAmountCents / 100;
-            if (Number.isFinite(val) && val > 0) {
+          const evalResult = evaluateUtilityDraft(util, row.roomSizeSqm, d);
+          const lineType = util.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY';
+
+          if (row.roomSizeSqm !== null && row.roomSizeSqm > 0) {
+            if (d?.unitRate !== undefined && evalResult.effectiveRateCents !== null) {
               items.push({
                 leaseUtilityConfigId: util.leaseUtilityConfigId,
                 label: util.name,
-                lineType: util.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
-                amount: val,
+                lineType,
+                unitRate: evalResult.effectiveRateCents / 100,
               });
             }
-          } else if (util.billingMode === 'METERED' && d?.currentReading) {
-            const prev = Number(d.previousReading ?? util.lastMeterReading ?? 0);
-            const curr = Number(d.currentReading);
-            if (Number.isFinite(curr) && Number.isFinite(prev) && curr >= prev) {
-              items.push({
-                leaseUtilityConfigId: util.leaseUtilityConfigId,
-                label: util.name,
-                lineType: util.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
-                previousReading: prev,
-                currentReading: curr,
-                unitRate: util.unitRateCents / 100,
-              });
-            }
+          } else if (evalResult.amountCents > 0) {
+            items.push({
+              leaseUtilityConfigId: util.leaseUtilityConfigId,
+              label: util.name,
+              lineType,
+              amount: evalResult.amountCents / 100,
+            });
           }
         }
         if (items.length > 0) {
@@ -295,7 +351,7 @@ function GenerateChargesDialogContent({
             variant="contained"
             onClick={() => void handleConfirm()}
             disabled={
-              submitting || previewQuery.isLoading || unbilledCount === 0 || hasInvalidReading
+              submitting || previewQuery.isLoading || unbilledCount === 0 || hasInvalidInput
             }
           >
             {submitting ? t('common:actions.saving') : t('finance:generate.confirmGenerate')}
@@ -355,9 +411,65 @@ function GenerateChargesDialogContent({
           </Paper>
         ) : null}
 
-        {hasInvalidReading ? (
+        {!previewQuery.isLoading && uniquePerSqmUtilities.length > 0 ? (
+          <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+            <Stack spacing={1.25}>
+              <Box>
+                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                  {t('finance:generate.quickRatesTitle')}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {t('finance:generate.quickRatesHint')}
+                </Typography>
+              </Box>
+              <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                {uniquePerSqmUtilities.map((item) => {
+                  const val = quickRates[item.key] ?? item.defaultRate;
+                  const numericVal = Number(val);
+                  const valid = val.trim() !== '' && Number.isFinite(numericVal) && numericVal >= 0;
+                  return (
+                    <Stack
+                      key={item.key}
+                      direction="row"
+                      spacing={0.75}
+                      sx={{ alignItems: 'center' }}
+                    >
+                      <TextField
+                        size="small"
+                        type="number"
+                        label={item.name}
+                        value={val}
+                        onChange={(e) =>
+                          setQuickRates((prev) => ({ ...prev, [item.key]: e.target.value }))
+                        }
+                        slotProps={{
+                          inputLabel: { shrink: true },
+                          htmlInput: { min: 0, step: 0.01 },
+                          input: {
+                            endAdornment: <InputAdornment position="end">ETB/m²</InputAdornment>,
+                          },
+                        }}
+                        sx={{ width: 190 }}
+                      />
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        disabled={!valid}
+                        onClick={() => applyQuickRate(item.key, val)}
+                      >
+                        {t('finance:generate.applyRateButton')}
+                      </Button>
+                    </Stack>
+                  );
+                })}
+              </Stack>
+            </Stack>
+          </Paper>
+        ) : null}
+
+        {hasInvalidInput ? (
           <Alert severity="error" variant="outlined">
-            {t('finance:generate.invalidReadingsBanner')}
+            {t('finance:generate.invalidRatesBanner')}
           </Alert>
         ) : null}
 
@@ -404,6 +516,14 @@ function GenerateChargesDialogContent({
                         variant="outlined"
                         label={t('finance:generate.roomLabel', { roomNumber: row.roomNumber })}
                       />
+                      {row.roomSizeSqm !== null && row.roomSizeSqm > 0 ? (
+                        <Chip
+                          size="small"
+                          color="info"
+                          variant="outlined"
+                          label={t('finance:generate.roomAreaBadge', { size: row.roomSizeSqm })}
+                        />
+                      ) : null}
                       <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
                         {row.leaseNumber} — {row.tenantName}
                       </Typography>
@@ -479,9 +599,10 @@ function GenerateChargesDialogContent({
                             sx={{
                               display: { xs: 'none', sm: 'block' },
                               px: 2,
-                              py: 0.875,
+                              py: 0.75,
                               borderBottom: '1px solid',
                               borderColor: 'divider',
+                              bgcolor: 'background.default',
                             }}
                           >
                             <Grid container spacing={1.5} sx={{ alignItems: 'center' }}>
@@ -489,7 +610,7 @@ function GenerateChargesDialogContent({
                                 <Typography
                                   variant="caption"
                                   color="text.secondary"
-                                  sx={{ fontWeight: 700, textTransform: 'uppercase' }}
+                                  sx={{ fontWeight: 600 }}
                                 >
                                   {t('finance:generate.chargeHeaderLabel')}
                                 </Typography>
@@ -498,7 +619,7 @@ function GenerateChargesDialogContent({
                                 <Typography
                                   variant="caption"
                                   color="text.secondary"
-                                  sx={{ fontWeight: 700, textTransform: 'uppercase' }}
+                                  sx={{ fontWeight: 600 }}
                                 >
                                   {t('finance:generate.inputHeaderLabel')}
                                 </Typography>
@@ -507,12 +628,7 @@ function GenerateChargesDialogContent({
                                 <Typography
                                   variant="caption"
                                   color="text.secondary"
-                                  sx={{
-                                    fontWeight: 700,
-                                    textTransform: 'uppercase',
-                                    textAlign: 'right',
-                                    display: 'block',
-                                  }}
+                                  sx={{ fontWeight: 600, display: 'block', textAlign: 'right' }}
                                 >
                                   {t('finance:generate.amountHeaderLabel')}
                                 </Typography>
@@ -527,7 +643,7 @@ function GenerateChargesDialogContent({
                               const draft = drafts[key] ?? {};
                               const evalResult =
                                 breakdown.evaluations.get(util.leaseUtilityConfigId) ??
-                                evaluateUtilityDraft(util, draft);
+                                evaluateUtilityDraft(util, row.roomSizeSqm, draft);
 
                               return (
                                 <Grid
@@ -536,7 +652,7 @@ function GenerateChargesDialogContent({
                                   spacing={1.5}
                                   sx={{ px: 2, py: 1.5, alignItems: 'center' }}
                                 >
-                                  {/* Column 1: Utility Name + Billing Mode + Rate */}
+                                  {/* Column 1: Utility Name + Billing Mode */}
                                   <Grid size={{ xs: 12, sm: 4 }} sx={{ minWidth: 0 }}>
                                     <Stack
                                       direction="row"
@@ -553,18 +669,6 @@ function GenerateChargesDialogContent({
                                         label={t(`buildings:utilities.modes.${util.billingMode}`)}
                                       />
                                     </Stack>
-                                    {util.billingMode === 'METERED' ? (
-                                      <Typography
-                                        variant="caption"
-                                        color="text.secondary"
-                                        sx={{ display: 'block', mt: 0.25 }}
-                                      >
-                                        {t('finance:generate.ratePerUnit', {
-                                          rate: formatMoney(util.unitRateCents),
-                                          unit: util.unitLabel || 'unit',
-                                        })}
-                                      </Typography>
-                                    ) : null}
                                   </Grid>
 
                                   {/* Column 2: Mode-Specific Structured Input or Auto Note */}
@@ -573,140 +677,89 @@ function GenerateChargesDialogContent({
                                       <Typography variant="caption" color="text.secondary">
                                         {t('finance:generate.fixedAutoNote')}
                                       </Typography>
-                                    ) : util.billingMode === 'VARIABLE' ? (
-                                      <Grid container spacing={1.25} sx={{ alignItems: 'center' }}>
-                                        <Grid size={{ xs: 12, sm: 7 }}>
-                                          <TextField
-                                            fullWidth
-                                            size="small"
-                                            type="number"
-                                            placeholder="0.00"
-                                            label={t('finance:generate.variableAmountLabel')}
-                                            value={
-                                              draft.amount ??
-                                              (util.fixedAmountCents > 0
-                                                ? String(util.fixedAmountCents / 100)
-                                                : '')
-                                            }
-                                            onChange={(e) =>
-                                              setDrafts((prev) => ({
-                                                ...prev,
-                                                [key]: { ...prev[key], amount: e.target.value },
-                                              }))
-                                            }
-                                            slotProps={{
-                                              inputLabel: { shrink: true },
-                                              htmlInput: { min: 0, step: 0.01 },
-                                              input: {
-                                                endAdornment: (
-                                                  <InputAdornment position="end">
-                                                    ETB
-                                                  </InputAdornment>
-                                                ),
-                                              },
-                                            }}
-                                          />
-                                        </Grid>
-                                        <Grid size={{ xs: 12, sm: 5 }}>
-                                          <Typography variant="caption" color="text.secondary">
-                                            {t('finance:generate.variableInputHint')}
-                                          </Typography>
-                                        </Grid>
-                                      </Grid>
+                                    ) : row.roomSizeSqm !== null && row.roomSizeSqm > 0 ? (
+                                      <Stack
+                                        direction="row"
+                                        spacing={1.25}
+                                        sx={{ alignItems: 'center' }}
+                                      >
+                                        <Typography
+                                          variant="caption"
+                                          color="text.secondary"
+                                          sx={{
+                                            whiteSpace: 'nowrap',
+                                            fontWeight: 600,
+                                            fontVariantNumeric: 'tabular-nums',
+                                          }}
+                                        >
+                                          {row.roomSizeSqm} m² ×
+                                        </Typography>
+                                        <TextField
+                                          size="small"
+                                          type="number"
+                                          label={t('finance:generate.pricePerSqmLabel')}
+                                          value={draft.unitRate ?? String(util.unitRateCents / 100)}
+                                          error={evalResult.invalidInput}
+                                          helperText={
+                                            evalResult.invalidInput
+                                              ? t('finance:generate.invalidRateError')
+                                              : undefined
+                                          }
+                                          onChange={(e) =>
+                                            setDrafts((prev) => ({
+                                              ...prev,
+                                              [key]: { ...prev[key], unitRate: e.target.value },
+                                            }))
+                                          }
+                                          slotProps={{
+                                            inputLabel: { shrink: true },
+                                            htmlInput: { min: 0, step: 0.01 },
+                                            input: {
+                                              endAdornment: (
+                                                <InputAdornment position="end">
+                                                  ETB/m²
+                                                </InputAdornment>
+                                              ),
+                                            },
+                                          }}
+                                          sx={{ maxWidth: 220 }}
+                                        />
+                                      </Stack>
                                     ) : (
-                                      <Grid container spacing={1.25} sx={{ alignItems: 'center' }}>
-                                        <Grid size={{ xs: 6, sm: 5 }}>
-                                          <TextField
-                                            fullWidth
-                                            size="small"
-                                            type="number"
-                                            label={t('finance:generate.previousReadingLabel')}
-                                            value={
-                                              draft.previousReading ??
-                                              String(util.lastMeterReading ?? 0)
-                                            }
-                                            onChange={(e) =>
-                                              setDrafts((prev) => ({
-                                                ...prev,
-                                                [key]: {
-                                                  ...prev[key],
-                                                  previousReading: e.target.value,
-                                                },
-                                              }))
-                                            }
-                                            slotProps={{
-                                              inputLabel: { shrink: true },
-                                              htmlInput: { min: 0, step: 0.01 },
-                                              input: util.unitLabel
-                                                ? {
-                                                    endAdornment: (
-                                                      <InputAdornment position="end">
-                                                        {util.unitLabel}
-                                                      </InputAdornment>
-                                                    ),
-                                                  }
-                                                : undefined,
-                                            }}
-                                          />
-                                        </Grid>
-                                        <Grid size={{ xs: 6, sm: 5 }}>
-                                          <TextField
-                                            fullWidth
-                                            size="small"
-                                            type="number"
-                                            placeholder="0"
-                                            error={evalResult.invalidReading}
-                                            helperText={
-                                              evalResult.invalidReading
-                                                ? t('finance:generate.invalidReadingError')
-                                                : undefined
-                                            }
-                                            label={t('finance:generate.currentReadingLabel')}
-                                            value={draft.currentReading ?? ''}
-                                            onChange={(e) =>
-                                              setDrafts((prev) => ({
-                                                ...prev,
-                                                [key]: {
-                                                  ...prev[key],
-                                                  currentReading: e.target.value,
-                                                },
-                                              }))
-                                            }
-                                            slotProps={{
-                                              inputLabel: { shrink: true },
-                                              htmlInput: { min: 0, step: 0.01 },
-                                              input: util.unitLabel
-                                                ? {
-                                                    endAdornment: (
-                                                      <InputAdornment position="end">
-                                                        {util.unitLabel}
-                                                      </InputAdornment>
-                                                    ),
-                                                  }
-                                                : undefined,
-                                            }}
-                                          />
-                                        </Grid>
-                                        <Grid size={{ xs: 12, sm: 2 }}>
-                                          <Typography
-                                            variant="caption"
-                                            color={
-                                              evalResult.invalidReading
-                                                ? 'error.main'
-                                                : 'text.secondary'
-                                            }
-                                            sx={{
-                                              display: 'block',
-                                              fontVariantNumeric: 'tabular-nums',
-                                              textAlign: { sm: 'right' },
-                                            }}
-                                          >
-                                            {evalResult.usageDelta !== null
-                                              ? `${evalResult.usageDelta} ${util.unitLabel ?? ''}`.trim()
-                                              : '—'}
-                                          </Typography>
-                                        </Grid>
-                                      </Grid>
+                                      <Stack spacing={0.75}>
+                                        <Typography variant="caption" color="warning.main">
+                                          {t('finance:generate.missingAreaWarning')}
+                                        </Typography>
+                                        <TextField
+                                          size="small"
+                                          type="number"
+                                          placeholder="0.00"
+                                          label={t('finance:generate.fallbackAmountLabel')}
+                                          value={draft.amount ?? ''}
+                                          error={evalResult.invalidInput}
+                                          helperText={
+                                            evalResult.invalidInput
+                                              ? t('finance:generate.invalidRateError')
+                                              : undefined
+                                          }
+                                          onChange={(e) =>
+                                            setDrafts((prev) => ({
+                                              ...prev,
+                                              [key]: { ...prev[key], amount: e.target.value },
+                                            }))
+                                          }
+                                          slotProps={{
+                                            inputLabel: { shrink: true },
+                                            htmlInput: { min: 0, step: 0.01 },
+                                            input: {
+                                              endAdornment: (
+                                                <InputAdornment position="end">ETB</InputAdornment>
+                                              ),
+                                            },
+                                          }}
+                                          sx={{ maxWidth: 220 }}
+                                        />
+                                      </Stack>
                                     )}
                                   </Grid>
 

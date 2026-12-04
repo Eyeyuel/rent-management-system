@@ -350,10 +350,8 @@ export class PdfTemplateService {
                   r.utilityName,
                   translateStatus(r.lineType),
                   translateStatus(r.billingMode),
-                  fmtNum(r.previousReading),
-                  fmtNum(r.currentReading),
                   r.quantity !== null
-                    ? `${fmtNum(r.quantity)}${r.unitLabel ? ` ${r.unitLabel}` : ''}`
+                    ? `${fmtNum(r.quantity)}${r.unitLabel ? ` ${r.unitLabel}` : ' m²'}`
                     : '—',
                   r.unitRateCents !== null ? fmt(r.unitRateCents) : '—',
                   fmt(r.amountCents),
@@ -368,13 +366,11 @@ export class PdfTemplateService {
                   '',
                   '',
                   '',
-                  '',
-                  '',
                   fmtNum(overview.utilityUsage.reduce((acc, r) => acc + (r.quantity ?? 0), 0)),
                   '',
                   fmt(overview.utilityUsage.reduce((acc, r) => acc + r.amountCents, 0)),
                 ],
-                numericColumns: [9, 10, 11, 12, 13],
+                numericColumns: [9, 10, 11],
               },
             ],
           }),

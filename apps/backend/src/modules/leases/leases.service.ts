@@ -67,7 +67,12 @@ export class LeasesService {
     terminationReason: string | null;
     createdAt: Date;
     updatedAt: Date;
-    room: { roomNumber: string; buildingId: string; building: { name: string } };
+    room: {
+      roomNumber: string;
+      sizeSqm: number | null;
+      buildingId: string;
+      building: { name: string };
+    };
     tenant: { fullName: string; phone: string };
     charges: Array<{ amountCents: number; status: string }>;
     payments: Array<{ amountCents: number }>;
@@ -123,6 +128,7 @@ export class LeasesService {
       leaseNumber: row.leaseNumber,
       roomId: row.roomId,
       roomNumber: row.room.roomNumber,
+      roomSizeSqm: row.room.sizeSqm ?? null,
       buildingId: row.room.buildingId,
       buildingName: row.room.building.name,
       tenantId: row.tenantId,
@@ -265,9 +271,9 @@ export class LeasesService {
               name: item.name,
               lineType: item.lineType,
               billingMode: item.billingMode,
-              fixedAmountCents: toCents(item.fixedAmount),
-              unitLabel: item.unitLabel || null,
-              unitRateCents: toCents(item.unitRate),
+              fixedAmountCents: item.billingMode === 'FIXED' ? toCents(item.fixedAmount) : 0,
+              unitLabel: item.billingMode === 'PER_SQM' ? item.unitLabel?.trim() || 'm²' : null,
+              unitRateCents: item.billingMode === 'PER_SQM' ? toCents(item.unitRate) : 0,
               lastMeterReading: item.lastMeterReading ?? null,
               isEnabled: item.isEnabled,
             };
@@ -500,34 +506,16 @@ export class LeasesService {
       }
     }
 
-    const priorReadingByTemplate = new Map<string, number>();
-    const priorReadingByName = new Map<string, number>();
-    for (const row of existing.utilities) {
-      if (row.lastMeterReading !== null) {
-        if (row.utilityTemplateId) {
-          priorReadingByTemplate.set(row.utilityTemplateId, row.lastMeterReading);
-        }
-        priorReadingByName.set(row.name.toLowerCase(), row.lastMeterReading);
-      }
-    }
-
     const withholdingRateBps = Math.round((input.withholdingRatePercent ?? 0) * 100);
     const utilityRows = input.utilities.map((item) => ({
       utilityTemplateId: item.utilityTemplateId || null,
       name: item.name,
       lineType: item.lineType,
       billingMode: item.billingMode,
-      fixedAmountCents: toCents(item.fixedAmount),
-      unitLabel: item.unitLabel || null,
-      unitRateCents: toCents(item.unitRate),
-      lastMeterReading:
-        item.lastMeterReading !== undefined
-          ? item.lastMeterReading
-          : ((item.utilityTemplateId
-              ? priorReadingByTemplate.get(item.utilityTemplateId)
-              : undefined) ??
-            priorReadingByName.get(item.name.toLowerCase()) ??
-            null),
+      fixedAmountCents: item.billingMode === 'FIXED' ? toCents(item.fixedAmount) : 0,
+      unitLabel: item.billingMode === 'PER_SQM' ? item.unitLabel?.trim() || 'm²' : null,
+      unitRateCents: item.billingMode === 'PER_SQM' ? toCents(item.unitRate) : 0,
+      lastMeterReading: null,
       isEnabled: item.isEnabled,
     }));
 

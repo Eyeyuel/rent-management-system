@@ -1,4 +1,4 @@
-import { Alert, FormControlLabel, Switch } from '@mui/material';
+import { Alert, FormControlLabel, FormHelperText, Stack, Switch } from '@mui/material';
 import type { UtilityTemplateRecord } from '@rent/shared-types';
 import {
   type CreateUtilityTemplateInput,
@@ -48,6 +48,7 @@ export function UtilityTemplateDialog({
         unitLabel: '',
         unitRate: 0,
         isActive: true,
+        applyToActiveLeases: false,
       },
     },
   );
@@ -63,18 +64,20 @@ export function UtilityTemplateDialog({
             lineType: editingUtility.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
             billingMode: editingUtility.billingMode,
             defaultAmount: editingUtility.defaultAmountCents / 100,
-            unitLabel: editingUtility.unitLabel ?? '',
+            unitLabel: editingUtility.unitLabel ?? 'm²',
             unitRate: editingUtility.unitRateCents / 100,
             isActive: editingUtility.isActive,
+            applyToActiveLeases: false,
           }
         : {
             name: '',
             lineType: 'UTILITY',
             billingMode: 'FIXED',
             defaultAmount: 0,
-            unitLabel: '',
+            unitLabel: 'm²',
             unitRate: 0,
             isActive: true,
+            applyToActiveLeases: false,
           },
     );
   }, [editingUtility, open, reset]);
@@ -90,8 +93,7 @@ export function UtilityTemplateDialog({
   const modeOptions = useMemo(
     () => [
       { value: 'FIXED', label: t('utilities.modes.FIXED') },
-      { value: 'VARIABLE', label: t('utilities.modes.VARIABLE') },
-      { value: 'METERED', label: t('utilities.modes.METERED') },
+      { value: 'PER_SQM', label: t('utilities.modes.PER_SQM') },
     ],
     [t],
   );
@@ -100,9 +102,10 @@ export function UtilityTemplateDialog({
     try {
       const payload: CreateUtilityTemplateInput = {
         ...values,
-        unitLabel: values.billingMode === 'METERED' ? values.unitLabel || undefined : undefined,
-        unitRate: values.billingMode === 'METERED' ? values.unitRate : 0,
+        unitLabel: values.billingMode === 'PER_SQM' ? 'm²' : undefined,
+        unitRate: values.billingMode === 'PER_SQM' ? values.unitRate : 0,
         defaultAmount: values.billingMode === 'FIXED' ? values.defaultAmount : 0,
+        applyToActiveLeases: Boolean(values.applyToActiveLeases),
       };
       if (editingUtility) {
         await buildingsService.updateUtility(editingUtility.id, payload);
@@ -147,32 +150,25 @@ export function UtilityTemplateDialog({
         options={modeOptions}
         required
       />
-      {billingMode === 'METERED' ? (
+      {billingMode === 'PER_SQM' ? (
         <>
-          <FormTextField
-            name="unitLabel"
-            control={control}
-            label={t('utilities.form.unitLabel')}
-            helperText={t('utilities.form.unitLabelHelper')}
-          />
           <FormTextField
             name="unitRate"
             control={control}
-            label={t('utilities.form.unitRate')}
+            label={t('utilities.form.pricePerSqm')}
             type="number"
           />
+          <Alert severity="info" variant="outlined">
+            {t('utilities.form.perSqmHint')}
+          </Alert>
         </>
-      ) : billingMode === 'FIXED' ? (
+      ) : (
         <FormTextField
           name="defaultAmount"
           control={control}
           label={t('utilities.form.fixedAmount')}
           type="number"
         />
-      ) : (
-        <Alert severity="info" variant="outlined">
-          {t('utilities.form.variableHint')}
-        </Alert>
       )}
       <Controller
         name="isActive"
@@ -187,6 +183,26 @@ export function UtilityTemplateDialog({
             }
             label={t('utilities.form.isActive')}
           />
+        )}
+      />
+      <Controller
+        name="applyToActiveLeases"
+        control={control}
+        render={({ field }) => (
+          <Stack spacing={0.25}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={Boolean(field.value)}
+                  onChange={(_, checked) => field.onChange(checked)}
+                />
+              }
+              label={t('utilities.form.applyToActiveLeases')}
+            />
+            <FormHelperText sx={{ mt: 0 }}>
+              {t('utilities.form.applyToActiveLeasesHelper')}
+            </FormHelperText>
+          </Stack>
         )}
       />
     </FormDialog>

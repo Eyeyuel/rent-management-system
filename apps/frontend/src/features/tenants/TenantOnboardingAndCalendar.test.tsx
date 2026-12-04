@@ -217,7 +217,7 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
     });
   });
 
-  it('preselects initialTenant in LeaseFormDialog, configures inherited/custom utilities & starting meter, and applies duration preset', async () => {
+  it('preselects initialTenant in LeaseFormDialog, configures inherited/custom fixed & per-m² utilities, and applies duration preset', async () => {
     const user = userEvent.setup();
     vi.spyOn(buildingsService, 'listUtilities').mockResolvedValue([
       {
@@ -234,27 +234,14 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
         updatedAt: '2026-12-01T10:00:00.000Z',
       },
       {
-        id: 'tpl-var',
-        buildingId: 'b-1',
-        name: 'Shared Water Split',
-        lineType: 'UTILITY',
-        billingMode: 'VARIABLE',
-        defaultAmountCents: 0,
-        unitLabel: null,
-        unitRateCents: 0,
-        isActive: true,
-        createdAt: '2026-12-01T10:00:00.000Z',
-        updatedAt: '2026-12-01T10:00:00.000Z',
-      },
-      {
-        id: 'tpl-meter',
+        id: 'tpl-sqm',
         buildingId: 'b-1',
         name: 'Electricity',
         lineType: 'UTILITY',
-        billingMode: 'METERED',
+        billingMode: 'PER_SQM',
         defaultAmountCents: 0,
-        unitLabel: 'kWh',
-        unitRateCents: 350,
+        unitLabel: 'm²',
+        unitRateCents: 2500,
         isActive: true,
         createdAt: '2026-12-01T10:00:00.000Z',
         updatedAt: '2026-12-01T10:00:00.000Z',
@@ -374,13 +361,13 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
     // Wait for building utility defaults to populate inline editor
     await waitFor(() => {
       expect(screen.getByDisplayValue('Security & Cleaning')).toBeInTheDocument();
-      expect(screen.getByDisplayValue('Shared Water Split')).toBeInTheDocument();
       expect(screen.getByDisplayValue('Electricity')).toBeInTheDocument();
     });
-    expect(screen.getByText(/Amount entered monthly during Generate Charges/i)).toBeInTheDocument();
+    expect(screen.getByText(/875\.00 \/ mo \(35 m²\)/i)).toBeInTheDocument();
 
-    // Set starting reading on Electricity & disable Security & Cleaning
-    fireEvent.change(screen.getByLabelText('Starting Reading'), { target: { value: '1250' } });
+    // Update Electricity price/m² & disable Security & Cleaning
+    fireEvent.change(screen.getByLabelText('Price / m² (ETB)'), { target: { value: '30' } });
+    expect(screen.getByText(/1,050\.00 \/ mo \(35 m²\)/i)).toBeInTheDocument();
     const enabledSwitches = screen.getAllByRole('switch', { name: 'Enabled' });
     fireEvent.click(enabledSwitches[0]!);
 
@@ -417,19 +404,11 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
               isEnabled: false,
             }),
             expect.objectContaining({
-              utilityTemplateId: 'tpl-var',
-              name: 'Shared Water Split',
-              billingMode: 'VARIABLE',
-              fixedAmount: 0,
-              isEnabled: true,
-            }),
-            expect.objectContaining({
-              utilityTemplateId: 'tpl-meter',
+              utilityTemplateId: 'tpl-sqm',
               name: 'Electricity',
-              billingMode: 'METERED',
-              unitLabel: 'kWh',
-              unitRate: 3.5,
-              lastMeterReading: 1250,
+              billingMode: 'PER_SQM',
+              unitLabel: 'm²',
+              unitRate: 30,
               isEnabled: true,
             }),
             expect.objectContaining({

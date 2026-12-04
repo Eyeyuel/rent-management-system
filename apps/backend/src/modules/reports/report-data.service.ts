@@ -26,7 +26,7 @@ import { computeOverdueDaysAndBucket } from '../../services/report-scope-formatt
 export interface LeaseNoticeUtilityItem {
   name: string;
   lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE' | 'LATE_FEE';
-  billingMode: 'FIXED' | 'VARIABLE' | 'METERED';
+  billingMode: 'FIXED' | 'PER_SQM';
   fixedAmountCents: number;
   unitLabel: string | null;
   unitRateCents: number;
@@ -700,8 +700,13 @@ export class ReportDataService {
           }
           const inferredBillingMode =
             item.leaseUtilityConfig?.billingMode ??
-            (item.previousReading !== null || item.currentReading !== null ? 'METERED' : null);
-          const unitLabel = item.leaseUtilityConfig?.unitLabel ?? null;
+            (item.quantity !== null && item.unitRateCents !== null
+              ? 'PER_SQM'
+              : item.previousReading !== null || item.currentReading !== null
+                ? 'PER_SQM'
+                : null);
+          const unitLabel =
+            item.leaseUtilityConfig?.unitLabel ?? (inferredBillingMode === 'PER_SQM' ? 'm²' : null);
 
           utilityUsage.push({
             lineItemId: item.id,

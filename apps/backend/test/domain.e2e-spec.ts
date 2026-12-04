@@ -898,37 +898,29 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     const internetTemplate = internetTemplateRes.body as UtilityTemplateRecord;
     expect(internetTemplate.defaultAmountCents).toBe(150_000);
 
-    await request(server)
-      .post(`/buildings/${taxBuilding.id}/utilities`)
-      .set(API_HEADERS.appToken, appToken)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        name: 'Water Supply',
-        lineType: 'UTILITY',
-        billingMode: 'VARIABLE',
-        defaultAmount: 0,
-      })
-      .expect(201);
-
-    await request(server)
+    const electricityTemplateRes = await request(server)
       .post(`/buildings/${taxBuilding.id}/utilities`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
         name: 'Electricity',
         lineType: 'UTILITY',
-        billingMode: 'METERED',
-        unitLabel: 'kWh',
-        unitRate: 5,
+        billingMode: 'PER_SQM',
+        unitLabel: 'm²',
+        unitRate: 15,
       })
       .expect(201);
+    const electricityTemplate = electricityTemplateRes.body as UtilityTemplateRecord;
+    expect(electricityTemplate.billingMode).toBe('PER_SQM');
+    expect(electricityTemplate.unitLabel).toBe('m²');
+    expect(electricityTemplate.unitRateCents).toBe(1_500);
 
     const templatesListRes = await request(server)
       .get(`/buildings/${taxBuilding.id}/utilities`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
-    expect(templatesListRes.body as UtilityTemplateRecord[]).toHaveLength(3);
+    expect(templatesListRes.body as UtilityTemplateRecord[]).toHaveLength(2);
 
     const roomRes = await request(server)
       .post('/rooms')
@@ -939,6 +931,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         roomNumber: '305',
         floor: 3,
         roomType: 'Office',
+        sizeSqm: 50,
         monthlyRate: 10000,
       })
       .expect(201);
@@ -975,30 +968,32 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     const officeLease = leaseRes.body as LeaseRecord;
     expect(officeLease.vatEnabled).toBe(true);
     expect(officeLease.withholdingRateBps).toBe(200);
-    expect(officeLease.utilities).toHaveLength(3);
+    expect(officeLease.roomSizeSqm).toBe(50);
+    expect(officeLease.utilities).toHaveLength(2);
 
-    // Seed initial electricity meter reading at 100 kWh via lease billing endpoint
-    const updatedLeaseRes = await request(server)
-      .put(`/leases/${officeLease.id}/billing`)
+    // Add a new building template with applyToActiveLeases=true and update Electricity rate with applyToActiveLeases=true
+    await request(server)
+      .post(`/buildings/${taxBuilding.id}/utilities`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
-        vatEnabled: true,
-        withholdingRatePercent: 2,
-        utilities: officeLease.utilities.map((u) => ({
-          utilityTemplateId: u.utilityTemplateId ?? undefined,
-          name: u.name,
-          lineType: u.lineType,
-          billingMode: u.billingMode,
-          fixedAmount: u.fixedAmountCents / 100,
-          unitLabel: u.unitLabel ?? undefined,
-          unitRate: u.unitRateCents / 100,
-          lastMeterReading: u.billingMode === 'METERED' ? 100 : undefined,
-          isEnabled: u.isEnabled,
-        })),
+        name: 'Water Supply',
+        lineType: 'UTILITY',
+        billingMode: 'FIXED',
+        defaultAmount: 500,
+        applyToActiveLeases: true,
+      })
+      .expect(201);
+
+    await request(server)
+      .patch(`/utilities/${electricityTemplate.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        unitRate: 20,
+        applyToActiveLeases: true,
       })
       .expect(200);
-    const configuredLease = updatedLeaseRes.body as LeaseRecord;
 
     const previewRes = await request(server)
       .get(`/finance/charges/preview?periodMonth=2025-12&buildingId=${taxBuilding.id}`)
@@ -1008,14 +1003,42 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     const previewRows = previewRes.body as MonthlyBillingPreviewLeaseRow[];
     expect(previewRows).toHaveLength(1);
     const row = previewRows[0]!;
+    expect(row.roomSizeSqm).toBe(50);
     expect(row.vatCents).toBe(150_000);
     expect(row.withholdingCents).toBe(20_000);
+    expect(row.utilities).toHaveLength(3);
 
     const waterConfig = row.utilities.find((u) => u.name === 'Water Supply')!;
     const electricConfig = row.utilities.find((u) => u.name === 'Electricity')!;
-    expect(electricConfig.lastMeterReading).toBe(100);
+    expect(waterConfig.fixedAmountCents).toBe(50_000);
+    expect(electricConfig.billingMode).toBe('PER_SQM');
+    expect(electricConfig.unitRateCents).toBe(2_000);
 
-    // Generate overdue 2025-12 charge with variable water (500 ETB) and metered electricity (100 -> 180 kWh @ 5 ETB = 400 ETB)
+    // Also test updateLeaseBilling roundtrip preserves PER_SQM & m²
+    const updatedLeaseRes = await request(server)
+      .put(`/leases/${officeLease.id}/billing`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        vatEnabled: true,
+        withholdingRatePercent: 2,
+        utilities: row.utilities.map((u) => ({
+          utilityTemplateId: undefined,
+          name: u.name,
+          lineType: u.lineType,
+          billingMode: u.billingMode,
+          fixedAmount: u.fixedAmountCents / 100,
+          unitLabel: u.unitLabel ?? undefined,
+          unitRate: u.unitRateCents / 100,
+          isEnabled: true,
+        })),
+      })
+      .expect(200);
+    const configuredLease = updatedLeaseRes.body as LeaseRecord;
+    expect(configuredLease.utilities).toHaveLength(3);
+
+    // Generate overdue 2025-12 charge using auto-calculated PER_SQM (50 m² * 18 ETB override = 900 ETB) + Fixed Water (500) + Fixed Internet (1500)
+    const reElectric = configuredLease.utilities.find((u) => u.name === 'Electricity')!;
     await request(server)
       .post('/finance/charges/generate')
       .set(API_HEADERS.appToken, appToken)
@@ -1028,18 +1051,10 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
             leaseId: configuredLease.id,
             items: [
               {
-                leaseUtilityConfigId: waterConfig.leaseUtilityConfigId,
-                label: 'Water Supply',
-                lineType: 'UTILITY',
-                amount: 500,
-              },
-              {
-                leaseUtilityConfigId: electricConfig.leaseUtilityConfigId,
+                leaseUtilityConfigId: reElectric.id,
                 label: 'Electricity',
                 lineType: 'UTILITY',
-                previousReading: 100,
-                currentReading: 180,
-                unitRate: 5,
+                unitRate: 18,
               },
             ],
           },
@@ -1056,13 +1071,17 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     expect(decCharge.baseRentCents).toBe(1_000_000);
     expect(decCharge.vatCents).toBe(150_000);
     expect(decCharge.withholdingCents).toBe(20_000);
-    // Utilities: 1500 Fixed Internet + 500 Water + 400 Electricity = 2400 ETB (240_000 cents)
-    expect(decCharge.utilitiesTotalCents).toBe(240_000);
+    // Utilities: 1500 Fixed Internet + 500 Fixed Water + 900 Electricity (50 m² * 18) = 2900 ETB (290_000 cents)
+    expect(decCharge.utilitiesTotalCents).toBe(290_000);
     expect(decCharge.lateFeeCents).toBe(0);
     expect(decCharge.lateFeeDecision).toBe('PENDING');
-    // Net total: 10,000 + 1,500 VAT - 200 WHT + 2,400 Utilities = 13,700 ETB (1_370_000 cents)
-    expect(decCharge.amountCents).toBe(1_370_000);
+    // Net total: 10,000 + 1,500 VAT - 200 WHT + 2,900 Utilities = 14,200 ETB (1_420_000 cents)
+    expect(decCharge.amountCents).toBe(1_420_000);
     expect(decCharge.lineItems).toHaveLength(4);
+    const elecLine = decCharge.lineItems.find((li) => li.label === 'Electricity')!;
+    expect(elecLine.quantity).toBe(50);
+    expect(elecLine.unitRateCents).toBe(1_800);
+    expect(elecLine.amountCents).toBe(90_000);
 
     // Add and remove an extra cleaning fee line item; verify VAT stays strictly on Base Rent only
     const addedLineRes = await request(server)
@@ -1076,9 +1095,9 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       })
       .expect(201);
     const withExtraLine = addedLineRes.body as RentChargeRecord;
-    expect(withExtraLine.utilitiesTotalCents).toBe(260_000);
+    expect(withExtraLine.utilitiesTotalCents).toBe(310_000);
     expect(withExtraLine.vatCents).toBe(150_000);
-    expect(withExtraLine.amountCents).toBe(1_390_000);
+    expect(withExtraLine.amountCents).toBe(1_440_000);
     const addedItemId = withExtraLine.lineItems.find((l) => l.label === 'Lobby Cleaning')!.id;
 
     const afterRemoveRes = await request(server)
@@ -1086,7 +1105,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
-    expect((afterRemoveRes.body as RentChargeRecord).amountCents).toBe(1_370_000);
+    expect((afterRemoveRes.body as RentChargeRecord).amountCents).toBe(1_420_000);
 
     // Verify overdue prompt appears (no auto-applied late fee) and apply manually as Admin
     const promptsRes = await request(server)
@@ -1117,21 +1136,10 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     const withLateFee = applyFeeRes.body as RentChargeRecord;
     expect(withLateFee.lateFeeCents).toBe(30_000);
     expect(withLateFee.vatCents).toBe(150_000);
-    expect(withLateFee.amountCents).toBe(1_400_000);
+    expect(withLateFee.amountCents).toBe(1_450_000);
     expect(withLateFee.lateFeeDecision).toBe('APPLIED');
 
-    // Generate 2025-11 overdue charge and explicitly skip late fee; confirm Electricity reading persisted at 180
-    const novPreviewRes = await request(server)
-      .get(`/finance/charges/preview?periodMonth=2025-11&buildingId=${taxBuilding.id}`)
-      .set(API_HEADERS.appToken, appToken)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .expect(200);
-    expect(
-      (novPreviewRes.body as MonthlyBillingPreviewLeaseRow[])[0]?.utilities.find(
-        (u) => u.name === 'Electricity',
-      )?.lastMeterReading,
-    ).toBe(180);
-
+    // Generate 2025-11 overdue charge without overrides: PER_SQM Electricity auto-calculates 50 m² * 20 ETB = 1,000 ETB
     await request(server)
       .post('/finance/charges/generate')
       .set(API_HEADERS.appToken, appToken)
@@ -1147,6 +1155,11 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     const novCharge = (leaseChargesAfterNov.body as PaginatedResult<RentChargeRecord>).items.find(
       (c) => c.periodMonth === '2025-11',
     )!;
+    expect(novCharge.utilitiesTotalCents).toBe(300_000);
+    const novElecLine = novCharge.lineItems.find((li) => li.label === 'Electricity')!;
+    expect(novElecLine.quantity).toBe(50);
+    expect(novElecLine.unitRateCents).toBe(2_000);
+    expect(novElecLine.amountCents).toBe(100_000);
 
     const skipRes = await request(server)
       .post(`/finance/charges/${novCharge.id}/late-fee/skip`)
@@ -1174,7 +1187,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     expect(invoicePayload.html).toContain('Fiber Internet');
     expect(invoicePayload.html).toContain('Water Supply');
     expect(invoicePayload.html).toContain('Electricity');
-    expect(invoicePayload.html).toContain('100 → 180');
+    expect(invoicePayload.html).toContain('50 m² ×');
     expect(invoicePayload.html).toContain('VAT');
   }, 30_000);
 });

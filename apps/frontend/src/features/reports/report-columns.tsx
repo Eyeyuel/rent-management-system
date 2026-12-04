@@ -132,31 +132,17 @@ export function buildUtilityUsageColumns(
       },
     },
     {
-      accessorKey: 'previousReading',
-      header: t('columns.prevReading'),
-      align: 'right',
-      cell: (i) => {
-        const v = i.getValue<number | null>();
-        return v !== null && v !== undefined ? v.toLocaleString() : '—';
-      },
-    },
-    {
-      accessorKey: 'currentReading',
-      header: t('columns.currReading'),
-      align: 'right',
-      cell: (i) => {
-        const v = i.getValue<number | null>();
-        return v !== null && v !== undefined ? v.toLocaleString() : '—';
-      },
-    },
-    {
       accessorKey: 'quantity',
       header: t('columns.quantity'),
       align: 'right',
       cell: (i) => {
         const q = i.getValue<number | null>();
         if (q === null || q === undefined) return '—';
-        const unit = i.row.original.unitLabel ? ` ${i.row.original.unitLabel}` : '';
+        const unit = i.row.original.unitLabel
+          ? ` ${i.row.original.unitLabel}`
+          : i.row.original.billingMode === 'PER_SQM'
+            ? ' m²'
+            : '';
         return `${q.toLocaleString()}${unit}`;
       },
     },

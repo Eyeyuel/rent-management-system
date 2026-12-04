@@ -144,9 +144,9 @@ export const tenantsEn = {
     inheritedUtilitiesCount:
       '{{count}} utility template(s) from this building will attach automatically.',
     utilitiesHelper:
-      'Loaded from this building’s defaults. Toggle any off/on, adjust amounts, or set starting meter readings.',
-    initialMeterReading: 'Starting Reading',
-    variableMonthlyHint: 'Amount entered monthly during Generate Charges',
+      'Loaded from this building’s defaults. Toggle any off/on, or adjust fixed amounts and price per m².',
+    perSqmEstimate: 'Est. {{amount}} / mo ({{size}} m²)',
+    roomSizeMissingHint: 'Room size (m²) not set',
     loadingUtilities: 'Loading building utility defaults...',
     emptyUtilitiesHint: 'No building utility templates configured. Add a custom charge if needed.',
     renewTitle: 'Renew Lease {{leaseNumber}}',
@@ -187,8 +187,8 @@ export const tenantsEn = {
     name: 'Name',
     billingMode: 'Billing Mode',
     fixedAmount: 'Fixed Amount (ETB)',
-    unitRate: 'Rate / Unit (ETB)',
-    lastMeterReading: 'Last Meter Reading',
+    unitRate: 'Price / m² (ETB)',
+    estimatedMonthly: 'Estimated Monthly',
     enabled: 'Enabled',
     saveBilling: 'Save Billing Settings',
     noUtilities: 'No utilities attached to this lease yet.',

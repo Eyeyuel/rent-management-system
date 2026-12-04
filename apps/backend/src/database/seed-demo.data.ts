@@ -70,16 +70,16 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         name: 'Water Supply',
         lineType: 'UTILITY',
-        billingMode: 'VARIABLE',
+        billingMode: 'FIXED',
         defaultAmountCents: 65_000,
       },
       {
         name: 'Electricity',
         lineType: 'UTILITY',
-        billingMode: 'METERED',
+        billingMode: 'PER_SQM',
         defaultAmountCents: 0,
-        unitLabel: 'kWh',
-        unitRateCents: 650,
+        unitLabel: 'm²',
+        unitRateCents: 2_500,
       },
     ],
     rooms: [
@@ -223,16 +223,16 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         name: 'Municipal Water',
         lineType: 'UTILITY',
-        billingMode: 'VARIABLE',
+        billingMode: 'FIXED',
         defaultAmountCents: 50_000,
       },
       {
-        name: 'Power Meter',
+        name: 'Electricity',
         lineType: 'UTILITY',
-        billingMode: 'METERED',
+        billingMode: 'PER_SQM',
         defaultAmountCents: 0,
-        unitLabel: 'kWh',
-        unitRateCents: 600,
+        unitLabel: 'm²',
+        unitRateCents: 2_200,
       },
     ],
     rooms: [
@@ -356,16 +356,16 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         name: 'Water & Sanitation',
         lineType: 'UTILITY',
-        billingMode: 'VARIABLE',
+        billingMode: 'FIXED',
         defaultAmountCents: 40_000,
       },
       {
-        name: 'Sub-Meter Electricity',
+        name: 'Electricity',
         lineType: 'UTILITY',
-        billingMode: 'METERED',
+        billingMode: 'PER_SQM',
         defaultAmountCents: 0,
-        unitLabel: 'kWh',
-        unitRateCents: 500,
+        unitLabel: 'm²',
+        unitRateCents: 2_000,
       },
     ],
     rooms: [
@@ -469,8 +469,10 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         name: 'Water Bill',
         lineType: 'UTILITY',
-        billingMode: 'VARIABLE',
-        defaultAmountCents: 45_000,
+        billingMode: 'PER_SQM',
+        defaultAmountCents: 0,
+        unitLabel: 'm²',
+        unitRateCents: 600,
       },
     ],
     rooms: [

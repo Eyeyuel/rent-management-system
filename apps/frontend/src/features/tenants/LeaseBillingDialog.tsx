@@ -145,6 +145,7 @@ function LeaseBillingDialogContent({
         <LeaseUtilitiesEditor
           items={items}
           templates={templatesQuery.data ?? []}
+          roomSizeSqm={lease.roomSizeSqm ?? null}
           onChange={setItems}
           disabled={saving}
         />

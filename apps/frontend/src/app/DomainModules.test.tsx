@@ -372,24 +372,24 @@ describe('Phase 8 Domain UI Modules', () => {
           leaseNumber: 'LSE-001',
           utilityName: 'Electricity',
           lineType: 'UTILITY',
-          billingMode: 'METERED',
-          unitLabel: 'kWh',
-          previousReading: 1250,
-          currentReading: 1500,
-          quantity: 250,
-          unitRateCents: 576,
-          amountCents: 144000,
+          billingMode: 'PER_SQM',
+          unitLabel: 'm²',
+          previousReading: null,
+          currentReading: null,
+          quantity: 50,
+          unitRateCents: 2500,
+          amountCents: 125000,
         },
       ],
       utilitySubtotals: [
         {
           utilityName: 'Electricity',
           lineType: 'UTILITY',
-          billingMode: 'METERED',
-          unitLabel: 'kWh',
+          billingMode: 'PER_SQM',
+          unitLabel: 'm²',
           entryCount: 1,
-          totalQuantity: 250,
-          totalAmountCents: 144000,
+          totalQuantity: 50,
+          totalAmountCents: 125000,
         },
       ],
       invoiceTaxDetails: [],
@@ -453,9 +453,9 @@ describe('Phase 8 Domain UI Modules', () => {
     // Switch to Utility & Meters tab
     await user.click(screen.getByRole('tab', { name: /Utility & Meters/i }));
     await waitFor(() => {
-      expect(screen.getByText(/Electricity \(1 · 250 kWh\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Electricity \(1 · 50 m²\)/i)).toBeInTheDocument();
     });
-    expect(screen.getAllByText(/250 kWh/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(/50 m²/i).length).toBeGreaterThanOrEqual(2);
 
     // Select Last 6M preset -> re-queries overview with wider range
     await user.click(screen.getByRole('button', { name: 'Last 6M' }));

@@ -155,7 +155,7 @@ export const buildingsTi: DeepWidenString<typeof buildingsEn> = {
   utilities: {
     title: 'ቅጥዕታት መገልገልን ክፍሊት ኣገልግሎትን',
     subtitle:
-      'ን{{name}} ቀወምቲ ወርሓዊ ክፍሊታት (ኢንተርኔት፣ ሓለዋ) ወይ ተለዋዋጢ/ብቆጻሪ ዝጽብጸቡ መገልገሊታት (ማይ፣ መብራህቲ) ኣዳሉ።',
+      'ን{{name}} ቀወምቲ ወርሓዊ ክፍሊታት (ኢንተርኔት፣ ሓለዋ) ወይ ብስፍሓት ክፍሊ (m²) ዝጽብጸቡ መገልገሊታት (መብራህቲ፣ ማይ) ኣዳሉ።',
     selectBuildingHint: 'ቅጥዕታት መገልገልን ኣገልግሎትን ንምምሕዳር ካብ ላዕሊ ሓደ ህንጻ ምረጽ።',
     addUtility: 'መገልገሊ / ክፍሊት ወስኽ',
     editUtility: 'መገልገሊ / ክፍሊት ኣርትዕ',
@@ -172,8 +172,7 @@ export const buildingsTi: DeepWidenString<typeof buildingsEn> = {
     },
     modes: {
       FIXED: 'ቀዋሚ ወርሓዊ',
-      VARIABLE: 'ተለዋዋጢ ወርሓዊ ሒሳብ',
-      METERED: 'ንባብ ቆጻሪ',
+      PER_SQM: 'ብካሬ ሜትር (m²)',
     },
     categories: {
       UTILITY: 'መገልገሊ',
@@ -188,12 +187,11 @@ export const buildingsTi: DeepWidenString<typeof buildingsEn> = {
       category: 'ምድብ ክፍሊት',
       billingMode: 'ኣገባብ ክፍሊት',
       fixedAmount: 'ነባሪ ወርሓዊ መጠን (ብር)',
-      variableHint:
-        'ኣብዚ ቀዋሚ መጠን ኣይምላእን። ተለዋዋጢ ወርሓዊ ሒሳብ ብወርሕን ብክፍልን ስለዝፈላለ፣ ኣብ Payments & Ledger ውሽጢ Generate Charges ክተካይዱ ከለኹም ናይ ነፍሲ ወከፍ ክፍሊ መጠን ብዝተናጸለ ተእትዉ።',
-      unitLabel: 'ስም መለኪዒ ቆጻሪ',
-      unitLabelHelper: 'ንምሳሌ፡ kWh፣ m³',
-      unitRate: 'ዋጋ ንሓደ መለኪዒ (ብር)',
+      pricePerSqm: 'ዋጋ ንሓደ ካሬ ሜትር (ብር/m²)',
+      perSqmHint: 'ናይ ነፍሲ ወከፍ ተኻራዪ ወርሓዊ ክፍሊት ብስፍሓት ክፍሊ (m²) × ዋጋ ንሓደ ካሬ ሜትር ብቐጥታ ይጽብጸብ።',
       isActive: 'ንጡፍ ቅጥዒ (ኣብ ሓደሽቲ ውዕላት ብቐጥታ ይካተት)',
+      applyToActiveLeases: 'ኣብዚ ህንጻ ንዘለዉ ንጡፋት ውዕላት እውን ተግብር',
+      applyToActiveLeasesHelper: 'ነዚ መገልገልን ዋግኡን ኣብ ህልዋት ንጡፋት ውዕላት እዚ ህንጻ ይውስኽ ወይ የሐድስ።',
       saveUtility: 'ቅጥዒ መገልገሊ ዓቅብ',
     },
     toasts: {

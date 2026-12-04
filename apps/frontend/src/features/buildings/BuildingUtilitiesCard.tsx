@@ -138,14 +138,12 @@ export function BuildingUtilitiesCard({ building, canManage }: BuildingUtilities
             <TableBody>
               {utilities.map((item) => {
                 const rateDisplay =
-                  item.billingMode === 'METERED'
+                  item.billingMode === 'PER_SQM'
                     ? t('utilities.perUnitRate', {
                         rate: formatMoney(item.unitRateCents),
-                        unit: item.unitLabel || 'unit',
+                        unit: item.unitLabel || 'm²',
                       })
-                    : item.billingMode === 'VARIABLE' && item.defaultAmountCents === 0
-                      ? '—'
-                      : formatMoney(item.defaultAmountCents);
+                    : formatMoney(item.defaultAmountCents);
 
                 return (
                   <TableRow key={item.id}>
@@ -221,7 +219,13 @@ export function BuildingUtilitiesCard({ building, canManage }: BuildingUtilities
             setDialogOpen(false);
             setEditingUtility(null);
           }}
-          onSaved={() => invalidatePropertyGraph(queryClient)}
+          onSaved={async () => {
+            await Promise.all([
+              invalidatePropertyGraph(queryClient),
+              queryClient.invalidateQueries({ queryKey: ['leases'] }),
+              queryClient.invalidateQueries({ queryKey: ['monthly-billing-preview'] }),
+            ]);
+          }}
         />
 
         <ConfirmDeleteDialog

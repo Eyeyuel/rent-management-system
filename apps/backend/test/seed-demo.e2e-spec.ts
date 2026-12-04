@@ -186,7 +186,11 @@ describe('Demo Database Seeder (e2e)', () => {
     );
 
     const meteredEntry = fullReport.utilityUsage.find(
-      (u) => u.previousReading !== null && u.currentReading !== null && (u.quantity ?? 0) > 0,
+      (u) =>
+        u.billingMode === 'PER_SQM' &&
+        (u.quantity ?? 0) > 0 &&
+        (u.unitRateCents ?? 0) > 0 &&
+        u.amountCents === Math.round((u.quantity ?? 0) * (u.unitRateCents ?? 0)),
     );
     expect(meteredEntry).toBeDefined();
 

@@ -26,6 +26,7 @@ import type {
   UpdateRoomInput,
   UpdateUtilityTemplateInput,
 } from '@rent/shared-validation';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { computeOverdueDaysAndBucket } from '../../services/report-scope-formatter.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -956,18 +957,27 @@ export class BuildingsService {
           lineType: input.lineType,
           billingMode: input.billingMode,
           defaultAmountCents: input.billingMode === 'FIXED' ? toCents(input.defaultAmount ?? 0) : 0,
-          unitLabel: input.billingMode === 'METERED' ? (input.unitLabel ?? 'unit') : null,
-          unitRateCents: input.billingMode === 'METERED' ? toCents(input.unitRate ?? 0) : 0,
+          unitLabel: input.billingMode === 'PER_SQM' ? input.unitLabel?.trim() || 'm²' : null,
+          unitRateCents: input.billingMode === 'PER_SQM' ? toCents(input.unitRate ?? 0) : 0,
           isActive: input.isActive ?? true,
         },
       });
+      const syncedLeaseCount = input.applyToActiveLeases
+        ? await this.syncUtilityTemplateToActiveLeases(tx, utility, utility.name)
+        : 0;
       await this.auditService.record(
         {
           action: 'UTILITY_TEMPLATE_CREATE',
           entityType: 'UtilityTemplate',
           entityId: utility.id,
           performedByUserId: actorId,
-          metadata: { buildingId, name: utility.name, billingMode: utility.billingMode },
+          metadata: {
+            buildingId,
+            name: utility.name,
+            billingMode: utility.billingMode,
+            applyToActiveLeases: Boolean(input.applyToActiveLeases),
+            syncedLeaseCount,
+          },
         },
         tx,
       );
@@ -1016,9 +1026,9 @@ export class BuildingsService {
                 : existing.defaultAmountCents
               : 0,
           unitLabel:
-            nextMode === 'METERED' ? (input.unitLabel ?? existing.unitLabel ?? 'unit') : null,
+            nextMode === 'PER_SQM' ? input.unitLabel?.trim() || existing.unitLabel || 'm²' : null,
           unitRateCents:
-            nextMode === 'METERED'
+            nextMode === 'PER_SQM'
               ? input.unitRate !== undefined
                 ? toCents(input.unitRate)
                 : existing.unitRateCents
@@ -1026,6 +1036,9 @@ export class BuildingsService {
           isActive: input.isActive,
         },
       });
+      const syncedLeaseCount = input.applyToActiveLeases
+        ? await this.syncUtilityTemplateToActiveLeases(tx, utility, existing.name)
+        : 0;
       await this.auditService.record(
         {
           action: 'UTILITY_TEMPLATE_UPDATE',
@@ -1036,6 +1049,8 @@ export class BuildingsService {
             name: utility.name,
             billingMode: utility.billingMode,
             isActive: utility.isActive,
+            applyToActiveLeases: Boolean(input.applyToActiveLeases),
+            syncedLeaseCount,
           },
         },
         tx,
@@ -1056,6 +1071,76 @@ export class BuildingsService {
       createdAt: updated.createdAt.toISOString(),
       updatedAt: updated.updatedAt.toISOString(),
     };
+  }
+
+  private async syncUtilityTemplateToActiveLeases(
+    tx: Prisma.TransactionClient,
+    utility: {
+      id: string;
+      buildingId: string;
+      name: string;
+      lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE' | 'LATE_FEE';
+      billingMode: 'FIXED' | 'PER_SQM';
+      defaultAmountCents: number;
+      unitLabel: string | null;
+      unitRateCents: number;
+      isActive: boolean;
+    },
+    matchName: string,
+  ): Promise<number> {
+    const activeLeases = await tx.lease.findMany({
+      where: {
+        status: 'ACTIVE',
+        deletedAt: null,
+        room: { buildingId: utility.buildingId },
+      },
+      select: {
+        id: true,
+        utilities: {
+          select: { id: true, utilityTemplateId: true, name: true },
+        },
+      },
+    });
+
+    const normalizedMatch = matchName.trim().toLowerCase();
+    for (const lease of activeLeases) {
+      const existingConfig = lease.utilities.find(
+        (u) =>
+          u.utilityTemplateId === utility.id || u.name.trim().toLowerCase() === normalizedMatch,
+      );
+      if (existingConfig) {
+        await tx.leaseUtilityConfig.update({
+          where: { id: existingConfig.id },
+          data: {
+            utilityTemplateId: utility.id,
+            name: utility.name,
+            lineType: utility.lineType,
+            billingMode: utility.billingMode,
+            fixedAmountCents: utility.defaultAmountCents,
+            unitLabel: utility.unitLabel,
+            unitRateCents: utility.unitRateCents,
+            isEnabled: utility.isActive,
+          },
+        });
+      } else {
+        await tx.leaseUtilityConfig.create({
+          data: {
+            leaseId: lease.id,
+            utilityTemplateId: utility.id,
+            name: utility.name,
+            lineType: utility.lineType,
+            billingMode: utility.billingMode,
+            fixedAmountCents: utility.defaultAmountCents,
+            unitLabel: utility.unitLabel,
+            unitRateCents: utility.unitRateCents,
+            lastMeterReading: null,
+            isEnabled: utility.isActive,
+          },
+        });
+      }
+    }
+
+    return activeLeases.length;
   }
 
   async archiveUtility(id: string, actorId: string): Promise<{ archived: true }> {

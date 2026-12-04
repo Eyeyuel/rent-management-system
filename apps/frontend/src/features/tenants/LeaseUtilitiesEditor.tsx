@@ -22,6 +22,7 @@ import type {
 } from '@rent/shared-types';
 import type { LeaseUtilityItemInput } from '@rent/shared-validation';
 import { useTranslation } from 'react-i18next';
+import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 
 export interface LeaseUtilityDraft {
   key: string;
@@ -32,7 +33,6 @@ export interface LeaseUtilityDraft {
   fixedAmount: string;
   unitLabel: string;
   unitRate: string;
-  lastMeterReading: string;
   isEnabled: boolean;
 }
 
@@ -53,9 +53,8 @@ export function utilityTemplatesToDrafts(templates: UtilityTemplateRecord[]): Le
       lineType: tpl.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
       billingMode: tpl.billingMode,
       fixedAmount: String(tpl.defaultAmountCents / 100),
-      unitLabel: tpl.unitLabel ?? '',
+      unitLabel: tpl.unitLabel ?? 'm²',
       unitRate: String(tpl.unitRateCents / 100),
-      lastMeterReading: '',
       isEnabled: true,
     }));
 }
@@ -68,9 +67,8 @@ export function leaseUtilitiesToDrafts(lease: LeaseRecord): LeaseUtilityDraft[] 
     lineType: u.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
     billingMode: u.billingMode,
     fixedAmount: String(u.fixedAmountCents / 100),
-    unitLabel: u.unitLabel ?? '',
+    unitLabel: u.unitLabel ?? 'm²',
     unitRate: String(u.unitRateCents / 100),
-    lastMeterReading: u.lastMeterReading !== null ? String(u.lastMeterReading) : '',
     isEnabled: u.isEnabled,
   }));
 }
@@ -78,55 +76,46 @@ export function leaseUtilitiesToDrafts(lease: LeaseRecord): LeaseUtilityDraft[] 
 export function utilityDraftsToPayloads(drafts: LeaseUtilityDraft[]): LeaseUtilityItemInput[] {
   return drafts
     .filter((item) => item.name.trim().length >= 2)
-    .map((item) => {
-      const parsedReading =
-        item.billingMode === 'METERED' && item.lastMeterReading.trim() !== ''
-          ? Number(item.lastMeterReading)
-          : undefined;
-      return {
-        utilityTemplateId: item.utilityTemplateId,
-        name: item.name.trim(),
-        lineType: item.lineType,
-        billingMode: item.billingMode,
-        fixedAmount: item.billingMode === 'FIXED' ? Number(item.fixedAmount) || 0 : 0,
-        unitLabel: item.billingMode === 'METERED' ? item.unitLabel.trim() || undefined : undefined,
-        unitRate: item.billingMode === 'METERED' ? Number(item.unitRate) || 0 : 0,
-        lastMeterReading:
-          parsedReading !== undefined && Number.isFinite(parsedReading) && parsedReading >= 0
-            ? parsedReading
-            : undefined,
-        isEnabled: item.isEnabled,
-      };
-    });
+    .map((item) => ({
+      utilityTemplateId: item.utilityTemplateId,
+      name: item.name.trim(),
+      lineType: item.lineType,
+      billingMode: item.billingMode,
+      fixedAmount: item.billingMode === 'FIXED' ? Number(item.fixedAmount) || 0 : 0,
+      unitLabel: item.billingMode === 'PER_SQM' ? 'm²' : undefined,
+      unitRate: item.billingMode === 'PER_SQM' ? Number(item.unitRate) || 0 : 0,
+      isEnabled: item.isEnabled,
+    }));
 }
 
 interface LeaseUtilitiesEditorProps {
   items: LeaseUtilityDraft[];
   templates: UtilityTemplateRecord[];
+  roomSizeSqm?: number | null;
   onChange: (updater: (prev: LeaseUtilityDraft[]) => LeaseUtilityDraft[]) => void;
   title?: string;
   helperText?: string;
   emptyText?: string;
-  meterReadingLabel?: string;
   loading?: boolean;
   disabled?: boolean;
 }
 
 /**
- * Reusable interactive editor for configuring fixed, variable, and metered utilities on a lease.
+ * Reusable interactive editor for configuring fixed and per-m² utilities on a lease.
  */
 export function LeaseUtilitiesEditor({
   items,
   templates,
+  roomSizeSqm = null,
   onChange,
   title,
   helperText,
   emptyText,
-  meterReadingLabel,
   loading = false,
   disabled = false,
 }: LeaseUtilitiesEditorProps) {
   const { t } = useTranslation(['tenants', 'buildings']);
+  const formatMoney = useFormatMoney();
 
   const existingTemplateIds = new Set(
     items.map((item) => item.utilityTemplateId).filter((value): value is string => Boolean(value)),
@@ -149,9 +138,8 @@ export function LeaseUtilitiesEditor({
         lineType: tpl.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
         billingMode: tpl.billingMode,
         fixedAmount: String(tpl.defaultAmountCents / 100),
-        unitLabel: tpl.unitLabel ?? '',
+        unitLabel: tpl.unitLabel ?? 'm²',
         unitRate: String(tpl.unitRateCents / 100),
-        lastMeterReading: '',
         isEnabled: true,
       },
     ]);
@@ -166,9 +154,8 @@ export function LeaseUtilitiesEditor({
         lineType: 'UTILITY',
         billingMode: 'FIXED',
         fixedAmount: '0',
-        unitLabel: '',
+        unitLabel: 'm²',
         unitRate: '0',
-        lastMeterReading: '',
         isEnabled: true,
       },
     ]);
@@ -262,17 +249,20 @@ export function LeaseUtilitiesEditor({
                     disabled={disabled}
                     label={t('tenants:billing.billingMode')}
                     value={item.billingMode}
-                    onChange={(e) =>
-                      updateItem(idx, { billingMode: e.target.value as UtilityBillingMode })
-                    }
+                    onChange={(e) => {
+                      const nextMode = e.target.value as UtilityBillingMode;
+                      updateItem(idx, {
+                        billingMode: nextMode,
+                        unitLabel: nextMode === 'PER_SQM' ? 'm²' : '',
+                      });
+                    }}
                   >
                     <MenuItem value="FIXED">{t('buildings:utilities.modes.FIXED')}</MenuItem>
-                    <MenuItem value="VARIABLE">{t('buildings:utilities.modes.VARIABLE')}</MenuItem>
-                    <MenuItem value="METERED">{t('buildings:utilities.modes.METERED')}</MenuItem>
+                    <MenuItem value="PER_SQM">{t('buildings:utilities.modes.PER_SQM')}</MenuItem>
                   </TextField>
                 </Grid>
 
-                {item.billingMode === 'METERED' ? (
+                {item.billingMode === 'PER_SQM' ? (
                   <>
                     <Grid size={{ xs: 6, sm: 2 }}>
                       <TextField
@@ -285,47 +275,42 @@ export function LeaseUtilitiesEditor({
                         onChange={(e) => updateItem(idx, { unitRate: e.target.value })}
                         slotProps={{
                           htmlInput: { min: 0, step: 0.01 },
-                          input: item.unitLabel
-                            ? {
-                                endAdornment: (
-                                  <InputAdornment position="end">/{item.unitLabel}</InputAdornment>
-                                ),
-                              }
-                            : undefined,
+                          input: {
+                            endAdornment: <InputAdornment position="end">/m²</InputAdornment>,
+                          },
                         }}
                       />
                     </Grid>
                     <Grid size={{ xs: 6, sm: 2 }}>
-                      <TextField
-                        fullWidth
-                        size="small"
-                        type="number"
-                        disabled={disabled}
-                        label={meterReadingLabel ?? t('tenants:billing.lastMeterReading')}
-                        value={item.lastMeterReading}
-                        onChange={(e) => updateItem(idx, { lastMeterReading: e.target.value })}
-                        slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
-                      />
+                      <Typography
+                        variant="caption"
+                        color={
+                          roomSizeSqm !== null && roomSizeSqm > 0
+                            ? 'text.secondary'
+                            : 'warning.main'
+                        }
+                        sx={{
+                          display: 'block',
+                          px: 1,
+                          py: 0.75,
+                          border: 1,
+                          borderColor: 'divider',
+                          borderRadius: 1,
+                          bgcolor: 'action.hover',
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        {roomSizeSqm !== null && roomSizeSqm > 0
+                          ? t('tenants:form.perSqmEstimate', {
+                              amount: formatMoney(
+                                Math.round((Number(item.unitRate) || 0) * roomSizeSqm * 100),
+                              ),
+                              size: roomSizeSqm,
+                            })
+                          : t('tenants:form.roomSizeMissingHint')}
+                      </Typography>
                     </Grid>
                   </>
-                ) : item.billingMode === 'VARIABLE' ? (
-                  <Grid size={{ xs: 12, sm: 4 }}>
-                    <Typography
-                      variant="caption"
-                      color="text.secondary"
-                      sx={{
-                        display: 'block',
-                        px: 1.25,
-                        py: 0.75,
-                        border: 1,
-                        borderColor: 'divider',
-                        borderRadius: 1,
-                        bgcolor: 'action.hover',
-                      }}
-                    >
-                      {t('tenants:form.variableMonthlyHint')}
-                    </Typography>
-                  </Grid>
                 ) : (
                   <Grid size={{ xs: 12, sm: 4 }}>
                     <TextField

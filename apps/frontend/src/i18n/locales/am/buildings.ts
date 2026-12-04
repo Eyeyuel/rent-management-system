@@ -156,7 +156,7 @@ export const buildingsAm: DeepWidenString<typeof buildingsEn> = {
   utilities: {
     title: 'የመገልገያ እና የአገልግሎት ክፍያ አብነቶች',
     subtitle:
-      'ለ{{name}} ቋሚ ወርሃዊ ክፍያዎችን (ኢንተርኔት፣ ጥበቃ) ወይም ተለዋዋጭ/በቆጣሪ የሚሰሉ መገልገያዎችን (ውሃ፣ መብራት) ያዘጋጁ።',
+      'ለ{{name}} ቋሚ ወርሃዊ ክፍያዎችን (ኢንተርኔት፣ ጥበቃ) ወይም በክፍል ስፋት (m²) የሚሰሉ መገልገያዎችን (መብራት፣ ውሃ) ያዘጋጁ።',
     selectBuildingHint: 'የመገልገያ እና የአገልግሎት አብነቶችን ለማስተዳደር ከላይ አንድ ህንጻ ይምረጡ።',
     addUtility: 'መገልገያ / ክፍያ ጨምር',
     editUtility: 'መገልገያ / ክፍያ አርትዕ',
@@ -173,8 +173,7 @@ export const buildingsAm: DeepWidenString<typeof buildingsEn> = {
     },
     modes: {
       FIXED: 'ቋሚ ወርሃዊ',
-      VARIABLE: 'ተለዋዋጭ ወርሃዊ ሂሳብ',
-      METERED: 'በቆጣሪ ንባብ',
+      PER_SQM: 'በካሬ ሜትር (m²)',
     },
     categories: {
       UTILITY: 'መገልገያ',
@@ -189,12 +188,11 @@ export const buildingsAm: DeepWidenString<typeof buildingsEn> = {
       category: 'የክፍያ ምድብ',
       billingMode: 'የአከፋፈል ዘዴ',
       fixedAmount: 'ነባሪ ወርሃዊ መጠን (ብር)',
-      variableHint:
-        'እዚህ ቋሚ መጠን አይሞላም። ተለዋዋጭ ወርሃዊ ሂሳብ በወር እና በክፍል ስለሚለያይ፣ በPayments & Ledger ውስጥ Generate Charges ሲያካሂዱ የእያንዳንዱን ክፍል መጠን ለየብቻ ያስገባሉ።',
-      unitLabel: 'የቆጣሪ መለኪያ ስም',
-      unitLabelHelper: 'ምሳሌ፡ kWh፣ m³',
-      unitRate: 'በአንድ ክፍል ዋጋ (ብር)',
+      pricePerSqm: 'የአንድ ካሬ ሜትር ዋጋ (ብር/m²)',
+      perSqmHint: 'የእያንዳንዱ ተከራይ ወርሃዊ ክፍያ በክፍል ስፋት (m²) × በአንድ ካሬ ሜትር ዋጋ በራሱ ይሰላል።',
       isActive: 'ንቁ አብነት (በአዲስ ውሎች ላይ በራሱ ይካተታል)',
+      applyToActiveLeases: 'በዚህ ህንጻ ውስጥ ላሉ ንቁ ውሎችም ተግብር',
+      applyToActiveLeasesHelper: 'ይህን መገልገያና ዋጋውን በህንጻው ውስጥ ባሉ ነባር ንቁ ውሎች ሁሉ ላይ ይጨምራል ወይም ያዘምናል።',
       saveUtility: 'የመገልገያ አብነት አስቀምጥ',
     },
     toasts: {

@@ -202,7 +202,11 @@ export function ChargeDetailsDrawer({
                     <Typography variant="body2" sx={{ fontWeight: 500 }}>
                       {line.label}
                     </Typography>
-                    {line.previousReading !== null && line.currentReading !== null ? (
+                    {line.quantity !== null && line.unitRateCents !== null ? (
+                      <Typography variant="caption" color="text.secondary">
+                        {line.quantity} m² × {formatMoney(line.unitRateCents)}
+                      </Typography>
+                    ) : line.previousReading !== null && line.currentReading !== null ? (
                       <Typography variant="caption" color="text.secondary">
                         {line.previousReading} → {line.currentReading}
                         {line.unitRateCents !== null ? ` @ ${formatMoney(line.unitRateCents)}` : ''}
