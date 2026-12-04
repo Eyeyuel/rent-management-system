@@ -206,7 +206,7 @@ export function TenantFormDialog({
         fullName: values.fullName,
         amharicName: values.amharicName ?? null,
         brandName: values.brandName ?? null,
-        tinNumber: values.tinNumber ?? null,
+        tinNumber: values.tinNumber,
         contactPerson: values.contactPerson ?? null,
         phone: values.phone,
         secondaryPhone: values.secondaryPhone ?? null,
@@ -326,6 +326,7 @@ export function TenantFormDialog({
                 name="tinNumber"
                 control={control}
                 label={t('tenants:form.tinNumber')}
+                required
               />
             </Box>
           </Box>

@@ -234,7 +234,7 @@ export const createTenantSchema = z.object({
   fullName: z.string().trim().min(2, 'Tenant full name is required').max(140),
   amharicName: optionalNullableString(140),
   brandName: optionalNullableString(140),
-  tinNumber: optionalNullableString(30),
+  tinNumber: z.string().trim().min(1, 'TIN number is required').max(30),
   contactPerson: optionalNullableString(120),
   phone: z.string().trim().min(5, 'Phone number is required').max(40),
   secondaryPhone: optionalNullableString(40),

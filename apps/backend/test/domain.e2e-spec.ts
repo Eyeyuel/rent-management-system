@@ -837,6 +837,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .send({
         buildingId: building.id,
         fullName: 'Temporary Post-Backup Tenant',
+        tinNumber: 'TIN-TEMP-01',
         phone: '+251999999999',
       })
       .expect(201);
@@ -937,6 +938,17 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .expect(201);
     const officeRoom = roomRes.body as RoomRecord;
 
+    await request(server)
+      .post('/tenants')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: taxBuilding.id,
+        fullName: 'Selamawit Tekle',
+        phone: '+251911556677',
+      })
+      .expect(400);
+
     const tenantRes = await request(server)
       .post('/tenants')
       .set(API_HEADERS.appToken, appToken)
@@ -944,6 +956,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .send({
         buildingId: taxBuilding.id,
         fullName: 'Selamawit Tekle',
+        tinNumber: 'TIN-009911',
         phone: '+251911556677',
       })
       .expect(201);

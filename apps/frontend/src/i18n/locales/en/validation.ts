@@ -23,6 +23,7 @@ export const validationEn = {
     'Room size is too large': 'Room size is too large',
     'Monthly rate must be greater than 0': 'Monthly rate must be greater than 0',
     'Tenant full name is required': 'Tenant full name is required',
+    'TIN number is required': 'TIN number is required',
     'Phone number is required': 'Phone number is required',
     'Invalid email': 'Invalid email',
     'File name is required': 'File name is required',

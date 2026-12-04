@@ -26,6 +26,7 @@ export const validationAm: DeepWidenString<typeof validationEn> = {
     'Room size is too large': 'የክፍል ስፋት በጣም ትልቅ ነው',
     'Monthly rate must be greater than 0': 'ወርሃዊ ዋጋ ከ 0 መብለጥ አለበት',
     'Tenant full name is required': 'የተከራይ ሙሉ ስም ያስፈልጋል',
+    'TIN number is required': 'የግብር ከፋይ መለያ ቁጥር (TIN) ያስፈልጋል',
     'Phone number is required': 'ስልክ ቁጥር ያስፈልጋል',
     'Invalid email': 'ልክ ያልሆነ ኢሜይል',
     'File name is required': 'የፋይል ስም ያስፈልጋል',

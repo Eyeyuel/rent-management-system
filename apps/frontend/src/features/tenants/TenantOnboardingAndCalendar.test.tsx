@@ -168,7 +168,6 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
     fireEvent.change(screen.getByLabelText(/Brand \/ Company Name/i), {
       target: { value: 'Selam Mart' },
     });
-    fireEvent.change(screen.getByLabelText(/TIN No\./i), { target: { value: '0044556677' } });
     fireEvent.change(screen.getByLabelText(/Primary Phone/i), {
       target: { value: '+251911223344' },
     });
@@ -184,6 +183,13 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
     fireEvent.change(screen.getByLabelText(/Notes/i), {
       target: { value: 'Corner retail shop' },
     });
+
+    // Submitting without TIN No. must block submission and show validation message
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Create Lease' }));
+    expect(await screen.findByText('TIN number is required')).toBeInTheDocument();
+    expect(createSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/TIN No\./i), { target: { value: '0044556677' } });
 
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     expect(fileInput).not.toBeNull();

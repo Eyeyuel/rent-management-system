@@ -113,6 +113,7 @@ describe('Security Hardening (e2e)', () => {
       .send({
         buildingId: secBuildingId,
         fullName: 'Blocked Without Room',
+        tinNumber: 'TIN-SEC-01',
         phone: '+251900112200',
       })
       .expect(400);
@@ -138,6 +139,7 @@ describe('Security Hardening (e2e)', () => {
       .send({
         buildingId: secBuildingId,
         fullName: 'Upload Guard Tenant',
+        tinNumber: 'TIN-SEC-02',
         phone: '+251900112233',
       })
       .expect(201);

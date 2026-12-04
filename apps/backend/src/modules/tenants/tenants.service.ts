@@ -198,7 +198,7 @@ export class TenantsService {
           fullName: input.fullName,
           amharicName: input.amharicName ?? null,
           brandName: input.brandName ?? null,
-          tinNumber: input.tinNumber ?? null,
+          tinNumber: input.tinNumber,
           contactPerson: input.contactPerson ?? null,
           phone: input.phone,
           secondaryPhone: input.secondaryPhone ?? null,
