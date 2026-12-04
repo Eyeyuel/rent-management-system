@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BRAND_THEME_COLORS } from '@rent/shared-config';
 import type { AppLanguage, PdfTemplatePayload, ReportsOverview } from '@rent/shared-types';
-import { formatCents, formatDualCalendarDate } from '@rent/shared-utils';
+import { formatCents, formatDualCalendarDate, formatFloorShortCode } from '@rent/shared-utils';
 import type { ReportKind } from '@rent/shared-validation';
 import {
   ETHIOPIC_FONT_STACK,
@@ -343,7 +343,7 @@ export class PdfTemplateService {
                 rows: overview.utilityUsage.map((r) => [
                   r.periodMonth,
                   r.buildingName,
-                  String(r.floor),
+                  formatFloorShortCode(r.floor),
                   r.roomNumber,
                   r.tenantName,
                   r.leaseNumber,
@@ -374,7 +374,7 @@ export class PdfTemplateService {
                   '',
                   fmt(overview.utilityUsage.reduce((acc, r) => acc + r.amountCents, 0)),
                 ],
-                numericColumns: [2, 9, 10, 11, 12, 13],
+                numericColumns: [9, 10, 11, 12, 13],
               },
             ],
           }),
@@ -406,7 +406,7 @@ export class PdfTemplateService {
                   r.periodMonth,
                   r.dueDate.slice(0, 10),
                   r.buildingName,
-                  String(r.floor),
+                  formatFloorShortCode(r.floor),
                   r.roomNumber,
                   r.tenantName,
                   r.leaseNumber,
@@ -440,7 +440,7 @@ export class PdfTemplateService {
                   fmt(overview.invoiceTaxDetails.reduce((acc, r) => acc + r.outstandingCents, 0)),
                   '',
                 ],
-                numericColumns: [3, 7, 8, 9, 10, 11, 12, 13, 14],
+                numericColumns: [7, 8, 9, 10, 11, 12, 13, 14],
               },
             ],
           }),
@@ -471,7 +471,7 @@ export class PdfTemplateService {
                 rows: overview.overdueBalances.map((r) => [
                   r.leaseNumber,
                   r.buildingName,
-                  String(r.floor),
+                  formatFloorShortCode(r.floor),
                   r.roomNumber,
                   r.tenantName,
                   r.tenantPhone,
@@ -496,7 +496,7 @@ export class PdfTemplateService {
                   '',
                   fmt(overview.overdueBalances.reduce((acc, r) => acc + r.overdueAmountCents, 0)),
                 ],
-                numericColumns: [2, 6, 8, 10],
+                numericColumns: [6, 8, 10],
               },
             ],
           }),
@@ -544,9 +544,9 @@ export class PdfTemplateService {
                 rows: overview.unitPerformance.map((r) => [
                   r.buildingCode,
                   r.buildingName,
-                  String(r.floor),
+                  formatFloorShortCode(r.floor),
                   r.roomNumber,
-                  r.roomType,
+                  dict.roomTypeMap[r.roomType] ?? r.roomType,
                   fmtNum(r.sizeSqm),
                   fmt(r.monthlyRateCents),
                   r.ratePerSqmCents !== null ? fmt(r.ratePerSqmCents) : '—',
@@ -575,7 +575,7 @@ export class PdfTemplateService {
                   fmt(overview.unitPerformance.reduce((acc, r) => acc + r.collectedCents, 0)),
                   fmt(overview.unitPerformance.reduce((acc, r) => acc + r.outstandingCents, 0)),
                 ],
-                numericColumns: [2, 5, 6, 7, 10, 11, 12, 13, 14],
+                numericColumns: [5, 6, 7, 10, 11, 12, 13, 14],
               },
             ],
           }),
@@ -612,7 +612,7 @@ export class PdfTemplateService {
                   r.periodOrRef,
                   translateStatus(r.entryCategory),
                   r.buildingName,
-                  String(r.floor),
+                  formatFloorShortCode(r.floor),
                   r.roomNumber,
                   r.leaseNumber,
                   r.tenantName,
@@ -637,7 +637,7 @@ export class PdfTemplateService {
                   fmt(overview.accountStatement.reduce((acc, r) => acc + r.creditCents, 0)),
                   '',
                 ],
-                numericColumns: [4, 10, 11, 12],
+                numericColumns: [10, 11, 12],
               },
             ],
           }),
@@ -737,7 +737,7 @@ export class PdfTemplateService {
                   r.fullName,
                   r.phone,
                   r.buildingName,
-                  String(r.floor),
+                  formatFloorShortCode(r.floor),
                   r.roomNumber,
                   fmtNum(r.sizeSqm),
                   r.leaseNumber,
@@ -763,7 +763,7 @@ export class PdfTemplateService {
                   fmt(overview.tenantRoster.reduce((acc, r) => acc + r.balanceCents, 0)),
                   '',
                 ],
-                numericColumns: [3, 5, 8, 9, 10, 11],
+                numericColumns: [5, 8, 9, 10, 11],
               },
               {
                 heading: dict.reports.renewalHistoryTitle,
@@ -771,7 +771,7 @@ export class PdfTemplateService {
                 rows: overview.leaseRenewals.map((r) => [
                   r.leaseNumber,
                   r.buildingName,
-                  `F${r.floor} #${r.roomNumber}`,
+                  `${formatFloorShortCode(r.floor)} #${r.roomNumber}`,
                   r.tenantName,
                   formatDualShort(r.renewedAt),
                   formatDualShort(r.previousEndDate),

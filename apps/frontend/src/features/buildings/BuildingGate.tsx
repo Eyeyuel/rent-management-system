@@ -327,7 +327,9 @@ export function BuildingGate({ children }: { children: ReactNode }) {
                             name="totalFloors"
                             control={control}
                             label={t('buildings:form.totalFloors')}
+                            helperText={t('buildings:form.totalFloorsHelper')}
                             type="number"
+                            slotProps={{ htmlInput: { min: 0, max: 100, step: 1 } }}
                           />
                         </Grid>
                       </Grid>

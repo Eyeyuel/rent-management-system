@@ -168,7 +168,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         buildingId: building.id,
         roomNumber: '201',
         floor: 2,
-        roomType: '2BR Suite',
+        roomType: 'Office',
         sizeSqm: 78.5,
         monthlyRate: 25000,
         status: 'VACANT',
@@ -208,6 +208,163 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       })
       .expect(200);
     expect((restoredRoomRes.body as RoomRecord).sizeSqm).toBe(78.5);
+
+    // Strict floor-prefixed room numbering & totalFloors bounds verification
+    const numBuildingRes = await request(server)
+      .post('/buildings')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Addis Plaza',
+        code: 'BLD-NUM',
+        address: 'Kazanchis, Addis Ababa',
+        totalFloors: 12,
+      })
+      .expect(201);
+    const numBuilding = numBuildingRes.body as BuildingRecord;
+
+    const groundRoomRes = await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: numBuilding.id,
+        roomNumber: '001',
+        floor: 0,
+        roomType: 'Shop',
+        monthlyRate: 20000,
+      })
+      .expect(201);
+    expect((groundRoomRes.body as RoomRecord).roomNumber).toBe('001');
+
+    const basementRoomRes = await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: numBuilding.id,
+        roomNumber: 'b101',
+        floor: -1,
+        roomType: 'Store',
+        monthlyRate: 9000,
+      })
+      .expect(201);
+    expect((basementRoomRes.body as RoomRecord).roomNumber).toBe('B101');
+
+    const tenthFloorRoomRes = await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: numBuilding.id,
+        roomNumber: '1001',
+        floor: 10,
+        roomType: 'Office',
+        monthlyRate: 30000,
+      })
+      .expect(201);
+    const tenthFloorRoom = tenthFloorRoomRes.body as RoomRecord;
+    expect(tenthFloorRoom.roomNumber).toBe('1001');
+
+    await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: numBuilding.id,
+        roomNumber: 'G-01',
+        floor: 0,
+        monthlyRate: 12000,
+      })
+      .expect(400);
+
+    await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: numBuilding.id,
+        roomNumber: '201',
+        floor: 1,
+        monthlyRate: 12000,
+      })
+      .expect(400);
+
+    await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: building.id,
+        roomNumber: '601',
+        floor: 6,
+        monthlyRate: 12000,
+      })
+      .expect(400);
+
+    await request(server)
+      .patch(`/rooms/${tenthFloorRoom.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ floor: 2 })
+      .expect(400);
+
+    const movedRoomRes = await request(server)
+      .patch(`/rooms/${tenthFloorRoom.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ floor: 11, roomNumber: '1102' })
+      .expect(200);
+    expect((movedRoomRes.body as RoomRecord).roomNumber).toBe('1102');
+
+    await request(server)
+      .patch(`/buildings/${numBuilding.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ totalFloors: 8 })
+      .expect(409);
+
+    // Creating a room as OCCUPIED or setting invalid roomType must be rejected
+    await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: numBuilding.id,
+        roomNumber: '101',
+        floor: 1,
+        roomType: 'Office',
+        monthlyRate: 15000,
+        status: 'OCCUPIED',
+      })
+      .expect(400);
+
+    await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: numBuilding.id,
+        roomNumber: '101',
+        floor: 1,
+        roomType: 'InvalidCustomType',
+        monthlyRate: 15000,
+        status: 'VACANT',
+      })
+      .expect(400);
+
+    await request(server)
+      .patch(`/rooms/${tenthFloorRoom.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'OCCUPIED' })
+      .expect(400);
+
+    await request(server)
+      .delete(`/buildings/${numBuilding.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
 
     // 2. Tenant & Document Upload (including business fields & delete cleanup)
     const tenantRes = await request(server)
@@ -558,7 +715,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         buildingId: buildingB.id,
         roomNumber: '101',
         floor: 1,
-        roomType: 'Studio',
+        roomType: 'Guest House',
         monthlyRate: 15000,
         status: 'VACANT',
       })
@@ -741,7 +898,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         buildingId: taxBuilding.id,
         roomNumber: '305',
         floor: 3,
-        roomType: 'Office Suite',
+        roomType: 'Office',
         monthlyRate: 10000,
       })
       .expect(201);

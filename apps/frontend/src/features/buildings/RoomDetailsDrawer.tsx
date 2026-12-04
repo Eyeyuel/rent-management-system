@@ -3,6 +3,7 @@ import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import SquareFootOutlinedIcon from '@mui/icons-material/SquareFootOutlined';
 import { Box, Button, Chip, Divider, Grid, Paper, Stack, Typography } from '@mui/material';
 import type { RoomRecord } from '@rent/shared-types';
+import { formatFloorDisplayName } from '@rent/shared-utils';
 import { useTranslation } from 'react-i18next';
 import { AppDrawer, StatusChip } from '../../components/index.ts';
 import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
@@ -31,7 +32,8 @@ export function RoomDetailsDrawer({
     );
   }
 
-  const locale = i18n.language === 'am' ? 'am-ET' : i18n.language === 'ti' ? 'ti-ER' : 'en-US';
+  const localeCode = i18n.language === 'am' ? 'am' : i18n.language === 'ti' ? 'ti' : 'en';
+  const locale = localeCode === 'am' ? 'am-ET' : localeCode === 'ti' ? 'ti-ER' : 'en-US';
   const sizeFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
   const dateFormatter = new Intl.DateTimeFormat(locale, {
     year: 'numeric',
@@ -140,7 +142,7 @@ export function RoomDetailsDrawer({
                 {t('buildings:columns.floor')}
               </Typography>
               <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 0.25 }}>
-                {t('buildings:drawer.floorValue', { floor: room.floor })}
+                {formatFloorDisplayName(room.floor, localeCode)}
               </Typography>
             </Paper>
           </Grid>
@@ -151,7 +153,9 @@ export function RoomDetailsDrawer({
                 {t('buildings:columns.type')}
               </Typography>
               <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 0.25 }}>
-                {room.roomType}
+                {t(`buildings:roomTypes.${room.roomType}` as never, {
+                  defaultValue: room.roomType,
+                })}
               </Typography>
             </Paper>
           </Grid>

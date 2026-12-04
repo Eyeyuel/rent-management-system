@@ -20,6 +20,7 @@ interface FormDialogProps {
   submitColor?: ButtonProps['color'];
   secondaryAction?: FormDialogSecondaryAction;
   isSubmitting?: boolean;
+  submitDisabled?: boolean;
   maxWidth?: Breakpoint;
   onClose: () => void;
   onSubmit: FormEventHandler<HTMLFormElement>;
@@ -37,6 +38,7 @@ export function FormDialog({
   submitColor = 'primary',
   secondaryAction,
   isSubmitting = false,
+  submitDisabled = false,
   maxWidth = 'sm',
   onClose,
   onSubmit,
@@ -74,7 +76,7 @@ export function FormDialog({
               type="submit"
               variant={submitVariant}
               color={submitColor}
-              disabled={isSubmitting}
+              disabled={isSubmitting || submitDisabled}
             >
               {submitLabel}
             </Button>

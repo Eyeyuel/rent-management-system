@@ -1,9 +1,11 @@
 import {
   CHARGE_LINE_TYPES,
+  CREATABLE_ROOM_STATUSES,
   LEASE_STATUSES,
   NOTIFICATION_CHANNELS,
   PAYMENT_METHODS,
   ROOM_STATUSES,
+  ROOM_TYPES,
   USER_ROLES,
   UTILITY_BILLING_MODES,
 } from '@rent/shared-types';
@@ -11,6 +13,10 @@ import { z } from 'zod';
 
 export const userRoleSchema = z.enum(USER_ROLES);
 export const roomStatusSchema = z.enum(ROOM_STATUSES);
+export const creatableRoomStatusSchema = z.enum(CREATABLE_ROOM_STATUSES);
+export const roomTypeSchema = z.enum(ROOM_TYPES, {
+  message: 'Please select a valid room type',
+});
 export const leaseStatusSchema = z.enum(LEASE_STATUSES);
 export const paymentMethodSchema = z.enum(PAYMENT_METHODS);
 export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
@@ -79,7 +85,7 @@ export const createBuildingSchema = z.object({
     .max(20)
     .regex(/^[A-Za-z0-9_-]+$/, 'Code may only contain letters, numbers, -, and _'),
   address: z.string().trim().min(2, 'Address is required').max(250),
-  totalFloors: z.coerce.number().int().min(1).max(100).default(1),
+  totalFloors: z.coerce.number().int().min(0).max(100).default(1),
   defaultVatEnabled: z.boolean().default(false),
   defaultWithholdingRatePercent: z.coerce.number().min(0).max(50).default(0),
   notes: z.string().trim().max(500).optional(),
@@ -99,29 +105,107 @@ export const createUtilityTemplateSchema = z.object({
 
 export const updateUtilityTemplateSchema = createUtilityTemplateSchema.partial();
 
-export const createRoomSchema = z.object({
-  buildingId: z.string().trim().min(1, 'Building is required'),
-  roomNumber: z.string().trim().min(1, 'Room number is required').max(40),
-  floor: z.coerce.number().int().min(-5).max(100).default(1),
-  roomType: z.string().trim().min(1).max(60).default('Standard'),
+const ROOM_FORMAT_ERROR = 'Room number must match floor format (e.g. 001, 101, 1001, B101)';
+
+function parseStrictRoomNumber(raw: string): { floor: number; unitNumber: number } | null {
+  const normalized = raw.trim().toUpperCase();
+  const basement = /^B([1-5])(0[1-9]|[1-9]\d)$/.exec(normalized);
+  if (basement) {
+    return { floor: -Number(basement[1]), unitNumber: Number(basement[2]) };
+  }
+  const ground = /^0(0[1-9]|[1-9]\d)$/.exec(normalized);
+  if (ground) {
+    return { floor: 0, unitNumber: Number(ground[1]) };
+  }
+  const upper = /^([1-9]\d{0,2})(0[1-9]|[1-9]\d)$/.exec(normalized);
+  if (upper) {
+    const floor = Number(upper[1]);
+    if (floor >= 1 && floor <= 100) {
+      return { floor, unitNumber: Number(upper[2]) };
+    }
+  }
+  return null;
+}
+
+const roomEditableFields = {
+  roomNumber: z
+    .string()
+    .trim()
+    .min(1, 'Room number is required')
+    .max(40)
+    .transform((value) => value.toUpperCase()),
+  floor: z.coerce
+    .number()
+    .int()
+    .min(-5, 'Floor must be between -5 and 100')
+    .max(100, 'Floor must be between -5 and 100'),
+  roomType: roomTypeSchema,
   sizeSqm: z.preprocess(
     (value) => (value === '' || value === undefined ? null : value),
     z.coerce
       .number()
       .positive('Room size must be greater than 0')
       .max(100000, 'Room size is too large')
-      .nullable()
-      .optional(),
+      .nullable(),
   ),
   monthlyRate: z.coerce.number().positive('Monthly rate must be greater than 0'),
-  status: roomStatusSchema.default('VACANT'),
+  status: roomStatusSchema,
   notes: z.preprocess(
     (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
-    z.string().trim().max(1000).nullable().optional(),
+    z.string().trim().max(1000).nullable(),
   ),
-});
+};
 
-export const updateRoomSchema = createRoomSchema.partial().omit({ buildingId: true });
+const roomFormBaseShape = {
+  buildingId: z.string().trim().min(1, 'Building is required'),
+  roomNumber: roomEditableFields.roomNumber,
+  floor: roomEditableFields.floor.default(1),
+  roomType: roomEditableFields.roomType.default('Office'),
+  sizeSqm: roomEditableFields.sizeSqm.optional(),
+  monthlyRate: roomEditableFields.monthlyRate,
+  notes: roomEditableFields.notes.optional(),
+};
+
+function refineRoomNumberFloor(data: { roomNumber: string; floor: number }, ctx: z.RefinementCtx) {
+  const parsed = parseStrictRoomNumber(data.roomNumber);
+  if (!parsed || parsed.floor !== data.floor) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['roomNumber'],
+      message: ROOM_FORMAT_ERROR,
+    });
+  }
+}
+
+export const createRoomSchema = z
+  .object({
+    ...roomFormBaseShape,
+    status: creatableRoomStatusSchema.default('VACANT'),
+  })
+  .superRefine(refineRoomNumberFloor);
+
+export const editRoomFormSchema = z
+  .object({
+    ...roomFormBaseShape,
+    status: roomStatusSchema.default('VACANT'),
+  })
+  .superRefine(refineRoomNumberFloor);
+
+export const updateRoomSchema = z
+  .object(roomEditableFields)
+  .partial()
+  .superRefine((data, ctx) => {
+    if (data.roomNumber !== undefined) {
+      const parsed = parseStrictRoomNumber(data.roomNumber);
+      if (!parsed || (data.floor !== undefined && parsed.floor !== data.floor)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['roomNumber'],
+          message: ROOM_FORMAT_ERROR,
+        });
+      }
+    }
+  });
 
 export const roomQuerySchema = paginationQuerySchema.extend({
   buildingId: z.string().trim().optional(),

@@ -18,6 +18,10 @@ export const validationTi: DeepWidenString<typeof validationEn> = {
     'Address is required': 'ኣድራሻ የድሊ እዩ',
     'Building is required': 'ህንጻ ምምራጽ የድሊ እዩ',
     'Room number is required': 'ቁጽሪ ክፍሊ የድሊ እዩ',
+    'Room number must match floor format (e.g. 001, 101, 1001, B101)':
+      'ቁጽሪ ክፍሊ ምስ ቅርጺ ደርቢ ክሰማማዕ ኣለዎ (ንምሳሌ፡ 001፣ 101፣ 1001፣ B101)',
+    'Floor must be between -5 and 100': 'ደርቢ ኣብ መንጎ -5ን 100ን ክኸውን ኣለዎ',
+    'Please select a valid room type': 'በጃኻ ቅኑዕ ዓይነት ክፍሊ ምረጽ',
     'Room size must be greater than 0': 'ስፍሓት ክፍሊ ካብ 0 ክዓቢ ኣለዎ',
     'Room size is too large': 'ስፍሓት ክፍሊ ብጣዕሚ ዓቢ እዩ',
     'Monthly rate must be greater than 0': 'ወርሓዊ ዋጋ ካብ 0 ክዓቢ ኣለዎ',

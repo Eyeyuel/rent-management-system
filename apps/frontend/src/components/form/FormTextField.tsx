@@ -28,6 +28,7 @@ export function FormTextField<
   name,
   control,
   type,
+  error,
   helperText,
   enablePasswordToggle = false,
   slotProps,
@@ -51,7 +52,7 @@ export function FormTextField<
           {...field}
           type={resolvedType}
           value={field.value ?? ''}
-          error={Boolean(fieldState.error)}
+          error={Boolean(error || fieldState.error)}
           helperText={
             translateValidationMessage(tValidation, fieldState.error?.message) ?? helperText
           }

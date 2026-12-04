@@ -7,6 +7,26 @@ export type UserRole = (typeof USER_ROLES)[number];
 export const ROOM_STATUSES = ['VACANT', 'OCCUPIED', 'MAINTENANCE'] as const;
 export type RoomStatus = (typeof ROOM_STATUSES)[number];
 
+export const CREATABLE_ROOM_STATUSES = ['VACANT', 'MAINTENANCE'] as const;
+export type CreatableRoomStatus = (typeof CREATABLE_ROOM_STATUSES)[number];
+
+export const ROOM_TYPES = [
+  'Display',
+  'Store',
+  'Shop',
+  'Office',
+  'Guest House',
+  'Cafe',
+  'Bank',
+  'Insurance',
+  'Electronic Shop',
+  'Boutique Store',
+] as const;
+export type RoomType = (typeof ROOM_TYPES)[number];
+
+export const ROOM_PRICING_MODES = ['FIXED', 'PER_SQM'] as const;
+export type RoomPricingMode = (typeof ROOM_PRICING_MODES)[number];
+
 export const LEASE_STATUSES = ['ACTIVE', 'ENDED', 'TERMINATED'] as const;
 export type LeaseStatus = (typeof LEASE_STATUSES)[number];
 

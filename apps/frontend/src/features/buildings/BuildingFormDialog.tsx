@@ -122,7 +122,9 @@ export function BuildingFormDialog({
         name="totalFloors"
         control={control}
         label={t('form.totalFloors')}
+        helperText={t('form.totalFloorsHelper')}
         type="number"
+        slotProps={{ htmlInput: { min: 0, max: 100, step: 1 } }}
       />
       <Divider sx={{ my: 0.5 }} />
       <Typography variant="subtitle2" color="text.secondary">

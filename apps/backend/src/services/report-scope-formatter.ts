@@ -1,4 +1,5 @@
 import type { AppLanguage, OverdueAgingBucket, ReportsOverview } from '@rent/shared-types';
+import { formatFloorDisplayName } from '@rent/shared-utils';
 import { getBackendTranslations } from '../common/i18n/backend-i18n.js';
 
 export function computeOverdueDaysAndBucket(
@@ -35,11 +36,14 @@ export function buildScopeMetaPairs(
     pairs.push([dict.scopeFilters.building, `${building.name} (${building.code})`]);
   }
   if (f.floor !== undefined) {
-    pairs.push([dict.scopeFilters.floor, String(f.floor)]);
+    pairs.push([dict.scopeFilters.floor, formatFloorDisplayName(f.floor, locale)]);
   }
   const room = f.roomId ? opts.rooms.find((r) => r.id === f.roomId) : undefined;
   if (room) {
-    pairs.push([dict.scopeFilters.room, `${room.roomNumber} (${room.roomType})`]);
+    pairs.push([
+      dict.scopeFilters.room,
+      `${room.roomNumber} (${dict.roomTypeMap[room.roomType] ?? room.roomType})`,
+    ]);
   }
   const tenant = f.tenantId ? opts.tenants.find((t) => t.id === f.tenantId) : undefined;
   if (tenant) {

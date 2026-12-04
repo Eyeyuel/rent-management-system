@@ -1,5 +1,6 @@
 import { DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES } from '@rent/shared-config';
 import type { AppLanguage } from '@rent/shared-types';
+import { formatFloorDisplayName } from '@rent/shared-utils';
 
 export const ETHIOPIC_FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Ethiopic", "Nyala", "Ebrima", "Abyssinica SIL", sans-serif';
@@ -40,6 +41,7 @@ export interface BackendDocumentDictionary {
   samplePdfSubtitle: string;
   samplePdfFooter: string;
   statusMap: Record<string, string>;
+  roomTypeMap: Record<string, string>;
   scopeFilters: {
     allLabel: string;
     building: string;
@@ -360,6 +362,45 @@ export interface BackendDocumentDictionary {
   };
 }
 
+const EN_ROOM_TYPES: Record<string, string> = {
+  Display: 'Display',
+  Store: 'Store',
+  Shop: 'Shop',
+  Office: 'Office',
+  'Guest House': 'Guest House',
+  Cafe: 'Cafe',
+  Bank: 'Bank',
+  Insurance: 'Insurance',
+  'Electronic Shop': 'Electronic Shop',
+  'Boutique Store': 'Boutique Store',
+};
+
+const AM_ROOM_TYPES: Record<string, string> = {
+  Display: 'ማሳያ (Display)',
+  Store: 'መጋዘን / ስቶር',
+  Shop: 'ሱቅ',
+  Office: 'ቢሮ',
+  'Guest House': 'የእንግዳ ማረፊያ',
+  Cafe: 'ካፌ',
+  Bank: 'ባንክ',
+  Insurance: 'ኢንሹራንስ',
+  'Electronic Shop': 'የኤሌክትሮኒክስ ሱቅ',
+  'Boutique Store': 'ቡቲክ ሱቅ',
+};
+
+const TI_ROOM_TYPES: Record<string, string> = {
+  Display: 'መርኣዪ (Display)',
+  Store: 'መኽዚን / ስቶር',
+  Shop: 'ድኳን',
+  Office: 'ቤት ጽሕፈት',
+  'Guest House': 'መዕረፊ ኣጋይሽ',
+  Cafe: 'ካፌ',
+  Bank: 'ባንኪ',
+  Insurance: 'ኢንሹራንስ',
+  'Electronic Shop': 'ድኳን ኤሌክትሮኒክስ',
+  'Boutique Store': 'ቡቲክ ድኳን',
+};
+
 const EN_DICT: BackendDocumentDictionary = {
   appName: 'Rent Management System',
   totalLabel: 'TOTAL',
@@ -408,6 +449,7 @@ const EN_DICT: BackendDocumentDictionary = {
     VACANT: 'Vacant',
     MAINTENANCE: 'Maintenance',
   },
+  roomTypeMap: EN_ROOM_TYPES,
   scopeFilters: {
     allLabel: 'All',
     building: 'Building',
@@ -726,7 +768,7 @@ const EN_DICT: BackendDocumentDictionary = {
     buildingAddress: 'Building & Address',
     premisesRoom: 'Premises / Room',
     floorLabel: (floor, roomType, sizeSqm) =>
-      `Floor ${floor}, ${roomType}${sizeSqm ? `, ${sizeSqm} m²` : ''}`,
+      `${formatFloorDisplayName(floor, 'en')}, ${EN_ROOM_TYPES[roomType] ?? roomType}${sizeSqm ? `, ${sizeSqm} m²` : ''}`,
     taxTermsLabel: 'Tax & Withholding Terms',
     taxTermsValue: (vatEnabled, whtBps) =>
       `VAT: ${vatEnabled ? '15% Applicable' : 'Exempt'} | WHT: ${(whtBps / 100).toFixed(2).replace(/\.?0+$/, '')}%`,
@@ -829,6 +871,7 @@ const AM_DICT: BackendDocumentDictionary = {
     VACANT: 'ክፍት',
     MAINTENANCE: 'በጥገና ላይ',
   },
+  roomTypeMap: AM_ROOM_TYPES,
   scopeFilters: {
     allLabel: 'ሁሉም',
     building: 'ህንጻ',
@@ -1136,7 +1179,7 @@ const AM_DICT: BackendDocumentDictionary = {
     buildingAddress: 'ህንጻ እና አድራሻ',
     premisesRoom: 'ንብረት / ክፍል',
     floorLabel: (floor, roomType, sizeSqm) =>
-      `ወለል ${floor}፣ ${roomType}${sizeSqm ? `፣ ${sizeSqm} m²` : ''}`,
+      `${formatFloorDisplayName(floor, 'am')}፣ ${AM_ROOM_TYPES[roomType] ?? roomType}${sizeSqm ? `፣ ${sizeSqm} m²` : ''}`,
     taxTermsLabel: 'የግብር እና የተቀናሽ ግብር ውል',
     taxTermsValue: (vatEnabled, whtBps) =>
       `ተ.እ.ታ: ${vatEnabled ? '15% ይታሰባል' : 'ነጻ'} | ዊዝሆልዲንግ: ${(whtBps / 100).toFixed(2).replace(/\.?0+$/, '')}%`,
@@ -1233,6 +1276,7 @@ const TI_DICT: BackendDocumentDictionary = {
     VACANT: 'ክፍቲ',
     MAINTENANCE: 'ኣብ ጽገና',
   },
+  roomTypeMap: TI_ROOM_TYPES,
   scopeFilters: {
     allLabel: 'ኩሉ',
     building: 'ህንጻ',
@@ -1540,7 +1584,7 @@ const TI_DICT: BackendDocumentDictionary = {
     buildingAddress: 'ህንጻን ኣድራሻን',
     premisesRoom: 'ንብረት / ክፍሊ',
     floorLabel: (floor, roomType, sizeSqm) =>
-      `ደርቢ ${floor}፣ ${roomType}${sizeSqm ? `፣ ${sizeSqm} m²` : ''}`,
+      `${formatFloorDisplayName(floor, 'ti')}፣ ${TI_ROOM_TYPES[roomType] ?? roomType}${sizeSqm ? `፣ ${sizeSqm} m²` : ''}`,
     taxTermsLabel: 'ቅጥዒ ግብርን ተቀናሽን',
     taxTermsValue: (vatEnabled, whtBps) =>
       `ተ.እ.ታ: ${vatEnabled ? '15% ይሕሰብ' : 'ናጻ'} | ዊዝሆልዲንግ: ${(whtBps / 100).toFixed(2).replace(/\.?0+$/, '')}%`,

@@ -40,7 +40,7 @@ import { useAppStore } from '../stores/app-store.ts';
 import { openLocalPathViaDesktop, printPdfViaDesktop } from '../utils/desktop-files.ts';
 
 export function ReportsPage() {
-  const { t } = useTranslation(['reports', 'common']);
+  const { t } = useTranslation(['reports', 'common', 'buildings']);
   const formatMoney = useFormatMoney();
   const { showToast } = useToast();
   const activeBuildingId = useAppStore((s) => s.activeBuildingId);
@@ -159,7 +159,10 @@ export function ReportsPage() {
     [formatMoney, t],
   );
   const unitPerformanceCols = useMemo(
-    () => buildUnitPerformanceColumns(t, formatMoney),
+    () =>
+      buildUnitPerformanceColumns(t, formatMoney, (roomType) =>
+        t(`buildings:roomTypes.${roomType}` as never, { defaultValue: roomType }),
+      ),
     [formatMoney, t],
   );
   const statementCols = useMemo(

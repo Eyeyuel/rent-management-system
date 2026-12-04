@@ -91,6 +91,19 @@ export const buildingsService = {
     return apiRequest<PaginatedResult<RoomRecord>>(`/rooms${qs ? `?${qs}` : ''}`);
   },
 
+  async listAllBuildingRooms(buildingId: string): Promise<RoomRecord[]> {
+    const PAGE_SIZE = 200;
+    const all: RoomRecord[] = [];
+    for (let page = 1; page <= 50; page += 1) {
+      const res = await this.listRooms({ buildingId, page, pageSize: PAGE_SIZE });
+      all.push(...res.items);
+      if (all.length >= res.total || res.items.length < PAGE_SIZE) {
+        break;
+      }
+    }
+    return all;
+  },
+
   createRoom(input: CreateRoomInput): Promise<RoomRecord> {
     return apiRequest<RoomRecord>('/rooms', {
       method: 'POST',

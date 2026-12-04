@@ -1,6 +1,7 @@
 import RestartAltOutlinedIcon from '@mui/icons-material/RestartAltOutlined';
 import { Box, Button, Chip, MenuItem, Paper, Stack, TextField } from '@mui/material';
 import type { LeaseStatus, ReportFilterOptions } from '@rent/shared-types';
+import { formatFloorDisplayName, formatFloorShortCode } from '@rent/shared-utils';
 import type { ReportFilterInput } from '@rent/shared-validation';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -46,7 +47,8 @@ export function ReportsFilterBar({
   filterOptions,
   onChange,
 }: ReportsFilterBarProps) {
-  const { t } = useTranslation('reports');
+  const { t, i18n } = useTranslation(['reports', 'buildings']);
+  const lang = i18n.language === 'am' ? 'am' : i18n.language === 'ti' ? 'ti' : 'en';
 
   const fromMonth = filters.fromMonth || filters.month || currentMonth;
   const toMonth = filters.toMonth || filters.month || fromMonth;
@@ -327,7 +329,7 @@ export function ReportsFilterBar({
             <MenuItem value="">{t('filters.allFloors')}</MenuItem>
             {availableFloors.map((floorNum) => (
               <MenuItem key={floorNum} value={String(floorNum)}>
-                {t('filters.floorOption', { floor: floorNum })}
+                {formatFloorDisplayName(floorNum, lang)}
               </MenuItem>
             ))}
           </TextField>
@@ -343,7 +345,8 @@ export function ReportsFilterBar({
             <MenuItem value="">{t('filters.allRooms')}</MenuItem>
             {availableRooms.map((r) => (
               <MenuItem key={r.id} value={r.id}>
-                #{r.roomNumber} · F{r.floor} ({r.roomType})
+                #{r.roomNumber} · {formatFloorShortCode(r.floor)} (
+                {t(`buildings:roomTypes.${r.roomType}` as never, { defaultValue: r.roomType })})
               </MenuItem>
             ))}
           </TextField>

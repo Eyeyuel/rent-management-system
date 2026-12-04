@@ -2,6 +2,7 @@ import type {
   ChargeLineType,
   PaymentMethod,
   RoomStatus,
+  RoomType,
   UtilityBillingMode,
 } from '@rent/shared-types';
 
@@ -17,7 +18,7 @@ export interface SeedBuildingUtilityBlueprint {
 export interface SeedRoomBlueprint {
   roomNumber: string;
   floor: number;
-  roomType: string;
+  roomType: RoomType;
   sizeSqm: number;
   monthlyRateCents: number;
   targetStatus: RoomStatus;
@@ -83,9 +84,9 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
     ],
     rooms: [
       {
-        roomNumber: 'G-01',
+        roomNumber: '001',
         floor: 0,
-        roomType: 'Flagship Retail Shop',
+        roomType: 'Shop',
         sizeSqm: 145,
         monthlyRateCents: 6_500_000,
         targetStatus: 'OCCUPIED',
@@ -93,9 +94,9 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
           'Street-facing double-height retail showroom with tempered glass frontage, private storage bay, and dedicated 3-phase power.',
       },
       {
-        roomNumber: 'G-02',
+        roomNumber: '002',
         floor: 0,
-        roomType: 'Corner Cafe Space',
+        roomType: 'Cafe',
         sizeSqm: 112,
         monthlyRateCents: 5_200_000,
         targetStatus: 'OCCUPIED',
@@ -105,7 +106,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '101',
         floor: 1,
-        roomType: 'Showroom',
+        roomType: 'Display',
         sizeSqm: 96,
         monthlyRateCents: 4_200_000,
         targetStatus: 'OCCUPIED',
@@ -115,7 +116,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '102',
         floor: 1,
-        roomType: 'Commercial Suite',
+        roomType: 'Office',
         sizeSqm: 78,
         monthlyRateCents: 3_600_000,
         targetStatus: 'OCCUPIED',
@@ -125,7 +126,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '103',
         floor: 1,
-        roomType: 'Retail Office',
+        roomType: 'Office',
         sizeSqm: 68,
         monthlyRateCents: 3_200_000,
         targetStatus: 'VACANT',
@@ -135,7 +136,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '201',
         floor: 2,
-        roomType: 'Executive Office',
+        roomType: 'Office',
         sizeSqm: 84,
         monthlyRateCents: 3_800_000,
         targetStatus: 'OCCUPIED',
@@ -145,7 +146,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '202',
         floor: 2,
-        roomType: 'Consulting Office',
+        roomType: 'Office',
         sizeSqm: 72,
         monthlyRateCents: 3_400_000,
         targetStatus: 'OCCUPIED',
@@ -155,7 +156,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '203',
         floor: 2,
-        roomType: 'Studio Office',
+        roomType: 'Store',
         sizeSqm: 58,
         monthlyRateCents: 2_800_000,
         targetStatus: 'MAINTENANCE',
@@ -165,7 +166,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '301',
         floor: 3,
-        roomType: 'Tech Floor Wing',
+        roomType: 'Office',
         sizeSqm: 120,
         monthlyRateCents: 4_800_000,
         targetStatus: 'OCCUPIED',
@@ -175,7 +176,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '302',
         floor: 3,
-        roomType: 'Agency Suite',
+        roomType: 'Office',
         sizeSqm: 76,
         monthlyRateCents: 3_500_000,
         targetStatus: 'OCCUPIED',
@@ -185,7 +186,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '401',
         floor: 4,
-        roomType: 'Penthouse Office',
+        roomType: 'Office',
         sizeSqm: 138,
         monthlyRateCents: 5_500_000,
         targetStatus: 'OCCUPIED',
@@ -195,7 +196,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '402',
         floor: 4,
-        roomType: 'Boardroom Suite',
+        roomType: 'Office',
         sizeSqm: 88,
         monthlyRateCents: 3_900_000,
         targetStatus: 'VACANT',
@@ -238,7 +239,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '101',
         floor: 1,
-        roomType: 'Bank Branch Space',
+        roomType: 'Bank',
         sizeSqm: 132,
         monthlyRateCents: 5_800_000,
         targetStatus: 'OCCUPIED',
@@ -248,7 +249,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '102',
         floor: 1,
-        roomType: 'Travel Agency',
+        roomType: 'Insurance',
         sizeSqm: 62,
         monthlyRateCents: 2_900_000,
         targetStatus: 'OCCUPIED',
@@ -258,7 +259,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '201',
         floor: 2,
-        roomType: 'Corporate Suite',
+        roomType: 'Office',
         sizeSqm: 78,
         monthlyRateCents: 3_400_000,
         targetStatus: 'OCCUPIED',
@@ -268,7 +269,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '202',
         floor: 2,
-        roomType: 'Law Office',
+        roomType: 'Office',
         sizeSqm: 66,
         monthlyRateCents: 3_100_000,
         targetStatus: 'OCCUPIED',
@@ -278,7 +279,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '203',
         floor: 2,
-        roomType: 'Audit Office',
+        roomType: 'Office',
         sizeSqm: 56,
         monthlyRateCents: 2_700_000,
         targetStatus: 'VACANT',
@@ -288,7 +289,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '301',
         floor: 3,
-        roomType: 'NGO Country Office',
+        roomType: 'Office',
         sizeSqm: 110,
         monthlyRateCents: 4_600_000,
         targetStatus: 'OCCUPIED',
@@ -298,7 +299,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '302',
         floor: 3,
-        roomType: 'Clinic Annex',
+        roomType: 'Office',
         sizeSqm: 74,
         monthlyRateCents: 3_300_000,
         targetStatus: 'OCCUPIED',
@@ -308,7 +309,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '401',
         floor: 4,
-        roomType: 'Executive Wing',
+        roomType: 'Office',
         sizeSqm: 92,
         monthlyRateCents: 4_100_000,
         targetStatus: 'OCCUPIED',
@@ -318,7 +319,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '402',
         floor: 4,
-        roomType: 'Training Room',
+        roomType: 'Office',
         sizeSqm: 54,
         monthlyRateCents: 2_500_000,
         targetStatus: 'MAINTENANCE',
@@ -328,7 +329,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '403',
         floor: 4,
-        roomType: 'Compact Office',
+        roomType: 'Office',
         sizeSqm: 44,
         monthlyRateCents: 2_200_000,
         targetStatus: 'VACANT',
@@ -369,9 +370,9 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
     ],
     rooms: [
       {
-        roomNumber: '1A',
+        roomNumber: '101',
         floor: 1,
-        roomType: 'Bookshop Unit',
+        roomType: 'Boutique Store',
         sizeSqm: 48,
         monthlyRateCents: 2_100_000,
         targetStatus: 'OCCUPIED',
@@ -379,9 +380,9 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
           'Heritage street-level shop along Churchill Avenue with timber display shelving and high ceiling.',
       },
       {
-        roomNumber: '1B',
+        roomNumber: '102',
         floor: 1,
-        roomType: 'Pharmacy Space',
+        roomType: 'Electronic Shop',
         sizeSqm: 58,
         monthlyRateCents: 2_600_000,
         targetStatus: 'OCCUPIED',
@@ -389,9 +390,9 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
           'Dedicated dispensary backroom, cold-storage backup socket, and bright corner street signage.',
       },
       {
-        roomNumber: '2A',
+        roomNumber: '201',
         floor: 2,
-        roomType: '2BR Apartment',
+        roomType: 'Guest House',
         sizeSqm: 76,
         monthlyRateCents: 2_400_000,
         targetStatus: 'OCCUPIED',
@@ -399,9 +400,9 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
           'Renovated heritage flat with hardwood parlor floor, fitted closed kitchen, and Juliet balcony.',
       },
       {
-        roomNumber: '2B',
+        roomNumber: '202',
         floor: 2,
-        roomType: '1BR Apartment',
+        roomType: 'Guest House',
         sizeSqm: 52,
         monthlyRateCents: 1_750_000,
         targetStatus: 'OCCUPIED',
@@ -409,9 +410,9 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
           'Cozy sunlit one-bedroom residence facing the quiet inner courtyard with built-in wardrobe.',
       },
       {
-        roomNumber: '2C',
+        roomNumber: '203',
         floor: 2,
-        roomType: 'Studio Suite',
+        roomType: 'Guest House',
         sizeSqm: 36,
         monthlyRateCents: 1_450_000,
         targetStatus: 'VACANT',
@@ -419,9 +420,9 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
           'Vacant boutique studio with open kitchenette, hot-water boiler, and fiber Wi-Fi access point.',
       },
       {
-        roomNumber: '3A',
+        roomNumber: '301',
         floor: 3,
-        roomType: '2BR Terrace',
+        roomType: 'Guest House',
         sizeSqm: 84,
         monthlyRateCents: 2_550_000,
         targetStatus: 'OCCUPIED',
@@ -429,9 +430,9 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
           'Top-floor two-bedroom apartment opening onto a private tiled terrace with mountain views.',
       },
       {
-        roomNumber: '3B',
+        roomNumber: '302',
         floor: 3,
-        roomType: '1BR Apartment',
+        roomType: 'Guest House',
         sizeSqm: 54,
         monthlyRateCents: 1_800_000,
         targetStatus: 'OCCUPIED',
@@ -439,9 +440,9 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
           'Quiet upper-floor apartment with cross-breeze windows, renovated shower room, and storage nook.',
       },
       {
-        roomNumber: '3C',
+        roomNumber: '303',
         floor: 3,
-        roomType: 'Studio Suite',
+        roomType: 'Guest House',
         sizeSqm: 34,
         monthlyRateCents: 1_400_000,
         targetStatus: 'MAINTENANCE',
@@ -476,7 +477,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '101',
         floor: 1,
-        roomType: '3BR Family Apt',
+        roomType: 'Guest House',
         sizeSqm: 118,
         monthlyRateCents: 3_100_000,
         targetStatus: 'OCCUPIED',
@@ -486,7 +487,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '102',
         floor: 1,
-        roomType: '2BR Apartment',
+        roomType: 'Guest House',
         sizeSqm: 84,
         monthlyRateCents: 2_300_000,
         targetStatus: 'OCCUPIED',
@@ -496,7 +497,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '201',
         floor: 2,
-        roomType: '3BR Family Apt',
+        roomType: 'Guest House',
         sizeSqm: 120,
         monthlyRateCents: 3_150_000,
         targetStatus: 'OCCUPIED',
@@ -506,7 +507,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '202',
         floor: 2,
-        roomType: '2BR Apartment',
+        roomType: 'Guest House',
         sizeSqm: 85,
         monthlyRateCents: 2_350_000,
         targetStatus: 'VACANT',
@@ -516,7 +517,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '301',
         floor: 3,
-        roomType: '3BR Family Apt',
+        roomType: 'Guest House',
         sizeSqm: 122,
         monthlyRateCents: 3_200_000,
         targetStatus: 'OCCUPIED',
@@ -526,7 +527,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '302',
         floor: 3,
-        roomType: '2BR Apartment',
+        roomType: 'Guest House',
         sizeSqm: 86,
         monthlyRateCents: 2_400_000,
         targetStatus: 'OCCUPIED',
@@ -536,7 +537,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '401',
         floor: 4,
-        roomType: 'Penthouse 3BR',
+        roomType: 'Guest House',
         sizeSqm: 152,
         monthlyRateCents: 3_800_000,
         targetStatus: 'OCCUPIED',
@@ -546,7 +547,7 @@ export const DEMO_BUILDING_BLUEPRINTS: SeedBuildingBlueprint[] = [
       {
         roomNumber: '402',
         floor: 4,
-        roomType: '1BR Guest Flat',
+        roomType: 'Guest House',
         sizeSqm: 55,
         monthlyRateCents: 1_750_000,
         targetStatus: 'VACANT',

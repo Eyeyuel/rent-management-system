@@ -9,6 +9,7 @@ import {
   type RoomRecord,
   type RoomStatus,
 } from '@rent/shared-types';
+import { formatFloorDisplayName } from '@rent/shared-utils';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -39,6 +40,7 @@ export function BuildingsPage() {
   const userRole = useAppStore((s) => s.currentUser?.role);
   const activeBuildingId = useAppStore((s) => s.activeBuildingId);
   const setActiveBuildingId = useAppStore((s) => s.setActiveBuildingId);
+  const language = useAppStore((s) => s.language);
   const canManage = hasRole(userRole, ['ADMIN', 'ACCOUNTANT']);
   const canArchive = hasRole(userRole, ['ADMIN']);
 
@@ -135,12 +137,20 @@ export function BuildingsPage() {
           );
         },
       },
-      { accessorKey: 'floor', header: t('buildings:columns.floor') },
+      {
+        accessorKey: 'floor',
+        header: t('buildings:columns.floor'),
+        cell: (info) => formatFloorDisplayName(info.getValue<number>(), language),
+      },
       {
         accessorKey: 'roomType',
         header: t('buildings:columns.type'),
         truncate: true,
         maxWidth: 160,
+        cell: (info) => {
+          const roomType = info.getValue<string>();
+          return t(`buildings:roomTypes.${roomType}` as never, { defaultValue: roomType });
+        },
       },
       {
         accessorKey: 'sizeSqm',
@@ -213,7 +223,7 @@ export function BuildingsPage() {
         },
       } satisfies DataTableColumn<RoomRecord, unknown>,
     ],
-    [canManage, canArchive, formatMoney, handleArchiveRoom, sizeFormatter, t],
+    [canManage, canArchive, formatMoney, handleArchiveRoom, language, sizeFormatter, t],
   );
 
   if (buildingsQuery.isError) {

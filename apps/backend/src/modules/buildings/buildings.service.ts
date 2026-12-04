@@ -16,7 +16,7 @@ import type {
   RoomRecord,
   UtilityTemplateRecord,
 } from '@rent/shared-types';
-import { toCents } from '@rent/shared-utils';
+import { formatRoomNumber, isRoomNumberValidForFloor, toCents } from '@rent/shared-utils';
 import type {
   CreateBuildingInput,
   CreateRoomInput,
@@ -132,6 +132,18 @@ export class BuildingsService {
       const clash = await this.prisma.building.findUnique({ where: { code: input.code } });
       if (clash) {
         throw new ConflictException(`Building code "${input.code}" is already in use`);
+      }
+    }
+
+    if (input.totalFloors !== undefined && input.totalFloors < existing.totalFloors) {
+      const maxRoomFloor = await this.prisma.room.aggregate({
+        where: { buildingId: id, deletedAt: null },
+        _max: { floor: true },
+      });
+      if (maxRoomFloor._max.floor !== null && maxRoomFloor._max.floor > input.totalFloors) {
+        throw new ConflictException(
+          `Cannot reduce total floors to ${input.totalFloors} while rooms exist on floor ${maxRoomFloor._max.floor}`,
+        );
       }
     }
 
@@ -322,16 +334,35 @@ export class BuildingsService {
       throw new NotFoundException('Building not found');
     }
 
+    if (input.status === ('OCCUPIED' as string)) {
+      throw new BadRequestException(
+        'New rooms cannot be created as OCCUPIED; create an active lease instead',
+      );
+    }
+
+    if (input.floor > building.totalFloors) {
+      throw new BadRequestException(
+        `Floor ${input.floor} exceeds building "${building.code}" maximum floor (${building.totalFloors})`,
+      );
+    }
+
+    const roomNumber = input.roomNumber.trim().toUpperCase();
+    if (!isRoomNumberValidForFloor(roomNumber, input.floor)) {
+      throw new BadRequestException(
+        `Room number "${roomNumber}" does not match floor ${input.floor} format (${formatRoomNumber(input.floor, 1)}–${formatRoomNumber(input.floor, 99)})`,
+      );
+    }
+
     const clash = await this.prisma.room.findFirst({
       where: {
         buildingId: input.buildingId,
-        roomNumber: input.roomNumber,
+        roomNumber,
         deletedAt: null,
       },
     });
     if (clash) {
       throw new ConflictException(
-        `Room "${input.roomNumber}" already exists in building "${building.code}"`,
+        `Room "${roomNumber}" already exists in building "${building.code}"`,
       );
     }
 
@@ -339,7 +370,7 @@ export class BuildingsService {
       const room = await tx.room.create({
         data: {
           buildingId: input.buildingId,
-          roomNumber: input.roomNumber,
+          roomNumber,
           floor: input.floor,
           roomType: input.roomType,
           sizeSqm: input.sizeSqm ?? null,
@@ -376,6 +407,7 @@ export class BuildingsService {
     const existing = await this.prisma.room.findFirst({
       where: { id, deletedAt: null },
       include: {
+        building: { select: { code: true, totalFloors: true } },
         leases: {
           where: { status: 'ACTIVE', deletedAt: null },
           take: 1,
@@ -393,11 +425,46 @@ export class BuildingsService {
       );
     }
 
+    if (input.status === 'OCCUPIED' && existing.leases.length === 0) {
+      throw new BadRequestException('Room can only be marked OCCUPIED by creating an active lease');
+    }
+
+    const nextFloor = input.floor ?? existing.floor;
+    const nextRoomNumber = (input.roomNumber ?? existing.roomNumber).trim().toUpperCase();
+
+    if (input.floor !== undefined || input.roomNumber !== undefined) {
+      if (nextFloor > existing.building.totalFloors) {
+        throw new BadRequestException(
+          `Floor ${nextFloor} exceeds building "${existing.building.code}" maximum floor (${existing.building.totalFloors})`,
+        );
+      }
+
+      if (!isRoomNumberValidForFloor(nextRoomNumber, nextFloor)) {
+        throw new BadRequestException(
+          `Room number "${nextRoomNumber}" does not match floor ${nextFloor} format (${formatRoomNumber(nextFloor, 1)}–${formatRoomNumber(nextFloor, 99)})`,
+        );
+      }
+
+      const clash = await this.prisma.room.findFirst({
+        where: {
+          buildingId: existing.buildingId,
+          roomNumber: nextRoomNumber,
+          id: { not: id },
+          deletedAt: null,
+        },
+      });
+      if (clash) {
+        throw new ConflictException(
+          `Room "${nextRoomNumber}" already exists in building "${existing.building.code}"`,
+        );
+      }
+    }
+
     const updated = await this.prisma.$transaction(async (tx) => {
       const room = await tx.room.update({
         where: { id },
         data: {
-          roomNumber: input.roomNumber,
+          roomNumber: input.roomNumber !== undefined ? nextRoomNumber : undefined,
           floor: input.floor,
           roomType: input.roomType,
           sizeSqm: input.sizeSqm,

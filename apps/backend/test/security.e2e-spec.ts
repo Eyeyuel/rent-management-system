@@ -125,7 +125,7 @@ describe('Security Hardening (e2e)', () => {
         buildingId: secBuildingId,
         roomNumber: '101',
         floor: 1,
-        roomType: 'Standard',
+        roomType: 'Office',
         monthlyRate: 12000,
         status: 'VACANT',
       })

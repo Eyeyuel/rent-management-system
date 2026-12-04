@@ -13,7 +13,11 @@ import type {
   UnitPerformanceRow,
   UtilityUsageReportRow,
 } from '@rent/shared-types';
-import { formatDisplayDate, formatDualCalendarDate } from '@rent/shared-utils';
+import {
+  formatDisplayDate,
+  formatDualCalendarDate,
+  formatFloorShortCode,
+} from '@rent/shared-utils';
 import type { TFunction } from 'i18next';
 import { StatusChip, type DataTableColumn } from '../../components/index.ts';
 
@@ -110,7 +114,7 @@ export function buildUtilityUsageColumns(
       maxWidth: 150,
       cell: (i) => {
         const r = i.row.original;
-        return `${r.buildingCode} · F${r.floor} #${r.roomNumber}`;
+        return `${r.buildingCode} · ${formatFloorShortCode(r.floor)} #${r.roomNumber}`;
       },
     },
     { accessorKey: 'tenantName', header: t('columns.tenant'), truncate: true, maxWidth: 135 },
@@ -186,7 +190,7 @@ export function buildInvoiceTaxColumns(
       truncate: true,
       maxWidth: 145,
       cell: (i) =>
-        `${i.row.original.buildingCode} · F${i.row.original.floor} #${i.getValue<string>()}`,
+        `${i.row.original.buildingCode} · ${formatFloorShortCode(i.row.original.floor)} #${i.getValue<string>()}`,
     },
     { accessorKey: 'tenantName', header: t('columns.tenant'), truncate: true, maxWidth: 135 },
     {
@@ -280,6 +284,7 @@ export function buildOccupancyReportColumns(
 export function buildUnitPerformanceColumns(
   t: TFunction<'reports'>,
   formatMoney: FormatMoneyFn,
+  formatRoomType?: (roomType: string) => string,
 ): Array<DataTableColumn<UnitPerformanceRow, unknown>> {
   return [
     {
@@ -288,9 +293,18 @@ export function buildUnitPerformanceColumns(
       truncate: true,
       maxWidth: 145,
       cell: (i) =>
-        `${i.row.original.buildingCode} · F${i.row.original.floor} #${i.getValue<string>()}`,
+        `${i.row.original.buildingCode} · ${formatFloorShortCode(i.row.original.floor)} #${i.getValue<string>()}`,
     },
-    { accessorKey: 'roomType', header: t('columns.roomType'), truncate: true, maxWidth: 95 },
+    {
+      accessorKey: 'roomType',
+      header: t('columns.roomType'),
+      truncate: true,
+      maxWidth: 95,
+      cell: (i) => {
+        const roomType = i.getValue<string>();
+        return formatRoomType ? formatRoomType(roomType) : roomType;
+      },
+    },
     {
       accessorKey: 'sizeSqm',
       header: t('columns.sizeSqm'),
@@ -431,7 +445,7 @@ export function buildOverdueReportColumns(
       truncate: true,
       maxWidth: 165,
       cell: (i) =>
-        `${i.getValue<string>()} · F${i.row.original.floor} #${i.row.original.roomNumber}`,
+        `${i.getValue<string>()} · ${formatFloorShortCode(i.row.original.floor)} #${i.row.original.roomNumber}`,
     },
     { accessorKey: 'tenantName', header: t('columns.tenant'), truncate: true, maxWidth: 145 },
     { accessorKey: 'tenantPhone', header: t('columns.phone') },
@@ -559,7 +573,7 @@ export function buildTenantRosterColumns(
       cell: (i) => {
         const r = i.row.original;
         const area = r.sizeSqm !== null ? ` · ${r.sizeSqm}m²` : '';
-        return `${r.buildingName} · F${r.floor} #${r.roomNumber}${area}`;
+        return `${r.buildingName} · ${formatFloorShortCode(r.floor)} #${r.roomNumber}${area}`;
       },
     },
     {
@@ -673,7 +687,7 @@ export function buildLeaseRenewalHistoryColumns(
       maxWidth: 165,
       cell: (i) => {
         const r = i.row.original;
-        return `${r.buildingName} · F${r.floor} #${r.roomNumber}`;
+        return `${r.buildingName} · ${formatFloorShortCode(r.floor)} #${r.roomNumber}`;
       },
     },
     {

@@ -8,7 +8,7 @@ import type {
   GeneratedDocumentResult,
   ReportsOverview,
 } from '@rent/shared-types';
-import { formatDualCalendarDate, fromCents } from '@rent/shared-utils';
+import { formatDualCalendarDate, formatFloorShortCode, fromCents } from '@rent/shared-utils';
 import type { ReportKind } from '@rent/shared-validation';
 import ExcelJS from 'exceljs';
 import { fileTypeFromBuffer } from 'file-type';
@@ -102,7 +102,7 @@ function buildDomainWorkbookSpec(
             rows: overview.utilityUsage.map((r) => [
               r.periodMonth,
               r.buildingName,
-              r.floor,
+              formatFloorShortCode(r.floor),
               r.roomNumber,
               r.tenantName,
               r.leaseNumber,
@@ -154,7 +154,7 @@ function buildDomainWorkbookSpec(
               r.periodMonth,
               r.dueDate.slice(0, 10),
               r.buildingName,
-              r.floor,
+              formatFloorShortCode(r.floor),
               r.roomNumber,
               r.tenantName,
               r.leaseNumber,
@@ -185,7 +185,7 @@ function buildDomainWorkbookSpec(
             rows: overview.overdueBalances.map((r) => [
               r.leaseNumber,
               r.buildingName,
-              r.floor,
+              formatFloorShortCode(r.floor),
               r.roomNumber,
               r.tenantName,
               r.tenantPhone,
@@ -237,9 +237,9 @@ function buildDomainWorkbookSpec(
             rows: overview.unitPerformance.map((r) => [
               r.buildingCode,
               r.buildingName,
-              r.floor,
+              formatFloorShortCode(r.floor),
               r.roomNumber,
-              r.roomType,
+              dict.roomTypeMap[r.roomType] ?? r.roomType,
               r.sizeSqm,
               fromCents(r.monthlyRateCents),
               r.ratePerSqmCents !== null ? fromCents(r.ratePerSqmCents) : null,
@@ -273,7 +273,7 @@ function buildDomainWorkbookSpec(
               r.periodOrRef,
               translateStatus(r.entryCategory),
               r.buildingName,
-              r.floor,
+              formatFloorShortCode(r.floor),
               r.roomNumber,
               r.leaseNumber,
               r.tenantName,
@@ -341,9 +341,9 @@ function buildDomainWorkbookSpec(
               r.phone,
               r.email ?? '—',
               r.buildingName,
-              r.floor,
+              formatFloorShortCode(r.floor),
               r.roomNumber,
-              r.roomType,
+              dict.roomTypeMap[r.roomType] ?? r.roomType,
               r.sizeSqm,
               r.leaseNumber,
               translateStatus(r.leaseStatus),
@@ -372,7 +372,7 @@ function buildDomainWorkbookSpec(
             rows: overview.leaseRenewals.map((r) => [
               r.leaseNumber,
               r.buildingName,
-              `F${r.floor} #${r.roomNumber}`,
+              `${formatFloorShortCode(r.floor)} #${r.roomNumber}`,
               r.tenantName,
               formatDualCell(r.renewedAt),
               formatDualCell(r.previousEndDate),

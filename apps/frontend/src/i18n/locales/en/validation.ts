@@ -15,6 +15,10 @@ export const validationEn = {
     'Address is required': 'Address is required',
     'Building is required': 'Building is required',
     'Room number is required': 'Room number is required',
+    'Room number must match floor format (e.g. 001, 101, 1001, B101)':
+      'Room number must match floor format (e.g. 001, 101, 1001, B101)',
+    'Floor must be between -5 and 100': 'Floor must be between -5 and 100',
+    'Please select a valid room type': 'Please select a valid room type',
     'Room size must be greater than 0': 'Room size must be greater than 0',
     'Room size is too large': 'Room size is too large',
     'Monthly rate must be greater than 0': 'Monthly rate must be greater than 0',
