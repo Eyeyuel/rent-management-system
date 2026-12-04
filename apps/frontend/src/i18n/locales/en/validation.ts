@@ -33,6 +33,7 @@ export const validationEn = {
     'Start date is required': 'Start date is required',
     'End date is required': 'End date is required',
     'Monthly rent must be positive': 'Monthly rent must be positive',
+    'Billing day must be between 1 and 31': 'Billing day must be between 1 and 31',
     'New end date is required': 'New end date is required',
     'Termination reason is required': 'Termination reason is required',
     'Period month must be YYYY-MM': 'Period month must be YYYY-MM',

@@ -270,9 +270,14 @@ export const createLeaseSchema = z.object({
   tenantId: z.string().trim().min(1, 'Tenant is required'),
   startDate: z.string().trim().min(4, 'Start date is required'),
   endDate: z.string().trim().min(4, 'End date is required'),
-  monthlyRent: z.coerce.number().positive('Monthly rent must be positive'),
+  monthlyRent: z.coerce.number().positive('Monthly rent must be positive').optional(),
   deposit: z.coerce.number().min(0).default(0),
-  billingDay: z.coerce.number().int().min(1).max(28).default(1),
+  billingDay: z.coerce
+    .number()
+    .int()
+    .min(1, 'Billing day must be between 1 and 31')
+    .max(31, 'Billing day must be between 1 and 31')
+    .default(1),
   vatEnabled: z.boolean().default(false),
   withholdingRatePercent: z.coerce.number().min(0).max(50).default(0),
   utilities: z.array(leaseUtilityItemSchema).optional(),

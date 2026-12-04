@@ -364,6 +364,31 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
       </AppProviders>,
     );
 
+    // With initialTenant, Tenant is preselected while Vacant Room starts empty and Monthly Rent is locked
+    const tenantCombobox = screen.getByRole('combobox', { name: /Tenant/i }) as HTMLInputElement;
+    const roomCombobox = screen.getByRole('combobox', { name: /Vacant Room/i }) as HTMLInputElement;
+    const rentInput = screen.getByLabelText(/Monthly Rent \(ETB\)/i) as HTMLInputElement;
+    const billingDayInput = screen.getByLabelText(/Billing Day \(1-31\)/i) as HTMLInputElement;
+
+    expect(tenantCombobox.value).toContain('Selamawit Trading PLC');
+    expect(roomCombobox.value).toBe('');
+    expect(rentInput).toHaveAttribute('readonly');
+    expect(rentInput.value).toBe('');
+    expect(billingDayInput.value).toBe(String(new Date().getDate()));
+    expect(screen.getByText(/Select a vacant room first to load/i)).toBeInTheDocument();
+
+    // Submitting without selecting a room blocks submission
+    await user.click(screen.getByRole('button', { name: 'Create Lease' }));
+    expect(await screen.findByText('Room is required')).toBeInTheDocument();
+    expect(createLeaseSpy).not.toHaveBeenCalled();
+
+    // Search & pick Room 101 from the Autocomplete combobox -> Monthly Rent locks to 15,000 & utilities load
+    await user.click(roomCombobox);
+    await user.type(roomCombobox, '101');
+    await user.click(await screen.findByText(/BLD-A · #101/i));
+
+    expect(rentInput.value).toContain('15,000');
+
     // Wait for building utility defaults to populate inline editor
     await waitFor(() => {
       expect(screen.getByDisplayValue('Security & Cleaning')).toBeInTheDocument();
@@ -399,6 +424,8 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
         expect.objectContaining({
           tenantId: 't-2',
           roomId: 'r-1',
+          monthlyRent: 15000,
+          billingDay: new Date().getDate(),
           startDate: '2026-09-11',
           endDate: '2027-03-11',
           utilities: [
@@ -424,6 +451,133 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
               isEnabled: true,
             }),
           ],
+        }),
+      );
+    });
+  });
+
+  it('starts Room and Tenant empty on direct New Lease, filters Tenant by TIN with active badge, and allows billingDay 31', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(buildingsService, 'listUtilities').mockResolvedValue([]);
+    const createLeaseSpy = vi.spyOn(tenantsLeasesService, 'createLease').mockResolvedValue({
+      id: 'l-direct',
+      leaseNumber: 'LSE-2026-002',
+      roomId: 'r-2',
+      roomNumber: '202',
+      buildingId: 'b-1',
+      buildingName: 'Bole Tower',
+      tenantId: 't-active',
+      tenantName: 'Dawit Bekele',
+      tenantPhone: '+251911000011',
+      startDate: '2026-12-04T00:00:00.000Z',
+      endDate: '2027-12-04T00:00:00.000Z',
+      initialEndDate: '2027-12-04T00:00:00.000Z',
+      monthlyRentCents: 2000000,
+      initialMonthlyRentCents: 2000000,
+      depositCents: 0,
+      billingDay: 31,
+      vatEnabled: false,
+      withholdingRateBps: 0,
+      utilities: [],
+      renewals: [],
+      status: 'ACTIVE',
+      notes: null,
+      terminatedAt: null,
+      terminationReason: null,
+      totalChargedCents: 0,
+      totalPaidCents: 0,
+      balanceCents: 0,
+      createdAt: '2026-12-04T10:00:00.000Z',
+      updatedAt: '2026-12-04T10:00:00.000Z',
+    });
+
+    const vacantRooms: RoomRecord[] = [
+      {
+        id: 'r-2',
+        buildingId: 'b-1',
+        buildingName: 'Bole Tower',
+        buildingCode: 'BLD-A',
+        roomNumber: '202',
+        floor: 2,
+        roomType: 'Office',
+        sizeSqm: 60,
+        monthlyRateCents: 2000000,
+        status: 'VACANT',
+        notes: null,
+        activeTenantName: null,
+        createdAt: '2026-12-01T10:00:00.000Z',
+        updatedAt: '2026-12-01T10:00:00.000Z',
+      },
+    ];
+
+    const tenants: TenantRecord[] = [
+      {
+        id: 't-active',
+        buildingId: 'b-1',
+        buildingName: 'Bole Tower',
+        fullName: 'Dawit Bekele',
+        amharicName: null,
+        brandName: 'Abyssinia Tech',
+        tinNumber: '8877665544',
+        contactPerson: null,
+        phone: '+251911000011',
+        secondaryPhone: null,
+        email: null,
+        idNumber: null,
+        emergencyContact: null,
+        notes: null,
+        isActive: true,
+        activeLeaseCount: 1,
+        documentCount: 0,
+        createdAt: '2026-12-01T10:00:00.000Z',
+        updatedAt: '2026-12-01T10:00:00.000Z',
+      },
+    ];
+
+    render(
+      <AppProviders
+        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <LeaseFormDialog
+          open
+          vacantRooms={vacantRooms}
+          tenants={tenants}
+          onClose={vi.fn()}
+          onSaved={vi.fn().mockResolvedValue(undefined)}
+        />
+      </AppProviders>,
+    );
+
+    const roomCombobox = screen.getByRole('combobox', { name: /Vacant Room/i }) as HTMLInputElement;
+    const tenantCombobox = screen.getByRole('combobox', { name: /Tenant/i }) as HTMLInputElement;
+    expect(roomCombobox.value).toBe('');
+    expect(tenantCombobox.value).toBe('');
+
+    await user.click(screen.getByRole('button', { name: 'Create Lease' }));
+    expect(await screen.findByText('Room is required')).toBeInTheDocument();
+    expect(screen.getByText('Tenant is required')).toBeInTheDocument();
+
+    await user.click(tenantCombobox);
+    expect(await screen.findByText('1 active lease')).toBeInTheDocument();
+    await user.type(tenantCombobox, '8877665544');
+    await user.click(await screen.findByText(/Dawit Bekele/i));
+
+    await user.click(roomCombobox);
+    await user.click(await screen.findByText(/BLD-A · #202/i));
+
+    const billingDayInput = screen.getByLabelText(/Billing Day \(1-31\)/i);
+    await user.clear(billingDayInput);
+    await user.type(billingDayInput, '31');
+
+    await user.click(screen.getByRole('button', { name: 'Create Lease' }));
+
+    await waitFor(() => {
+      expect(createLeaseSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tenantId: 't-active',
+          roomId: 'r-2',
+          monthlyRent: 20000,
+          billingDay: 31,
         }),
       );
     });

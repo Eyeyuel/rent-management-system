@@ -305,7 +305,7 @@ export class LeasesService {
           tenantId: input.tenantId,
           startDate,
           endDate,
-          monthlyRentCents: toCents(input.monthlyRent),
+          monthlyRentCents: room.monthlyRateCents,
           depositCents: toCents(input.deposit),
           billingDay: input.billingDay,
           vatEnabled: input.vatEnabled,

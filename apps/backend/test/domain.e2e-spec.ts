@@ -971,14 +971,16 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         tenantId: officeTenant.id,
         startDate: '2025-01-01',
         endDate: '2027-12-31',
-        monthlyRent: 10000,
+        monthlyRent: 99999,
         deposit: 10000,
-        billingDay: 5,
+        billingDay: 31,
         vatEnabled: true,
         withholdingRatePercent: 2,
       })
       .expect(201);
     const officeLease = leaseRes.body as LeaseRecord;
+    expect(officeLease.monthlyRentCents).toBe(1_000_000);
+    expect(officeLease.billingDay).toBe(31);
     expect(officeLease.vatEnabled).toBe(true);
     expect(officeLease.withholdingRateBps).toBe(200);
     expect(officeLease.roomSizeSqm).toBe(50);

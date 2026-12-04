@@ -36,6 +36,7 @@ export const validationTi: DeepWidenString<typeof validationEn> = {
     'Start date is required': 'መጀመሪ ዕለት የድሊ እዩ',
     'End date is required': 'መወዳእታ ዕለት የድሊ እዩ',
     'Monthly rent must be positive': 'ወርሓዊ ክራይ ካብ 0 ክዓቢ ኣለዎ',
+    'Billing day must be between 1 and 31': 'መዓልቲ ክፍሊት ኣብ መንጎ 1ን 31ን ክኸውን ኣለዎ',
     'New end date is required': 'ሓድሽ መወዳእታ ዕለት የድሊ እዩ',
     'Termination reason is required': 'ምኽንያት ምቁራጽ ውዕል የድሊ እዩ',
     'Period month must be YYYY-MM': 'ወርሒ ክፍሊት YYYY-MM ክኸውን ኣለዎ',

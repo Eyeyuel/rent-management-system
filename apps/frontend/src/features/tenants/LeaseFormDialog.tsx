@@ -1,27 +1,34 @@
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import {
+  Alert,
   Box,
   Chip,
   Divider,
   FormControlLabel,
   FormHelperText,
+  InputAdornment,
   Stack,
   Switch,
   TextField,
   Typography,
 } from '@mui/material';
 import type { BuildingRecord, RoomRecord, TenantRecord } from '@rent/shared-types';
-import { addLeaseMonthsIso, formatDualCalendarDate } from '@rent/shared-utils';
+import {
+  addLeaseMonthsIso,
+  formatDualCalendarDate,
+  formatFloorShortCode,
+} from '@rent/shared-utils';
 import { type CreateLeaseInput, createLeaseSchema } from '@rent/shared-validation';
 import { useQuery } from '@tanstack/react-query';
 import { differenceInCalendarDays, isValid, parseISO } from 'date-fns';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Controller, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { z } from 'zod';
 import {
   DualCalendarDateField,
+  FormAutocompleteField,
   FormDialog,
-  FormSelectField,
   FormTextField,
   useToast,
 } from '../../components/index.ts';
@@ -70,29 +77,58 @@ export function LeaseFormDialog({
   onClose,
   onSaved,
 }: LeaseFormDialogProps) {
+  if (!open) return null;
+  return (
+    <LeaseFormDialogContent
+      key={initialTenant?.id ?? 'new'}
+      vacantRooms={vacantRooms}
+      tenants={tenants}
+      buildings={buildings}
+      initialTenant={initialTenant}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function LeaseFormDialogContent({
+  vacantRooms,
+  tenants,
+  buildings = EMPTY_BUILDINGS,
+  initialTenant = null,
+  onClose,
+  onSaved,
+}: Omit<LeaseFormDialogProps, 'open'>) {
   const { t } = useTranslation('tenants');
   const language = useAppStore((s) => s.language);
   const formatMoney = useFormatMoney();
   const { showToast } = useToast();
   const [durationMonthsInput, setDurationMonthsInput] = useState<string>('12');
   const [customUtilityMap, setCustomUtilityMap] = useState<Record<string, LeaseUtilityDraft[]>>({});
-  const { start, end } = defaultStartAndEnd();
+  const [{ start, end }] = useState(() => defaultStartAndEnd());
+  const [defaultBillingDay] = useState(() => new Date().getDate());
+
+  const mergedTenants = useMemo(() => {
+    if (!initialTenant || tenants.some((item) => item.id === initialTenant.id)) {
+      return tenants;
+    }
+    return [initialTenant, ...tenants];
+  }, [initialTenant, tenants]);
 
   const {
     control,
     handleSubmit,
-    reset,
     setValue,
     formState: { isSubmitting },
   } = useZodForm<CreateLeaseInput, LeaseFormInput>(createLeaseSchema, {
     defaultValues: {
       roomId: '',
-      tenantId: '',
+      tenantId: initialTenant?.id ?? '',
       startDate: start,
       endDate: end,
-      monthlyRent: '',
+      monthlyRent: undefined,
       deposit: 0,
-      billingDay: 1,
+      billingDay: defaultBillingDay,
       vatEnabled: false,
       withholdingRatePercent: 0,
       notes: '',
@@ -102,50 +138,22 @@ export function LeaseFormDialog({
   const selectedRoomId = useWatch({ control, name: 'roomId' });
   const watchedStartDate = useWatch({ control, name: 'startDate' });
   const watchedEndDate = useWatch({ control, name: 'endDate' });
-  const selectedRoom = vacantRooms.find((r) => r.id === selectedRoomId) ?? vacantRooms[0];
+  const selectedRoom = vacantRooms.find((r) => r.id === selectedRoomId) ?? null;
   const selectedBuildingId = selectedRoom?.buildingId ?? '';
 
   const utilitiesQuery = useQuery({
     queryKey: queryKeys.buildingUtilities(selectedBuildingId),
     queryFn: () => buildingsService.listUtilities(selectedBuildingId),
-    enabled: open && Boolean(selectedBuildingId),
+    enabled: Boolean(selectedBuildingId),
   });
-
-  const mergedTenants = useMemo(() => {
-    if (!initialTenant || tenants.some((item) => item.id === initialTenant.id)) {
-      return tenants;
-    }
-    return [initialTenant, ...tenants];
-  }, [initialTenant, tenants]);
-
-  useEffect(() => {
-    if (!open) return;
-    const firstRoom = vacantRooms[0];
-    const initialBuilding = buildings.find((b) => b.id === firstRoom?.buildingId);
-    const preferredTenant =
-      (initialTenant ? mergedTenants.find((item) => item.id === initialTenant.id) : undefined) ??
-      mergedTenants[0];
-    const dates = defaultStartAndEnd();
-    setDurationMonthsInput('12');
-    reset({
-      roomId: firstRoom?.id ?? '',
-      tenantId: preferredTenant?.id ?? '',
-      startDate: dates.start,
-      endDate: dates.end,
-      monthlyRent: firstRoom ? firstRoom.monthlyRateCents / 100 : '',
-      deposit: 0,
-      billingDay: 1,
-      vatEnabled: initialBuilding?.defaultVatEnabled ?? false,
-      withholdingRatePercent: initialBuilding ? initialBuilding.defaultWithholdingRateBps / 100 : 0,
-      notes: '',
-    });
-  }, [buildings, initialTenant, mergedTenants, open, reset, vacantRooms]);
 
   const defaultUtilityDrafts = useMemo(
     () => utilityTemplatesToDrafts(utilitiesQuery.data ?? []),
     [utilitiesQuery.data],
   );
-  const activeUtilities = customUtilityMap[selectedBuildingId] ?? defaultUtilityDrafts;
+  const activeUtilities = selectedBuildingId
+    ? (customUtilityMap[selectedBuildingId] ?? defaultUtilityDrafts)
+    : [];
 
   const handleUtilitiesChange = (updater: (prev: LeaseUtilityDraft[]) => LeaseUtilityDraft[]) => {
     if (!selectedBuildingId) return;
@@ -155,42 +163,19 @@ export function LeaseFormDialog({
     }));
   };
 
-  const handleCloseDialog = () => {
-    setCustomUtilityMap({});
-    onClose();
-  };
-
-  const roomOptions = useMemo(
-    () =>
-      vacantRooms.map((r) => ({
-        value: r.id,
-        label:
-          r.sizeSqm !== null
-            ? t('form.roomOptionWithSizeLabel', {
-                buildingCode: r.buildingCode,
-                roomNumber: r.roomNumber,
-                size: r.sizeSqm,
-                rate: formatMoney(r.monthlyRateCents),
-              })
-            : t('form.roomOptionLabel', {
-                buildingCode: r.buildingCode,
-                roomNumber: r.roomNumber,
-                rate: formatMoney(r.monthlyRateCents),
-              }),
-      })),
-    [formatMoney, t, vacantRooms],
-  );
-
-  const tenantOptions = useMemo(
-    () =>
-      mergedTenants.map((item) => ({
-        value: item.id,
-        label: item.brandName
-          ? `${item.fullName} — ${item.brandName} (${item.phone})`
-          : `${item.fullName} (${item.phone})`,
-      })),
-    [mergedTenants],
-  );
+  const formatRoomOptionLabel = (room: RoomRecord) =>
+    room.sizeSqm !== null
+      ? t('form.roomOptionWithSizeLabel', {
+          buildingCode: room.buildingCode,
+          roomNumber: room.roomNumber,
+          size: room.sizeSqm,
+          rate: formatMoney(room.monthlyRateCents),
+        })
+      : t('form.roomOptionLabel', {
+          buildingCode: room.buildingCode,
+          roomNumber: room.roomNumber,
+          rate: formatMoney(room.monthlyRateCents),
+        });
 
   const applyDurationMonths = (months: number, baseStartDate = watchedStartDate) => {
     if (!Number.isFinite(months) || months < 1 || months > 120 || !baseStartDate) {
@@ -220,8 +205,10 @@ export function LeaseFormDialog({
 
   const onSubmit = async (values: CreateLeaseInput) => {
     try {
+      const resolvedRoom = vacantRooms.find((r) => r.id === values.roomId);
       await tenantsLeasesService.createLease({
         ...values,
+        monthlyRent: resolvedRoom ? resolvedRoom.monthlyRateCents / 100 : values.monthlyRent,
         utilities: utilitiesQuery.isSuccess ? utilityDraftsToPayloads(activeUtilities) : undefined,
       });
       showToast(t('toasts.leaseCreated'), 'success');
@@ -235,12 +222,12 @@ export function LeaseFormDialog({
 
   return (
     <FormDialog
-      open={open}
+      open
       maxWidth="md"
       title={t('form.createRentalLease')}
       submitLabel={t('form.createLease')}
       isSubmitting={isSubmitting || utilitiesQuery.isLoading}
-      onClose={handleCloseDialog}
+      onClose={onClose}
       onSubmit={(event) => void handleSubmit(onSubmit)(event)}
     >
       <Stack spacing={2.5}>
@@ -252,29 +239,115 @@ export function LeaseFormDialog({
             '& > *': { minWidth: 0 },
           }}
         >
-          <FormSelectField
+          <FormAutocompleteField<RoomRecord, LeaseFormInput>
             name="roomId"
             control={control}
             label={t('form.vacantRoom')}
-            options={roomOptions}
+            placeholder={t('form.searchRoomPlaceholder')}
+            noOptionsText={t('form.noVacantRoomsMatch')}
+            options={vacantRooms}
+            getOptionValue={(room) => room.id}
+            getOptionLabel={formatRoomOptionLabel}
+            getOptionSearchText={(room) =>
+              [
+                room.roomNumber,
+                room.buildingCode,
+                room.buildingName,
+                room.roomType,
+                formatFloorShortCode(room.floor),
+                room.sizeSqm !== null ? `${room.sizeSqm} m2` : '',
+              ].join(' ')
+            }
+            renderOption={(_props, room) => (
+              <Stack
+                direction="row"
+                spacing={1}
+                sx={{ width: '100%', justifyContent: 'space-between', alignItems: 'center' }}
+              >
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>
+                    {room.buildingCode} · #{room.roomNumber} ({room.roomType})
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" noWrap>
+                    {formatFloorShortCode(room.floor)}
+                    {room.sizeSqm !== null ? ` · ${room.sizeSqm} m²` : ''}
+                  </Typography>
+                </Box>
+                <Typography
+                  variant="body2"
+                  color="primary.main"
+                  sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}
+                >
+                  {formatMoney(room.monthlyRateCents)}
+                </Typography>
+              </Stack>
+            )}
             onValueChange={(id) => {
               const room = vacantRooms.find((r) => r.id === id);
               if (room) {
                 setValue('monthlyRent', room.monthlyRateCents / 100);
                 const bld = buildings.find((b) => b.id === room.buildingId);
-                if (bld) {
-                  setValue('vatEnabled', bld.defaultVatEnabled);
-                  setValue('withholdingRatePercent', bld.defaultWithholdingRateBps / 100);
-                }
+                setValue('vatEnabled', bld?.defaultVatEnabled ?? false);
+                setValue('withholdingRatePercent', bld ? bld.defaultWithholdingRateBps / 100 : 0);
+              } else {
+                setValue('monthlyRent', undefined);
+                setValue('vatEnabled', false);
+                setValue('withholdingRatePercent', 0);
               }
             }}
             required
           />
-          <FormSelectField
+
+          <FormAutocompleteField<TenantRecord, LeaseFormInput>
             name="tenantId"
             control={control}
             label={t('form.tenant')}
-            options={tenantOptions}
+            placeholder={t('form.searchTenantPlaceholder')}
+            noOptionsText={t('form.noTenantsMatch')}
+            options={mergedTenants}
+            getOptionValue={(item) => item.id}
+            getOptionLabel={(item) =>
+              item.brandName
+                ? `${item.fullName} — ${item.brandName} (${item.phone})`
+                : `${item.fullName} (${item.phone})`
+            }
+            getOptionSearchText={(item) =>
+              [
+                item.fullName,
+                item.amharicName ?? '',
+                item.brandName ?? '',
+                item.phone,
+                item.secondaryPhone ?? '',
+                item.tinNumber ?? '',
+              ].join(' ')
+            }
+            renderOption={(_props, item) => (
+              <Stack
+                direction="row"
+                spacing={1}
+                sx={{ width: '100%', justifyContent: 'space-between', alignItems: 'center' }}
+              >
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>
+                    {item.fullName}
+                    {item.brandName ? ` — ${item.brandName}` : ''}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" noWrap>
+                    {item.phone}
+                    {item.tinNumber ? ` · TIN ${item.tinNumber}` : ''}
+                  </Typography>
+                </Box>
+                {item.activeLeaseCount > 0 ? (
+                  <Chip
+                    size="small"
+                    color="info"
+                    variant="outlined"
+                    label={t('form.activeLeasesBadge', { count: item.activeLeaseCount })}
+                    sx={{ flexShrink: 0 }}
+                  />
+                ) : null}
+              </Stack>
+            )}
             required
           />
         </Box>
@@ -373,12 +446,30 @@ export function LeaseFormDialog({
             gap: 2,
           }}
         >
-          <FormTextField
-            name="monthlyRent"
-            control={control}
+          <TextField
+            fullWidth
             label={t('form.monthlyRent')}
-            type="number"
-            required
+            placeholder={t('form.selectRoomForRentPlaceholder')}
+            value={selectedRoom ? formatMoney(selectedRoom.monthlyRateCents) : ''}
+            helperText={
+              selectedRoom ? t('form.monthlyRentLockedHelper') : t('form.selectRoomForRentHelper')
+            }
+            slotProps={{
+              inputLabel: { shrink: true },
+              htmlInput: { readOnly: true, 'aria-readonly': true },
+              input: {
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <LockOutlinedIcon fontSize="small" color="action" />
+                  </InputAdornment>
+                ),
+              },
+            }}
+            sx={{
+              '& .MuiInputBase-root': {
+                bgcolor: 'action.hover',
+              },
+            }}
           />
           <FormTextField
             name="deposit"
@@ -390,7 +481,9 @@ export function LeaseFormDialog({
             name="billingDay"
             control={control}
             label={t('form.billingDayRange')}
+            helperText={t('form.billingDayHelper')}
             type="number"
+            slotProps={{ htmlInput: { min: 1, max: 31 } }}
           />
         </Box>
 
@@ -432,16 +525,22 @@ export function LeaseFormDialog({
 
         <Divider />
 
-        <LeaseUtilitiesEditor
-          items={activeUtilities}
-          templates={utilitiesQuery.data ?? []}
-          roomSizeSqm={selectedRoom?.sizeSqm ?? null}
-          onChange={handleUtilitiesChange}
-          helperText={t('form.utilitiesHelper')}
-          emptyText={t('form.emptyUtilitiesHint')}
-          loading={utilitiesQuery.isLoading}
-          disabled={isSubmitting}
-        />
+        {selectedRoom ? (
+          <LeaseUtilitiesEditor
+            items={activeUtilities}
+            templates={utilitiesQuery.data ?? []}
+            roomSizeSqm={selectedRoom.sizeSqm ?? null}
+            onChange={handleUtilitiesChange}
+            helperText={t('form.utilitiesHelper')}
+            emptyText={t('form.emptyUtilitiesHint')}
+            loading={utilitiesQuery.isLoading}
+            disabled={isSubmitting}
+          />
+        ) : (
+          <Alert severity="info" variant="outlined">
+            {t('form.selectRoomForUtilitiesHint')}
+          </Alert>
+        )}
       </Stack>
     </FormDialog>
   );

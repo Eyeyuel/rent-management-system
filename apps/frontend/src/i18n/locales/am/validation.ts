@@ -36,6 +36,7 @@ export const validationAm: DeepWidenString<typeof validationEn> = {
     'Start date is required': 'የመጀመሪያ ቀን ያስፈልጋል',
     'End date is required': 'የመጨረሻ ቀን ያስፈልጋል',
     'Monthly rent must be positive': 'ወርሃዊ ኪራይ ከ 0 በላይ መሆን አለበት',
+    'Billing day must be between 1 and 31': 'የክፍያ ቀን በ1 እና 31 መካከል መሆን አለበት',
     'New end date is required': 'አዲስ የመጨረሻ ቀን ያስፈልጋል',
     'Termination reason is required': 'ውሉን የማቋረጥ ምክንያት ያስፈልጋል',
     'Period month must be YYYY-MM': 'የክፍያ ወር YYYY-MM መሆን አለበት',
