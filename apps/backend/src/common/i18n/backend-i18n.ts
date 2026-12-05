@@ -92,7 +92,6 @@ export interface BackendDocumentDictionary {
     vatLabel: (ratePercent: string) => string;
     withholdingLabel: (ratePercent: string) => string;
     utilitiesTotal: string;
-    lateFeeTotal: string;
     totalPayable: string;
     paidToDate: string;
     outstandingBalance: string;
@@ -103,7 +102,6 @@ export interface BackendDocumentDictionary {
     collectionTitle: (period: string) => string;
     collectionSubtitle: string;
     collectionHeaders: [
-      string,
       string,
       string,
       string,
@@ -139,7 +137,6 @@ export interface BackendDocumentDictionary {
     invoiceTaxTitle: (period: string) => string;
     invoiceTaxSubtitle: string;
     invoiceTaxHeaders: [
-      string,
       string,
       string,
       string,
@@ -305,7 +302,6 @@ export interface BackendDocumentDictionary {
       vat: string;
       withholding: string;
       utilities: string;
-      lateFees: string;
       expenses: string;
       netOperating: string;
       records: string;
@@ -336,6 +332,8 @@ export interface BackendDocumentDictionary {
     renewalHistoryHeading: string;
     renewalHistoryHeaders: [string, string, string, string, string];
     securityDeposit: string;
+    paymentCycleLabel: string;
+    paymentCycleText: (months: number) => string;
     monthlyBillingDay: string;
     billingDayText: (day: number) => string;
     utilitiesHeading: string;
@@ -434,9 +432,7 @@ const EN_DICT: BackendDocumentDictionary = {
     BASE_RENT: 'Base Rent',
     UTILITY: 'Utility',
     SERVICE_FEE: 'Service Fee',
-    LATE_FEE: 'Late Fee',
-    OPEN: 'Open',
-    PARTIAL: 'Partial',
+    OPEN: 'Unpaid',
     PAID: 'Paid',
     VOID: 'Void',
     ACTIVE: 'Active',
@@ -497,7 +493,6 @@ const EN_DICT: BackendDocumentDictionary = {
     vatLabel: (ratePercent) => `VAT (${ratePercent}% on Base Rent)`,
     withholdingLabel: (ratePercent) => `Withholding Tax (-${ratePercent}% on Base Rent)`,
     utilitiesTotal: 'Utilities & Service Fees',
-    lateFeeTotal: 'Late Fee',
     totalPayable: 'Net Collectible Total',
     paidToDate: 'Paid to Date',
     outstandingBalance: 'Outstanding Balance',
@@ -505,11 +500,9 @@ const EN_DICT: BackendDocumentDictionary = {
       BASE_RENT: 'Base Rent',
       UTILITY: 'Utility',
       SERVICE_FEE: 'Service Fee',
-      LATE_FEE: 'Late Fee',
     },
     chargeStatuses: {
-      OPEN: 'Open',
-      PARTIAL: 'Partial',
+      OPEN: 'Unpaid',
       PAID: 'Paid',
       VOID: 'Void',
     },
@@ -525,7 +518,6 @@ const EN_DICT: BackendDocumentDictionary = {
       'VAT',
       'WHT',
       'Utilities',
-      'Late Fees',
       'Billed',
       'Collected',
       'Outstanding',
@@ -575,14 +567,13 @@ const EN_DICT: BackendDocumentDictionary = {
       'VAT',
       'WHT',
       'Utilities',
-      'Late Fee',
       'Net Payable',
       'Paid',
       'Outstanding',
       'Status',
     ],
     overdueTitle: 'Overdue Balances & Aging Statement',
-    overdueSubtitle: (period) => `Open & partial unpaid charges as of ${period}`,
+    overdueSubtitle: (period) => `Unpaid overdue charges as of ${period}`,
     overduePdfHeaders: [
       'Lease #',
       'Building',
@@ -750,7 +741,6 @@ const EN_DICT: BackendDocumentDictionary = {
       vat: 'VAT (15%)',
       withholding: 'Withholding Tax',
       utilities: 'Utilities & Fees',
-      lateFees: 'Late Fees',
       expenses: 'Expenses',
       netOperating: 'Net Operating',
       records: 'Records',
@@ -789,6 +779,9 @@ const EN_DICT: BackendDocumentDictionary = {
       'Notes',
     ],
     securityDeposit: 'Security Deposit',
+    paymentCycleLabel: 'Payment Cycle',
+    paymentCycleText: (months) =>
+      months <= 1 ? 'Every 1 month (Monthly)' : `Every ${months} months`,
     monthlyBillingDay: 'Monthly Billing Day',
     billingDayText: (day) => `Day ${day} of each month`,
     utilitiesHeading: 'Utilities & Service Fees Schedule',
@@ -854,9 +847,7 @@ const AM_DICT: BackendDocumentDictionary = {
     BASE_RENT: 'መሰረታዊ ኪራይ',
     UTILITY: 'መገልገያ',
     SERVICE_FEE: 'የአገልግሎት ክፍያ',
-    LATE_FEE: 'የመዘግየት ቅጣት',
-    OPEN: 'ክፍት',
-    PARTIAL: 'በከፊል',
+    OPEN: 'ያልተከፈለ',
     PAID: 'ተከፍሏል',
     VOID: 'የተሰረዘ',
     ACTIVE: 'ንቁ',
@@ -917,7 +908,6 @@ const AM_DICT: BackendDocumentDictionary = {
     vatLabel: (ratePercent) => `ተ.እ.ታ (${ratePercent}% በመሰረታዊ ኪራይ ላይ)`,
     withholdingLabel: (ratePercent) => `የተቀነሰ ግብር (-${ratePercent}% በመሰረታዊ ኪራይ ላይ)`,
     utilitiesTotal: 'ውሃ፣ መብራት እና አገልግሎቶች',
-    lateFeeTotal: 'የዘገየ ክፍያ ቅጣት',
     totalPayable: 'ጠቅላላ የሚከፈል መጠን',
     paidToDate: 'እስካሁን የተከፈለ',
     outstandingBalance: 'ቀሪ ሂሳብ',
@@ -925,11 +915,9 @@ const AM_DICT: BackendDocumentDictionary = {
       BASE_RENT: 'መሰረታዊ ኪራይ',
       UTILITY: 'መገልገያ',
       SERVICE_FEE: 'የአገልግሎት ክፍያ',
-      LATE_FEE: 'የመዘግየት ቅጣት',
     },
     chargeStatuses: {
-      OPEN: 'ክፍት',
-      PARTIAL: 'በከፊል የተከፈለ',
+      OPEN: 'ያልተከፈለ',
       PAID: 'ተከፍሏል',
       VOID: 'የተሰረዘ',
     },
@@ -945,7 +933,6 @@ const AM_DICT: BackendDocumentDictionary = {
       'ተ.እ.ታ',
       'ዊዝሆልዲንግ',
       'መገልገያዎች',
-      'ቅጣቶች',
       'የተጠየቀ',
       'የተሰበሰበ',
       'ያልተከፈለ',
@@ -993,14 +980,13 @@ const AM_DICT: BackendDocumentDictionary = {
       'ተ.እ.ታ',
       'ዊዝሆልዲንግ',
       'መገልገያ',
-      'ቅጣት',
       'የሚከፈል ድምር',
       'የተከፈለ',
       'ቀሪ',
       'ሁኔታ',
     ],
     overdueTitle: 'ያለፈባቸው ቀሪ ሂሳቦች እና የዕድሜ መግለጫ',
-    overdueSubtitle: (period) => `እስከ ${period} ድረስ ያልተከፈሉ ክፍት እና ከፊል ክፍያዎች`,
+    overdueSubtitle: (period) => `እስከ ${period} ድረስ ያልተከፈሉ ክፍያዎች`,
     overduePdfHeaders: [
       'የውል ቁ.',
       'ህንጻ',
@@ -1158,7 +1144,6 @@ const AM_DICT: BackendDocumentDictionary = {
       vat: 'ተ.እ.ታ (15%)',
       withholding: 'ዊዝሆልዲንግ ግብር',
       utilities: 'መገልገያዎች',
-      lateFees: 'ቅጣቶች',
       expenses: 'ወጪዎች',
       netOperating: 'የተጣራ ትርፍ',
       records: 'መዝገቦች',
@@ -1191,6 +1176,8 @@ const AM_DICT: BackendDocumentDictionary = {
     renewalHistoryHeading: 'የውል እድሳት እና የኪራይ ማሻሻያ ታሪክ',
     renewalHistoryHeaders: ['የታደሰበት ቀን', 'የተራዘመ ጊዜ', 'ቀዳሚ ኪራይ', 'አዲስ ኪራይ / ለውጥ', 'ማስታወሻ'],
     securityDeposit: 'ተቀማጭ ዋስትና',
+    paymentCycleLabel: 'የክፍያ ዑደት',
+    paymentCycleText: (months) => (months <= 1 ? 'በየወሩ (1 ወር)' : `በየ${months} ወራት`),
     monthlyBillingDay: 'ወርሃዊ የክፍያ ቀን',
     billingDayText: (day) => `በየወሩ ቀን ${day}`,
     utilitiesHeading: 'የመገልገያ እና የአገልግሎት ክፍያ ሰንጠረዥ',
@@ -1256,9 +1243,7 @@ const TI_DICT: BackendDocumentDictionary = {
     BASE_RENT: 'መሰረታዊ ክራይ',
     UTILITY: 'መገልገሊ',
     SERVICE_FEE: 'ክፍሊት ኣገልግሎት',
-    LATE_FEE: 'መቕጻዕቲ ምድንጓይ',
-    OPEN: 'ክፉት',
-    PARTIAL: 'ብኸፊል',
+    OPEN: 'ዘይተኸፈለ',
     PAID: 'ተኸፊሉ',
     VOID: 'ዝተሰረዘ',
     ACTIVE: 'ንጡፍ',
@@ -1319,7 +1304,6 @@ const TI_DICT: BackendDocumentDictionary = {
     vatLabel: (ratePercent) => `ተ.እ.ታ (${ratePercent}% ኣብ መሰረታዊ ክራይ)`,
     withholdingLabel: (ratePercent) => `ዝተቖርጸ ግብሪ (-${ratePercent}% ኣብ መሰረታዊ ክራይ)`,
     utilitiesTotal: 'ማይ፣ መብራህትን ኣገልግሎታትን',
-    lateFeeTotal: 'መቕጻዕቲ ምድንጓይ',
     totalPayable: 'ጠቕላላ ዝኽፈል መጠን',
     paidToDate: 'ክሳብ ሕጂ ዝተኸፈለ',
     outstandingBalance: 'ዝተረፈ ሒሳብ',
@@ -1327,11 +1311,9 @@ const TI_DICT: BackendDocumentDictionary = {
       BASE_RENT: 'መሰረታዊ ክራይ',
       UTILITY: 'መገልገሊ',
       SERVICE_FEE: 'ክፍሊት ኣገልግሎት',
-      LATE_FEE: 'መቕጻዕቲ ምድንጓይ',
     },
     chargeStatuses: {
-      OPEN: 'ክፉት',
-      PARTIAL: 'ብኸፊል ዝተኸፈለ',
+      OPEN: 'ዘይተኸፈለ',
       PAID: 'ተኸፊሉ',
       VOID: 'ዝተሰረዘ',
     },
@@ -1347,7 +1329,6 @@ const TI_DICT: BackendDocumentDictionary = {
       'ተ.እ.ታ',
       'ዊዝሆልዲንግ',
       'መገልገልቲ',
-      'መቕጻዕቲ',
       'ዝተሓተተ',
       'ዝተኣከበ',
       'ዝተረፈ',
@@ -1395,14 +1376,13 @@ const TI_DICT: BackendDocumentDictionary = {
       'ተ.እ.ታ',
       'ዊዝሆልዲንግ',
       'መገልገልቲ',
-      'መቕጻዕቲ',
       'ጠቕላላ ዝኽፈል',
       'ዝተኸፈለ',
       'ዝተረፈ',
       'ኩነታት',
     ],
     overdueTitle: 'መግለጺ ዝተደናጎዩ ሒሳባትን ዕድመኦምን',
-    overdueSubtitle: (period) => `ክሳብ ${period} ዘይተኸፈሉ ክፉታትን ብኸፊልን ክፍሊታት`,
+    overdueSubtitle: (period) => `ክሳብ ${period} ዘይተኸፈሉ ክፍሊታት`,
     overduePdfHeaders: [
       'ቁጽሪ ውዕል',
       'ህንጻ',
@@ -1560,7 +1540,6 @@ const TI_DICT: BackendDocumentDictionary = {
       vat: 'ተ.እ.ታ (15%)',
       withholding: 'ዊዝሆልዲንግ ግብሪ',
       utilities: 'መገልገልቲ',
-      lateFees: 'መቕጻዕቲ',
       expenses: 'ወጻኢታት',
       netOperating: 'ጽሩይ ትርፊ',
       records: 'መዝገባት',
@@ -1593,6 +1572,9 @@ const TI_DICT: BackendDocumentDictionary = {
     renewalHistoryHeading: 'ታሪኽ ዕደሳ ውዕልን ምምሕያሽ ክራይን',
     renewalHistoryHeaders: ['ዝተሐደሰሉ ዕለት', 'ዝተናውሐ እዋን', 'ቅድሚ ክራይ', 'ሓድሽ ክራይ / ለውጢ', 'መዘኻኸሪ'],
     securityDeposit: 'መትሓዚ ዋሕስ',
+    paymentCycleLabel: 'ዑደት ክፍሊት',
+    paymentCycleText: (months) =>
+      months <= 1 ? 'ኣብ ነፍሲ ወከፍ ወርሒ (1 ወርሒ)' : `ኣብ ነፍሲ ወከፍ ${months} ወርሒ`,
     monthlyBillingDay: 'ወርሓዊ መዓልቲ ክፍሊት',
     billingDayText: (day) => `ኣብ ነፍሲ ወከፍ ወርሒ መዓልቲ ${day}`,
     utilitiesHeading: 'ሰንጠረዥ መገልገልትን ክፍሊት ኣገልግሎትን',

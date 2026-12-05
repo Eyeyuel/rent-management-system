@@ -30,17 +30,14 @@ export type RoomPricingMode = (typeof ROOM_PRICING_MODES)[number];
 export const LEASE_STATUSES = ['ACTIVE', 'ENDED', 'TERMINATED'] as const;
 export type LeaseStatus = (typeof LEASE_STATUSES)[number];
 
-export const CHARGE_STATUSES = ['OPEN', 'PARTIAL', 'PAID', 'VOID'] as const;
+export const CHARGE_STATUSES = ['OPEN', 'PAID', 'VOID'] as const;
 export type ChargeStatus = (typeof CHARGE_STATUSES)[number];
 
 export const UTILITY_BILLING_MODES = ['FIXED', 'PER_SQM'] as const;
 export type UtilityBillingMode = (typeof UTILITY_BILLING_MODES)[number];
 
-export const CHARGE_LINE_TYPES = ['BASE_RENT', 'UTILITY', 'SERVICE_FEE', 'LATE_FEE'] as const;
+export const CHARGE_LINE_TYPES = ['BASE_RENT', 'UTILITY', 'SERVICE_FEE'] as const;
 export type ChargeLineType = (typeof CHARGE_LINE_TYPES)[number];
-
-export const LATE_FEE_DECISION_STATUSES = ['PENDING', 'APPLIED', 'SKIPPED'] as const;
-export type LateFeeDecisionStatus = (typeof LATE_FEE_DECISION_STATUSES)[number];
 
 export const LEDGER_ENTRY_TYPES = ['PAYMENT', 'REVERSAL', 'ADJUSTMENT'] as const;
 export type LedgerEntryType = (typeof LEDGER_ENTRY_TYPES)[number];
@@ -214,6 +211,8 @@ export interface LeaseRenewalRecord {
   newEndDate: string;
   previousMonthlyRentCents: number;
   newMonthlyRentCents: number;
+  previousPaymentFrequencyMonths: number;
+  newPaymentFrequencyMonths: number;
   rentChangeCents: number;
   notes: string | null;
   performedByUserId: string | null;
@@ -239,6 +238,7 @@ export interface LeaseRecord {
   initialMonthlyRentCents: number;
   depositCents: number;
   billingDay: number;
+  paymentFrequencyMonths: number;
   vatEnabled: boolean;
   withholdingRateBps: number;
   utilities: LeaseUtilityConfigRecord[];
@@ -250,6 +250,8 @@ export interface LeaseRecord {
   totalChargedCents: number;
   totalPaidCents: number;
   balanceCents: number;
+  scheduledChargeCount: number;
+  scheduledFutureCents: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -278,10 +280,12 @@ export interface RentChargeRecord {
   buildingName: string;
   tenantName: string;
   periodMonth: string;
+  periodStartDate: string | null;
+  periodEndDate: string | null;
+  cycleMonths: number;
   dueDate: string;
   baseRentCents: number;
   utilitiesTotalCents: number;
-  lateFeeCents: number;
   vatRateBps: number;
   vatCents: number;
   withholdingRateBps: number;
@@ -290,9 +294,6 @@ export interface RentChargeRecord {
   paidCents: number;
   outstandingCents: number;
   status: ChargeStatus;
-  lateFeeDecision: LateFeeDecisionStatus;
-  lateFeeDecisionAt: string | null;
-  lateFeeNote: string | null;
   lineItems: ChargeLineItemRecord[];
   notes: string | null;
   createdAt: string;
@@ -347,6 +348,8 @@ export interface FinanceOverview {
   totalExpensesCents: number;
   netOperatingCents: number;
   openChargeCount: number;
+  scheduledFutureCents: number;
+  scheduledChargeCount: number;
 }
 
 export interface CollectionSummaryRow {
@@ -358,7 +361,6 @@ export interface CollectionSummaryRow {
   vatCents: number;
   withholdingCents: number;
   utilitiesTotalCents: number;
-  lateFeeCents: number;
   billedCents: number;
   collectedCents: number;
   outstandingCents: number;
@@ -493,6 +495,7 @@ export interface UtilitySubtotalRow {
 export interface InvoiceTaxDetailRow {
   chargeId: string;
   periodMonth: string;
+  cycleMonths: number;
   dueDate: string;
   buildingId: string;
   buildingCode: string;
@@ -510,12 +513,10 @@ export interface InvoiceTaxDetailRow {
   withholdingRateBps: number;
   withholdingCents: number;
   utilitiesTotalCents: number;
-  lateFeeCents: number;
   amountCents: number;
   paidCents: number;
   outstandingCents: number;
   status: ChargeStatus;
-  lateFeeDecision: LateFeeDecisionStatus;
 }
 
 export interface UnitPerformanceRow {
@@ -577,7 +578,6 @@ export interface ReportsSummaryMetrics {
   totalVatCents: number;
   totalWithholdingCents: number;
   totalUtilitiesCents: number;
-  totalLateFeesCents: number;
   totalBilledCents: number;
   totalCollectedCents: number;
   totalOutstandingCents: number;
@@ -737,50 +737,32 @@ export interface BuildingRoomStatusBreakdown {
   maintenance: number;
 }
 
-export interface OverdueChargePromptRecord {
+export type PaymentReminderUrgency = 'DUE_TODAY' | 'DUE_SOON' | 'UPCOMING';
+
+export interface UpcomingPaymentReminderRecord {
+  id: string;
   chargeId: string;
   leaseId: string;
   leaseNumber: string;
   buildingId: string;
   buildingName: string;
+  roomId: string;
   roomNumber: string;
+  tenantId: string;
   tenantName: string;
   tenantPhone: string;
   periodMonth: string;
+  periodStartDate: string | null;
+  periodEndDate: string | null;
+  cycleMonths: number;
   dueDate: string;
-  daysOverdue: number;
-  totalAmountCents: number;
+  billingDay: number;
+  daysUntilDue: number;
+  urgency: PaymentReminderUrgency;
+  expectedAmountCents: number;
   paidCents: number;
   outstandingCents: number;
-  lateFeeCents: number;
-  lateFeeDecision: LateFeeDecisionStatus;
-}
-
-export interface MonthlyBillingPreviewUtilityRow {
-  leaseUtilityConfigId: string;
-  name: string;
-  lineType: ChargeLineType;
-  billingMode: UtilityBillingMode;
-  fixedAmountCents: number;
-  unitLabel: string | null;
-  unitRateCents: number;
-  lastMeterReading: number | null;
-}
-
-export interface MonthlyBillingPreviewLeaseRow {
-  leaseId: string;
-  leaseNumber: string;
-  roomNumber: string;
-  roomSizeSqm: number | null;
-  tenantName: string;
-  alreadyGenerated: boolean;
-  baseRentCents: number;
-  vatEnabled: boolean;
-  vatRateBps: number;
-  vatCents: number;
-  withholdingRateBps: number;
-  withholdingCents: number;
-  utilities: MonthlyBillingPreviewUtilityRow[];
+  chargeStatus: ChargeStatus;
 }
 
 export interface BuildingDashboardOverview {
@@ -798,7 +780,7 @@ export interface BuildingDashboardOverview {
   dailyBilledSparkline: number[];
   dailyExpenseSparkline: number[];
   overdueBalances: OverdueBalanceRow[];
-  pendingLateFeePrompts: OverdueChargePromptRecord[];
+  upcomingPaymentReminders: UpcomingPaymentReminderRecord[];
   recentPayments: PaymentEntryRecord[];
   recentExpenses: ExpenseRecord[];
 }

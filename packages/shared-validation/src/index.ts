@@ -278,10 +278,19 @@ export const createLeaseSchema = z.object({
     .min(1, 'Billing day must be between 1 and 31')
     .max(31, 'Billing day must be between 1 and 31')
     .default(1),
+  paymentFrequencyMonths: z.coerce
+    .number()
+    .int()
+    .min(1, 'Payment cycle must be between 1 and 60 months')
+    .max(60, 'Payment cycle must be between 1 and 60 months')
+    .default(1),
   vatEnabled: z.boolean().default(false),
   withholdingRatePercent: z.coerce.number().min(0).max(50).default(0),
   utilities: z.array(leaseUtilityItemSchema).optional(),
   notes: z.string().trim().max(500).optional(),
+  markFirstInvoicePaid: z.boolean().default(false),
+  initialPaymentMethod: paymentMethodSchema.default('CASH'),
+  initialPaymentReference: z.string().trim().max(120).optional(),
 });
 
 export const updateLeaseBillingSchema = z.object({
@@ -293,6 +302,12 @@ export const updateLeaseBillingSchema = z.object({
 export const renewLeaseSchema = z.object({
   newEndDate: z.string().trim().min(4, 'New end date is required'),
   newMonthlyRent: z.coerce.number().positive().optional(),
+  newPaymentFrequencyMonths: z.coerce
+    .number()
+    .int()
+    .min(1, 'Payment cycle must be between 1 and 60 months')
+    .max(60, 'Payment cycle must be between 1 and 60 months')
+    .optional(),
   notes: z.string().trim().max(500).optional(),
 });
 
@@ -306,33 +321,6 @@ export const leaseQuerySchema = paginationQuerySchema.extend({
   buildingId: z.string().trim().optional(),
 });
 
-export const generateChargeUtilityOverrideSchema = z.object({
-  leaseUtilityConfigId: z.string().trim().optional(),
-  label: z.string().trim().min(1).max(100),
-  lineType: extraChargeLineTypeSchema.default('UTILITY'),
-  amount: z.coerce.number().min(0).optional(),
-  quantity: z.coerce.number().min(0).optional(),
-  previousReading: z.coerce.number().min(0).optional(),
-  currentReading: z.coerce.number().min(0).optional(),
-  unitRate: z.coerce.number().min(0).optional(),
-});
-
-export const generateChargesSchema = z.object({
-  periodMonth: z
-    .string()
-    .trim()
-    .regex(/^\d{4}-\d{2}$/, 'Period month must be YYYY-MM'),
-  buildingId: z.string().trim().optional(),
-  overrides: z
-    .array(
-      z.object({
-        leaseId: z.string().trim().min(1),
-        items: z.array(generateChargeUtilityOverrideSchema),
-      }),
-    )
-    .optional(),
-});
-
 export const createChargeLineItemSchema = z.object({
   label: z.string().trim().min(2, 'Line description is required').max(120),
   lineType: extraChargeLineTypeSchema.default('UTILITY'),
@@ -343,22 +331,18 @@ export const createChargeLineItemSchema = z.object({
   notes: z.string().trim().max(300).optional(),
 });
 
-export const applyLateFeeSchema = z.object({
-  amount: z.coerce.number().positive('Late fee amount must be greater than 0'),
-  reason: z.string().trim().max(300).optional(),
-});
-
-export const skipLateFeeSchema = z.object({
-  reason: z.string().trim().max(300).optional(),
-});
-
 export const financeOverviewQuerySchema = z.object({
   buildingId: z.string().trim().optional(),
 });
 
+export const upcomingRemindersQuerySchema = z.object({
+  buildingId: z.string().trim().optional(),
+  days: z.coerce.number().int().min(1).max(30).default(10),
+});
+
 export const recordPaymentSchema = z.object({
   leaseId: z.string().trim().min(1, 'Lease is required'),
-  chargeId: z.string().trim().optional(),
+  chargeId: z.string().trim().min(1, 'Invoice is required'),
   amount: z.coerce.number().positive('Payment amount must be greater than 0'),
   paymentMethod: paymentMethodSchema.default('CASH'),
   referenceNumber: z.string().trim().max(100).optional(),
@@ -469,12 +453,8 @@ export type CreateUtilityTemplateInput = z.infer<typeof createUtilityTemplateSch
 export type UpdateUtilityTemplateInput = z.infer<typeof updateUtilityTemplateSchema>;
 export type LeaseUtilityItemInput = z.infer<typeof leaseUtilityItemSchema>;
 export type UpdateLeaseBillingInput = z.infer<typeof updateLeaseBillingSchema>;
-export type GenerateChargeUtilityOverrideInput = z.infer<
-  typeof generateChargeUtilityOverrideSchema
->;
 export type CreateChargeLineItemInput = z.infer<typeof createChargeLineItemSchema>;
-export type ApplyLateFeeInput = z.infer<typeof applyLateFeeSchema>;
-export type SkipLateFeeInput = z.infer<typeof skipLateFeeSchema>;
+export type UpcomingRemindersQuery = z.infer<typeof upcomingRemindersQuerySchema>;
 export type CreateRoomInput = z.infer<typeof createRoomSchema>;
 export type UpdateRoomInput = z.infer<typeof updateRoomSchema>;
 export type RoomQuery = z.infer<typeof roomQuerySchema>;
@@ -485,7 +465,6 @@ export type CreateLeaseInput = z.infer<typeof createLeaseSchema>;
 export type RenewLeaseInput = z.infer<typeof renewLeaseSchema>;
 export type TerminateLeaseInput = z.infer<typeof terminateLeaseSchema>;
 export type LeaseQuery = z.infer<typeof leaseQuerySchema>;
-export type GenerateChargesInput = z.infer<typeof generateChargesSchema>;
 export type FinanceOverviewQuery = z.infer<typeof financeOverviewQuerySchema>;
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 export type ReversePaymentInput = z.infer<typeof reversePaymentSchema>;

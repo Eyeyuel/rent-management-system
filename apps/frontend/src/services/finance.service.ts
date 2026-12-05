@@ -1,22 +1,18 @@
 import type {
   ExpenseRecord,
   FinanceOverview,
-  MonthlyBillingPreviewLeaseRow,
-  OverdueChargePromptRecord,
   PaginatedResult,
   PaymentEntryRecord,
   PdfTemplatePayload,
   RentChargeRecord,
+  UpcomingPaymentReminderRecord,
 } from '@rent/shared-types';
 import type {
-  ApplyLateFeeInput,
   CreateAdjustmentInput,
   CreateChargeLineItemInput,
   CreateExpenseInput,
-  GenerateChargesInput,
   RecordPaymentInput,
   ReversePaymentInput,
-  SkipLateFeeInput,
   VoidExpenseInput,
 } from '@rent/shared-validation';
 import { apiRequest } from './api-client.ts';
@@ -46,26 +42,6 @@ export const financeService = {
     return apiRequest<PaginatedResult<RentChargeRecord>>(`/finance/charges${qs ? `?${qs}` : ''}`);
   },
 
-  previewCharges(
-    periodMonth: string,
-    buildingId?: string,
-  ): Promise<MonthlyBillingPreviewLeaseRow[]> {
-    const query = new URLSearchParams({ periodMonth });
-    if (buildingId) query.set('buildingId', buildingId);
-    return apiRequest<MonthlyBillingPreviewLeaseRow[]>(
-      `/finance/charges/preview?${query.toString()}`,
-    );
-  },
-
-  generateCharges(
-    input: GenerateChargesInput,
-  ): Promise<{ createdCount: number; skippedCount: number }> {
-    return apiRequest<{ createdCount: number; skippedCount: number }>('/finance/charges/generate', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
-  },
-
   addChargeLineItem(chargeId: string, input: CreateChargeLineItemInput): Promise<RentChargeRecord> {
     return apiRequest<RentChargeRecord>(`/finance/charges/${chargeId}/line-items`, {
       method: 'POST',
@@ -79,23 +55,12 @@ export const financeService = {
     });
   },
 
-  listOverduePrompts(buildingId?: string): Promise<OverdueChargePromptRecord[]> {
-    const qs = buildingId ? `?buildingId=${encodeURIComponent(buildingId)}` : '';
-    return apiRequest<OverdueChargePromptRecord[]>(`/finance/overdue-prompts${qs}`);
-  },
-
-  applyLateFee(chargeId: string, input: ApplyLateFeeInput): Promise<RentChargeRecord> {
-    return apiRequest<RentChargeRecord>(`/finance/charges/${chargeId}/late-fee`, {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
-  },
-
-  skipLateFee(chargeId: string, input: SkipLateFeeInput = {}): Promise<RentChargeRecord> {
-    return apiRequest<RentChargeRecord>(`/finance/charges/${chargeId}/late-fee/skip`, {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
+  listUpcomingReminders(buildingId?: string, days = 10): Promise<UpcomingPaymentReminderRecord[]> {
+    const query = new URLSearchParams({ days: String(days) });
+    if (buildingId) query.set('buildingId', buildingId);
+    return apiRequest<UpcomingPaymentReminderRecord[]>(
+      `/finance/upcoming-reminders?${query.toString()}`,
+    );
   },
 
   getInvoiceHtml(chargeId: string): Promise<PdfTemplatePayload> {

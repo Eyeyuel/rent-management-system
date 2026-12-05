@@ -38,6 +38,7 @@ export const validationEn = {
     'Termination reason is required': 'Termination reason is required',
     'Period month must be YYYY-MM': 'Period month must be YYYY-MM',
     'Lease is required': 'Lease is required',
+    'Invoice is required': 'Invoice is required',
     'Payment amount must be greater than 0': 'Payment amount must be greater than 0',
     'Reversal reason is required': 'Reversal reason is required',
     'Adjustment amount cannot be zero': 'Adjustment amount cannot be zero',
@@ -52,6 +53,5 @@ export const validationEn = {
     'Utility name is required': 'Utility name is required',
     'Line description is required': 'Line description is required',
     'Amount must be greater than 0': 'Amount must be greater than 0',
-    'Late fee amount must be greater than 0': 'Late fee amount must be greater than 0',
   },
 } as const;

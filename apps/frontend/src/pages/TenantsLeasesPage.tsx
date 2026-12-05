@@ -42,7 +42,11 @@ import { TenantDocumentsDialog } from '../features/tenants/TenantDocumentsDialog
 import { TenantFormDialog } from '../features/tenants/TenantFormDialog.tsx';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
-import { invalidateLeasingGraph, queryKeys } from '../services/query-keys.ts';
+import {
+  invalidateFinanceGraph,
+  invalidateLeasingGraph,
+  queryKeys,
+} from '../services/query-keys.ts';
 import { reportsService } from '../services/reports.service.ts';
 import { tenantsLeasesService } from '../services/tenants-leases.service.ts';
 import { hasRole } from '../services/users-audit.service.ts';
@@ -110,7 +114,9 @@ export function TenantsLeasesPage() {
     placeholderData: keepPreviousData,
   });
 
-  const refreshLeasing = useCallback(() => invalidateLeasingGraph(queryClient), [queryClient]);
+  const refreshLeasing = useCallback(async () => {
+    await Promise.all([invalidateLeasingGraph(queryClient), invalidateFinanceGraph(queryClient)]);
+  }, [queryClient]);
 
   const handleDeleteTenant = useCallback(
     async (tenant: TenantRecord) => {
@@ -307,6 +313,19 @@ export function TenantsLeasesPage() {
           return (
             <Stack spacing={0.5}>
               <Typography variant="body2">{formatMoney(i.getValue<number>())}</Typography>
+              <Chip
+                size="small"
+                variant="outlined"
+                color="primary"
+                label={
+                  lease.paymentFrequencyMonths <= 1
+                    ? t('tenants:columns.cycleMonthly')
+                    : t('tenants:columns.cycleEveryMonths', {
+                        months: lease.paymentFrequencyMonths,
+                      })
+                }
+                sx={{ alignSelf: 'flex-start' }}
+              />
               {lease.renewals.length > 0 ? (
                 <Typography variant="caption" color="text.secondary">
                   {t('tenants:columns.initialRentCaption', {

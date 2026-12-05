@@ -14,7 +14,6 @@ const STATUS_COLOR_MAP: Record<string, ChipProps['color']> = {
   ENDED: 'default',
   TERMINATED: 'error',
   OPEN: 'warning',
-  PARTIAL: 'info',
   PAID: 'success',
   VOID: 'default',
   PAYMENT: 'success',

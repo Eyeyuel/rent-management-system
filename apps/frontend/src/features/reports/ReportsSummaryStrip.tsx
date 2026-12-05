@@ -76,7 +76,6 @@ export function ReportsSummaryStrip({ summary, formatMoney }: ReportsSummaryStri
         tone={net >= 0 ? 'success' : 'warning'}
         caption={t('summary.expensesSub', {
           expenses: formatMoney(expenses),
-          late: formatMoney(summary?.totalLateFeesCents ?? 0),
         })}
       />
     </Box>

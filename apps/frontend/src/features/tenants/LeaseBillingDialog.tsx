@@ -1,4 +1,5 @@
 import {
+  Alert,
   Button,
   Divider,
   FormControlLabel,
@@ -110,6 +111,10 @@ function LeaseBillingDialogContent({
             roomNumber: lease.roomNumber,
           })}
         </Typography>
+
+        <Alert severity="info" variant="outlined" sx={{ py: 0.75 }}>
+          {t('tenants:billing.vatHelper')}
+        </Alert>
 
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>

@@ -1,302 +1,293 @@
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { MonthlyBillingPreviewLeaseRow, OverdueChargePromptRecord } from '@rent/shared-types';
+import type {
+  BuildingRecord,
+  LeaseRecord,
+  RentChargeRecord,
+  RoomRecord,
+  TenantRecord,
+  UpcomingPaymentReminderRecord,
+} from '@rent/shared-types';
+import { useLocation } from 'react-router-dom';
 import { vi } from 'vitest';
 import { AppProviders } from '../../app/AppProviders.tsx';
-import { financeService } from '../../services/finance.service.ts';
 import { buildingsService } from '../../services/buildings.service.ts';
+import { financeService } from '../../services/finance.service.ts';
+import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
 import { UtilityTemplateDialog } from '../buildings/UtilityTemplateDialog.tsx';
-import { GenerateChargesDialog } from './GenerateChargesDialog.tsx';
-import { LateFeeDecisionDialog } from './LateFeeDecisionDialog.tsx';
+import { LeaseFormDialog } from '../tenants/LeaseFormDialog.tsx';
+import { PaymentRemindersBell } from './PaymentRemindersBell.tsx';
+import { RecordPaymentDialog } from './RecordPaymentDialog.tsx';
 
-describe('Billing, VAT, Utilities & Late-Fee UI Workflows', () => {
+describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
   });
 
-  it('previews 15% VAT on base rent, per-m² auto-calculation, and submits overrides in GenerateChargesDialog', async () => {
-    const previewData: MonthlyBillingPreviewLeaseRow[] = [
-      {
-        leaseId: 'l-1',
-        leaseNumber: 'LSE-2026-101',
-        roomNumber: '305',
-        roomSizeSqm: 50,
-        tenantName: 'Selamawit Tekle',
-        alreadyGenerated: false,
-        baseRentCents: 1_000_000, // 10,000 ETB
-        vatEnabled: true,
-        vatRateBps: 1500,
-        vatCents: 150_000, // 1,500 ETB
-        withholdingRateBps: 200,
-        withholdingCents: 20_000, // 200 ETB
-        utilities: [
-          {
-            leaseUtilityConfigId: 'u-fixed',
-            name: 'Fiber Internet',
-            lineType: 'SERVICE_FEE',
-            billingMode: 'FIXED',
-            fixedAmountCents: 150_000, // 1,500 ETB
-            unitLabel: null,
-            unitRateCents: 0,
-            lastMeterReading: null,
-          },
-          {
-            leaseUtilityConfigId: 'u-elec',
-            name: 'Electricity',
-            lineType: 'UTILITY',
-            billingMode: 'PER_SQM',
-            fixedAmountCents: 0,
-            unitLabel: 'm²',
-            unitRateCents: 2_000, // 20 ETB / m²
-            lastMeterReading: null,
-          },
-        ],
-      },
-    ];
-
-    vi.spyOn(financeService, 'previewCharges').mockResolvedValue(previewData);
-    const generateSpy = vi
-      .spyOn(financeService, 'generateCharges')
-      .mockResolvedValue({ createdCount: 1, skippedCount: 0 });
-    const onGenerated = vi.fn().mockResolvedValue(undefined);
-    const onClose = vi.fn();
-
-    const user = userEvent.setup();
-    render(
-      <AppProviders
-        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
-        <GenerateChargesDialog
-          open
-          periodMonth="2026-12"
-          buildingId="b-1"
-          onClose={onClose}
-          onGenerated={onGenerated}
-        />
-      </AppProviders>,
-    );
-
-    expect(await screen.findByText(/LSE-2026-101 — Selamawit Tekle/i)).toBeInTheDocument();
-    expect(screen.getByText(/Fiber Internet/i)).toBeInTheDocument();
-    expect(screen.getByText('50 m²')).toBeInTheDocument();
-
-    // Initial auto-calculation: 10,000 Base + 1,500 VAT - 200 WHT + 1,500 Internet + (50 * 20 = 1,000) Electricity = 13,800.00
-    expect(screen.getAllByText(/13,800\.00/).length).toBeGreaterThanOrEqual(2);
-
-    const rateInput = screen.getByLabelText(/Price \/ m² \(ETB\)/i);
-    await user.clear(rateInput);
-    await user.type(rateInput, '-5');
-    expect(screen.getByText(/Must be ≥ 0/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Generate Monthly Invoices/i })).toBeDisabled();
-
-    await user.clear(rateInput);
-    await user.type(rateInput, '18');
-
-    // Override breakdown: 10,000 Base + 1,500 VAT - 200 WHT + 1,500 Internet + (50 * 18 = 900) Electricity = 13,700.00
-    expect(screen.getByText(/Utilities & Fees/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/13,700\.00/).length).toBeGreaterThanOrEqual(2);
-
-    await user.click(screen.getByRole('button', { name: /Generate Monthly Invoices/i }));
-
-    await waitFor(() => {
-      expect(generateSpy).toHaveBeenCalledWith({
-        periodMonth: '2026-12',
-        buildingId: 'b-1',
-        overrides: [
-          {
-            leaseId: 'l-1',
-            items: [
-              {
-                leaseUtilityConfigId: 'u-elec',
-                label: 'Electricity',
-                lineType: 'UTILITY',
-                unitRate: 18,
-              },
-            ],
-          },
-        ],
-      });
-    });
-  });
-
-  it('supports quick monthly rate override across leases and missing-area fallback amount in GenerateChargesDialog', async () => {
-    const previewData: MonthlyBillingPreviewLeaseRow[] = [
-      {
-        leaseId: 'l-1',
-        leaseNumber: 'LSE-2026-101',
-        roomNumber: '101',
-        roomSizeSqm: 40,
-        tenantName: 'Selamawit Tekle',
-        alreadyGenerated: false,
-        baseRentCents: 500_000,
-        vatEnabled: false,
-        vatRateBps: 0,
-        vatCents: 0,
-        withholdingRateBps: 0,
-        withholdingCents: 0,
-        utilities: [
-          {
-            leaseUtilityConfigId: 'u-1',
-            name: 'Electricity',
-            lineType: 'UTILITY',
-            billingMode: 'PER_SQM',
-            fixedAmountCents: 0,
-            unitLabel: 'm²',
-            unitRateCents: 2_000,
-            lastMeterReading: null,
-          },
-        ],
-      },
-      {
-        leaseId: 'l-2',
-        leaseNumber: 'LSE-2026-102',
-        roomNumber: '102',
-        roomSizeSqm: null,
-        tenantName: 'Dawit Tesfaye',
-        alreadyGenerated: false,
-        baseRentCents: 400_000,
-        vatEnabled: false,
-        vatRateBps: 0,
-        vatCents: 0,
-        withholdingRateBps: 0,
-        withholdingCents: 0,
-        utilities: [
-          {
-            leaseUtilityConfigId: 'u-2',
-            name: 'Electricity',
-            lineType: 'UTILITY',
-            billingMode: 'PER_SQM',
-            fixedAmountCents: 0,
-            unitLabel: 'm²',
-            unitRateCents: 2_000,
-            lastMeterReading: null,
-          },
-        ],
-      },
-    ];
-
-    vi.spyOn(financeService, 'previewCharges').mockResolvedValue(previewData);
-    const generateSpy = vi
-      .spyOn(financeService, 'generateCharges')
-      .mockResolvedValue({ createdCount: 2, skippedCount: 0 });
-    const user = userEvent.setup();
-
-    render(
-      <AppProviders
-        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
-        <GenerateChargesDialog
-          open
-          periodMonth="2026-12"
-          buildingId="b-1"
-          onClose={vi.fn()}
-          onGenerated={vi.fn().mockResolvedValue(undefined)}
-        />
-      </AppProviders>,
-    );
-
-    expect(await screen.findByText(/Quick Monthly Rate Override/i)).toBeInTheDocument();
-    expect(screen.getByText(/Room size \(m²\) not set/i)).toBeInTheDocument();
-
-    const quickRateInput = screen.getByLabelText('Electricity');
-    await user.clear(quickRateInput);
-    await user.type(quickRateInput, '30');
-    await user.click(screen.getByRole('button', { name: /Apply to all/i }));
-
-    // Lease 1: 5,000 Base + (40 * 30 = 1,200) Electricity = 6,200.00
-    expect(screen.getByText(/6,200\.00/)).toBeInTheDocument();
-
-    // Lease 2 (missing m²): enter 450 ETB fallback
-    const fallbackInput = screen.getByLabelText(/Monthly Amount \(ETB\)/i);
-    await user.type(fallbackInput, '450');
-
-    await user.click(screen.getByRole('button', { name: /Generate Monthly Invoices/i }));
-
-    await waitFor(() => {
-      expect(generateSpy).toHaveBeenCalledWith({
-        periodMonth: '2026-12',
-        buildingId: 'b-1',
-        overrides: [
-          {
-            leaseId: 'l-1',
-            items: [
-              {
-                leaseUtilityConfigId: 'u-1',
-                label: 'Electricity',
-                lineType: 'UTILITY',
-                unitRate: 30,
-              },
-            ],
-          },
-          {
-            leaseId: 'l-2',
-            items: [
-              {
-                leaseUtilityConfigId: 'u-2',
-                label: 'Electricity',
-                lineType: 'UTILITY',
-                amount: 450,
-              },
-            ],
-          },
-        ],
-      });
-    });
-  });
-
-  it('requires manual Admin decision to apply a custom late fee or skip in LateFeeDecisionDialog', async () => {
-    const prompt: OverdueChargePromptRecord = {
-      chargeId: 'ch-1',
-      leaseId: 'l-1',
-      leaseNumber: 'LSE-2026-101',
-      buildingId: 'b-1',
-      buildingName: 'Bole Tower A',
-      roomNumber: '305',
-      tenantName: 'Selamawit Tekle',
-      tenantPhone: '+251911223344',
-      periodMonth: '2026-11',
-      dueDate: '2026-11-05T00:00:00.000Z',
-      daysOverdue: 27,
-      totalAmountCents: 1_000_000,
-      paidCents: 0,
-      outstandingCents: 1_000_000,
-      lateFeeCents: 0,
-      lateFeeDecision: 'PENDING',
+  it('previews multi-month lease invoice schedule (3-mo cycle + VAT + PER_SQM utilities) and submits move-in paid option in LeaseFormDialog', async () => {
+    const building: BuildingRecord = {
+      id: 'b-1',
+      name: 'Bole Tower A',
+      code: 'BLD-A',
+      address: 'Bole Road',
+      totalFloors: 5,
+      defaultVatEnabled: true,
+      defaultWithholdingRateBps: 200,
+      notes: null,
+      roomCount: 1,
+      occupiedRoomCount: 0,
+      vacantRoomCount: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
     };
 
-    const applySpy = vi.spyOn(financeService, 'applyLateFee').mockResolvedValue({} as never);
-    const skipSpy = vi.spyOn(financeService, 'skipLateFee').mockResolvedValue({} as never);
-    const onClose = vi.fn();
+    const vacantRooms: RoomRecord[] = [
+      {
+        id: 'r-1',
+        buildingId: 'b-1',
+        buildingName: 'Bole Tower A',
+        buildingCode: 'BLD-A',
+        roomNumber: '305',
+        floor: 3,
+        roomType: 'Office',
+        sizeSqm: 50,
+        monthlyRateCents: 1_000_000, // 10,000 ETB / mo
+        status: 'VACANT',
+        notes: null,
+        activeTenantName: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+
+    const tenants: TenantRecord[] = [
+      {
+        id: 't-1',
+        buildingId: 'b-1',
+        buildingName: 'Bole Tower A',
+        fullName: 'Selamawit Tekle',
+        amharicName: null,
+        brandName: null,
+        tinNumber: '00998877',
+        contactPerson: null,
+        phone: '+251911223344',
+        secondaryPhone: null,
+        email: null,
+        idNumber: null,
+        emergencyContact: null,
+        notes: null,
+        isActive: true,
+        activeLeaseCount: 0,
+        documentCount: 0,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+
+    vi.spyOn(buildingsService, 'listUtilities').mockResolvedValue([
+      {
+        id: 'u-net',
+        buildingId: 'b-1',
+        name: 'Fiber Internet',
+        lineType: 'SERVICE_FEE',
+        billingMode: 'FIXED',
+        defaultAmountCents: 150_000, // 1,500 ETB / mo
+        unitLabel: null,
+        unitRateCents: 0,
+        isActive: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'u-elec',
+        buildingId: 'b-1',
+        name: 'Electricity',
+        lineType: 'UTILITY',
+        billingMode: 'PER_SQM',
+        defaultAmountCents: 0,
+        unitLabel: 'm²',
+        unitRateCents: 2_000, // 20 ETB/m² -> 1,000 ETB / mo
+        isActive: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+
+    const createLeaseSpy = vi
+      .spyOn(tenantsLeasesService, 'createLease')
+      .mockResolvedValue({} as LeaseRecord);
 
     const user = userEvent.setup();
     render(
       <AppProviders
         queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <LateFeeDecisionDialog prompt={prompt} onClose={onClose} />
+        <LeaseFormDialog
+          open
+          vacantRooms={vacantRooms}
+          tenants={tenants}
+          buildings={[building]}
+          onClose={vi.fn()}
+          onSaved={vi.fn().mockResolvedValue(undefined)}
+        />
       </AppProviders>,
     );
 
-    expect(screen.getByText(/27 day\(s\) overdue/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: /Vacant Room/i }));
+    await user.click(await screen.findByText(/BLD-A · #305/i));
 
-    const applyBtn = screen.getByRole('button', { name: /Apply Late Fee/i });
-    expect(applyBtn).toBeDisabled();
+    await user.click(screen.getByRole('combobox', { name: /Tenant/i }));
+    await user.click(await screen.findByText(/Selamawit Tekle/i));
 
-    await user.type(screen.getByLabelText(/Late Fee Amount \(ETB\)/i), '350');
-    await user.type(screen.getByLabelText(/Note \/ Reason/i), 'Admin approved overdue penalty');
-    expect(applyBtn).toBeEnabled();
+    // Set 6-month term + 3-month payment cycle -> 2 invoices
+    await user.click(screen.getByRole('button', { name: '6M' }));
+    await user.click(screen.getByRole('button', { name: '3 mo' }));
 
-    await user.click(applyBtn);
+    // Per 3-mo invoice: 30,000 Base + 4,500 VAT - 600 WHT + 4,500 Internet + 3,000 Elec = 41,400.00 ETB (x2 = 82,800.00)
+    expect(await screen.findByText(/Scheduled Invoices Preview \(2\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/41,400\.00/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/Term Total:.*82,800\.00/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('switch', { name: /Mark 1st invoice as paid now/i }));
+    await user.click(screen.getByRole('button', { name: 'Create Lease' }));
 
     await waitFor(() => {
-      expect(applySpy).toHaveBeenCalledWith('ch-1', {
-        amount: 350,
-        reason: 'Admin approved overdue penalty',
-      });
+      expect(createLeaseSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          roomId: 'r-1',
+          tenantId: 't-1',
+          paymentFrequencyMonths: 3,
+          markFirstInvoicePaid: true,
+          initialPaymentMethod: 'CASH',
+        }),
+      );
     });
-    expect(skipSpy).not.toHaveBeenCalled();
+  });
+
+  it('displays 10-day upcoming payment reminders for real invoices and empty state in PaymentRemindersBell', async () => {
+    const reminders: UpcomingPaymentReminderRecord[] = [
+      {
+        id: 'charge:ch-1',
+        chargeId: 'ch-1',
+        leaseId: 'l-1',
+        leaseNumber: 'LSE-2026-101',
+        buildingId: 'b-1',
+        buildingName: 'Bole Tower A',
+        roomId: 'r-1',
+        roomNumber: '305',
+        tenantId: 't-1',
+        tenantName: 'Selamawit Tekle',
+        tenantPhone: '+251911223344',
+        periodMonth: '2026-12',
+        periodStartDate: '2026-12-04T12:00:00.000Z',
+        periodEndDate: '2027-03-04T12:00:00.000Z',
+        cycleMonths: 3,
+        dueDate: '2026-12-04T12:00:00.000Z',
+        billingDay: 4,
+        daysUntilDue: 0,
+        urgency: 'DUE_TODAY',
+        expectedAmountCents: 3_000_000,
+        paidCents: 0,
+        outstandingCents: 3_000_000,
+        chargeStatus: 'OPEN',
+      },
+      {
+        id: 'charge:ch-2',
+        chargeId: 'ch-2',
+        leaseId: 'l-2',
+        leaseNumber: 'LSE-2026-102',
+        buildingId: 'b-1',
+        buildingName: 'Bole Tower A',
+        roomId: 'r-2',
+        roomNumber: '204',
+        tenantId: 't-2',
+        tenantName: 'Dawit Bekele',
+        tenantPhone: '+251911556677',
+        periodMonth: '2026-12',
+        periodStartDate: '2026-12-07T12:00:00.000Z',
+        periodEndDate: '2027-01-07T12:00:00.000Z',
+        cycleMonths: 1,
+        dueDate: '2026-12-07T12:00:00.000Z',
+        billingDay: 7,
+        daysUntilDue: 3,
+        urgency: 'DUE_SOON',
+        expectedAmountCents: 800_000,
+        paidCents: 0,
+        outstandingCents: 800_000,
+        chargeStatus: 'OPEN',
+      },
+    ];
+
+    const listSpy = vi.spyOn(financeService, 'listUpcomingReminders').mockResolvedValue(reminders);
+    const user = userEvent.setup();
+
+    function LocationProbe() {
+      const loc = useLocation();
+      return (
+        <div data-testid="location-probe" data-pathname={loc.pathname}>
+          {JSON.stringify(loc.state)}
+        </div>
+      );
+    }
+
+    render(
+      <AppProviders
+        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <PaymentRemindersBell />
+        <LocationProbe />
+      </AppProviders>,
+    );
+
+    const bellBtn = screen.getByRole('button', { name: /Upcoming payment notifications/i });
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenCalledWith(undefined, 10);
+      expect(screen.getByText('2')).toBeInTheDocument();
+    });
+
+    await user.click(bellBtn);
+
+    expect(await screen.findByText('Upcoming Payments (Next 10 Days)')).toBeInTheDocument();
+    expect(screen.getByText('Selamawit Tekle')).toBeInTheDocument();
+    expect(screen.getByText('Due today')).toBeInTheDocument();
+    expect(screen.getByText('Dawit Bekele')).toBeInTheDocument();
+    expect(screen.getByText('In 3 days')).toBeInTheDocument();
+    expect(screen.getByText(/3 mo/i)).toBeInTheDocument();
+
+    const collectBtns = screen.getAllByRole('button', { name: /^Collect$/i });
+    expect(collectBtns).toHaveLength(2);
+
+    await user.click(collectBtns[0]!);
+    await waitFor(() => {
+      const probe = screen.getByTestId('location-probe');
+      expect(probe.getAttribute('data-pathname')).toBe('/payments');
+      expect(probe.textContent).toContain('"chargeId":"ch-1"');
+    });
+
+    await user.click(screen.getByRole('button', { name: /Upcoming payment notifications/i }));
+    await user.click(await screen.findByRole('button', { name: /Open Billing & Finance/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe').getAttribute('data-pathname')).toBe('/payments');
+    });
+
+    cleanup();
+    vi.restoreAllMocks();
+    vi.spyOn(financeService, 'listUpcomingReminders').mockResolvedValue([]);
+
+    render(
+      <AppProviders
+        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <PaymentRemindersBell />
+      </AppProviders>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Upcoming payment notifications/i }));
+    expect(
+      await screen.findByText(/All clear — no tenant payments due in the next 10 days/i),
+    ).toBeInTheDocument();
   });
 
   it('configures price per m² and active-lease sync when Per m² (Area-Based) is selected in UtilityTemplateDialog', async () => {
@@ -363,6 +354,106 @@ describe('Billing, VAT, Utilities & Late-Fee UI Workflows', () => {
           applyToActiveLeases: true,
         }),
       );
+    });
+  });
+
+  it('requires searching/selecting an unpaid invoice and locks payment amount to the exact full invoice total in RecordPaymentDialog', async () => {
+    const charges: RentChargeRecord[] = [
+      {
+        id: 'ch-paid',
+        leaseId: 'l-paid',
+        leaseNumber: 'LSE-2026-099',
+        roomNumber: '101',
+        buildingName: 'Bole Tower A',
+        tenantName: 'Paid Tenant',
+        periodMonth: '2026-11',
+        periodStartDate: '2026-11-01T12:00:00.000Z',
+        periodEndDate: '2026-12-01T12:00:00.000Z',
+        cycleMonths: 1,
+        dueDate: '2026-11-05T12:00:00.000Z',
+        baseRentCents: 500_000,
+        utilitiesTotalCents: 0,
+        vatRateBps: 0,
+        vatCents: 0,
+        withholdingRateBps: 0,
+        withholdingCents: 0,
+        amountCents: 500_000,
+        paidCents: 500_000,
+        outstandingCents: 0,
+        status: 'PAID',
+        lineItems: [],
+        notes: null,
+        createdAt: '2026-11-01T00:00:00.000Z',
+      },
+      {
+        id: 'ch-open',
+        leaseId: 'l-open',
+        leaseNumber: 'LSE-2026-205',
+        roomNumber: '205',
+        buildingName: 'Bole Tower A',
+        tenantName: 'Dawit Bekele',
+        periodMonth: '2026-12',
+        periodStartDate: '2026-12-01T12:00:00.000Z',
+        periodEndDate: '2027-01-01T12:00:00.000Z',
+        cycleMonths: 1,
+        dueDate: '2026-12-10T12:00:00.000Z',
+        baseRentCents: 1_000_000,
+        utilitiesTotalCents: 150_000,
+        vatRateBps: 1500,
+        vatCents: 150_000,
+        withholdingRateBps: 0,
+        withholdingCents: 0,
+        amountCents: 1_300_000,
+        paidCents: 0,
+        outstandingCents: 1_300_000,
+        status: 'OPEN',
+        lineItems: [],
+        notes: null,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    ];
+
+    const recordSpy = vi.spyOn(financeService, 'recordPayment').mockResolvedValue({} as never);
+    const onClose = vi.fn();
+    const onSaved = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+
+    render(
+      <AppProviders
+        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <RecordPaymentDialog
+          open
+          charges={charges}
+          initialPreset={null}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
+      </AppProviders>,
+    );
+
+    const invoiceInput = screen.getByLabelText(/Unpaid Invoice/i);
+    await user.click(invoiceInput);
+    expect(screen.queryByText(/Paid Tenant/i)).not.toBeInTheDocument();
+
+    await user.type(invoiceInput, 'Dawit');
+    await user.click(await screen.findByText(/Dawit Bekele/i));
+
+    const amountInput = screen.getByLabelText(/Amount \(ETB\)/i);
+    expect(amountInput).toHaveValue(13000);
+    expect(amountInput).toHaveAttribute('readonly');
+    expect(screen.getByText(/Full invoice payment only/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Post Payment/i }));
+
+    await waitFor(() => {
+      expect(recordSpy).toHaveBeenCalledWith({
+        leaseId: 'l-open',
+        chargeId: 'ch-open',
+        amount: 13000,
+        paymentMethod: 'CASH',
+        referenceNumber: undefined,
+      });
     });
   });
 });

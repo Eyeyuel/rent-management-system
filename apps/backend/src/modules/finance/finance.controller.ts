@@ -14,50 +14,35 @@ import type {
   AuthUserSummary,
   ExpenseRecord,
   FinanceOverview,
-  MonthlyBillingPreviewLeaseRow,
-  OverdueChargePromptRecord,
   PaginatedResult,
   PaymentEntryRecord,
   PdfTemplatePayload,
   RentChargeRecord,
+  UpcomingPaymentReminderRecord,
 } from '@rent/shared-types';
 import {
-  applyLateFeeSchema,
   createAdjustmentSchema,
   createChargeLineItemSchema,
   createExpenseSchema,
   financeOverviewQuerySchema,
-  generateChargesSchema,
   ledgerQuerySchema,
   paginationQuerySchema,
   recordPaymentSchema,
   reversePaymentSchema,
-  skipLateFeeSchema,
+  upcomingRemindersQuerySchema,
   voidExpenseSchema,
 } from '@rent/shared-validation';
 import { createZodDto } from 'nestjs-zod';
-import { z } from 'zod';
 import { RequestLocale } from '../../common/i18n/request-locale.decorator.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { FinanceService } from './finance.service.js';
 
-const chargesPreviewQuerySchema = z.object({
-  periodMonth: z
-    .string()
-    .trim()
-    .regex(/^\d{4}-\d{2}$/, 'Period month must be YYYY-MM'),
-  buildingId: z.string().trim().optional(),
-});
-
 class FinanceOverviewQueryDto extends createZodDto(financeOverviewQuerySchema) {}
+class UpcomingRemindersQueryDto extends createZodDto(upcomingRemindersQuerySchema) {}
 class LedgerQueryDto extends createZodDto(ledgerQuerySchema) {}
 class PaginationQueryDto extends createZodDto(paginationQuerySchema) {}
-class ChargesPreviewQueryDto extends createZodDto(chargesPreviewQuerySchema) {}
-class GenerateChargesDto extends createZodDto(generateChargesSchema) {}
 class CreateChargeLineItemDto extends createZodDto(createChargeLineItemSchema) {}
-class ApplyLateFeeDto extends createZodDto(applyLateFeeSchema) {}
-class SkipLateFeeDto extends createZodDto(skipLateFeeSchema) {}
 class RecordPaymentDto extends createZodDto(recordPaymentSchema) {}
 class ReversePaymentDto extends createZodDto(reversePaymentSchema) {}
 class CreateAdjustmentDto extends createZodDto(createAdjustmentSchema) {}
@@ -76,22 +61,6 @@ export class FinanceController {
   @Get('charges')
   listCharges(@Query() query: LedgerQueryDto): Promise<PaginatedResult<RentChargeRecord>> {
     return this.financeService.listCharges(query);
-  }
-
-  @Get('charges/preview')
-  previewMonthlyBilling(
-    @Query() query: ChargesPreviewQueryDto,
-  ): Promise<MonthlyBillingPreviewLeaseRow[]> {
-    return this.financeService.previewMonthlyBilling(query.periodMonth, query.buildingId);
-  }
-
-  @Post('charges/generate')
-  @HttpCode(HttpStatus.OK)
-  generateCharges(
-    @Body() body: GenerateChargesDto,
-    @CurrentUser() user: AuthUserSummary,
-  ): Promise<{ createdCount: number; skippedCount: number }> {
-    return this.financeService.generateCharges(body, user.id);
   }
 
   @Post('charges/:id/line-items')
@@ -114,33 +83,11 @@ export class FinanceController {
     return this.financeService.removeChargeLineItem(id, itemId, user.id);
   }
 
-  @Get('overdue-prompts')
-  listOverduePrompts(
-    @Query() query: FinanceOverviewQueryDto,
-  ): Promise<OverdueChargePromptRecord[]> {
-    return this.financeService.listOverduePrompts(query.buildingId);
-  }
-
-  @Post('charges/:id/late-fee')
-  @HttpCode(HttpStatus.OK)
-  @Roles('ADMIN', 'ACCOUNTANT')
-  applyLateFee(
-    @Param('id') id: string,
-    @Body() body: ApplyLateFeeDto,
-    @CurrentUser() user: AuthUserSummary,
-  ): Promise<RentChargeRecord> {
-    return this.financeService.applyLateFee(id, body, user.id);
-  }
-
-  @Post('charges/:id/late-fee/skip')
-  @HttpCode(HttpStatus.OK)
-  @Roles('ADMIN', 'ACCOUNTANT')
-  skipLateFee(
-    @Param('id') id: string,
-    @Body() body: SkipLateFeeDto,
-    @CurrentUser() user: AuthUserSummary,
-  ): Promise<RentChargeRecord> {
-    return this.financeService.skipLateFee(id, body, user.id);
+  @Get('upcoming-reminders')
+  listUpcomingReminders(
+    @Query() query: UpcomingRemindersQueryDto,
+  ): Promise<UpcomingPaymentReminderRecord[]> {
+    return this.financeService.listUpcomingPaymentReminders(query.buildingId, query.days);
   }
 
   @Get('charges/:id/invoice-html')

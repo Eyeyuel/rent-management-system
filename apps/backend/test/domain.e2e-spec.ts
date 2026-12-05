@@ -12,9 +12,7 @@ import type {
   FinanceOverview,
   GeneratedDocumentResult,
   LeaseRecord,
-  MonthlyBillingPreviewLeaseRow,
   NotificationLogRecord,
-  OverdueChargePromptRecord,
   PaginatedResult,
   PaymentEntryRecord,
   PdfTemplatePayload,
@@ -24,6 +22,7 @@ import type {
   RoomRecord,
   TenantDocumentRecord,
   TenantRecord,
+  UpcomingPaymentReminderRecord,
   UtilityTemplateRecord,
 } from '@rent/shared-types';
 import { fileTypeFromBuffer } from 'file-type';
@@ -486,6 +485,32 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .expect(201);
     const lease = leaseRes.body as LeaseRecord;
     expect(lease.status).toBe('ACTIVE');
+    expect(lease.paymentFrequencyMonths).toBe(1);
+
+    const singleLeaseRes = await request(server)
+      .get(`/leases/${lease.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    expect((singleLeaseRes.body as LeaseRecord).id).toBe(lease.id);
+    expect((singleLeaseRes.body as LeaseRecord).leaseNumber).toBe(lease.leaseNumber);
+
+    await request(server)
+      .get('/leases/non-existent-lease-id')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(404);
+
+    // 12 monthly invoices should be automatically created upon lease creation
+    const initialChargesRes = await request(server)
+      .get(`/finance/charges?leaseId=${lease.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    const initialCharges = (initialChargesRes.body as PaginatedResult<RentChargeRecord>).items;
+    expect(initialCharges).toHaveLength(12);
+    expect(initialCharges[0]?.amountCents).toBe(2_500_000);
+    expect(initialCharges[0]?.cycleMonths).toBe(1);
 
     const roomListAfterLease = await request(server)
       .get(`/rooms?buildingId=${building.id}`)
@@ -530,23 +555,27 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       notes: 'Annual adjustment on renewal',
     });
 
-    // Revert rent rate back via renewal or keep 27,000 for charges generation
-    // 4. Finance: Charges, Payments, Staff forbidden from reversal, Accountant reverses, Expenses & Void
-    const genRes = await request(server)
+    // 4. Finance: Manual charge endpoints removed (404), auto-scheduled charges, payments, reversals & expenses
+    await request(server)
       .post('/finance/charges/generate')
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${staffToken}`)
       .send({ periodMonth: '2026-10' })
-      .expect(200);
-    expect(genRes.body).toEqual({ createdCount: 1, skippedCount: 0 });
+      .expect(404);
 
     const chargesRes = await request(server)
       .get(`/finance/charges?leaseId=${lease.id}`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${staffToken}`)
       .expect(200);
-    const charge = (chargesRes.body as PaginatedResult<RentChargeRecord>).items[0]!;
-    expect(charge.amountCents).toBe(2_700_000);
+    const allLeaseCharges = (chargesRes.body as PaginatedResult<RentChargeRecord>).items;
+    expect(allLeaseCharges).toHaveLength(18); // 12 initial + 6 renewed
+    const renewedFutureCharge = allLeaseCharges.find((c) => c.periodMonth === '2027-02')!;
+    expect(renewedFutureCharge.amountCents).toBe(2_700_000);
+    expect(renewedFutureCharge.status).toBe('OPEN');
+
+    const charge = allLeaseCharges.find((c) => c.periodMonth === '2026-10')!;
+    expect(charge.amountCents).toBe(2_500_000);
     expect(charge.status).toBe('OPEN');
 
     const payRes = await request(server)
@@ -556,20 +585,23 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .send({
         leaseId: lease.id,
         chargeId: charge.id,
-        amount: 27000,
+        amount: 25000,
         paymentMethod: 'BANK_TRANSFER',
         referenceNumber: 'CBE-9921',
       })
       .expect(201);
     const payment = payRes.body as PaymentEntryRecord;
-    expect(payment.amountCents).toBe(2_700_000);
+    expect(payment.amountCents).toBe(2_500_000);
 
     const chargesPaid = await request(server)
       .get(`/finance/charges?leaseId=${lease.id}`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${staffToken}`)
       .expect(200);
-    expect((chargesPaid.body as PaginatedResult<RentChargeRecord>).items[0]?.status).toBe('PAID');
+    const paidChargeAfter = (chargesPaid.body as PaginatedResult<RentChargeRecord>).items.find(
+      (c) => c.id === charge.id,
+    );
+    expect(paidChargeAfter?.status).toBe('PAID');
 
     // Receipt HTML
     const receiptRes = await request(server)
@@ -596,7 +628,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .expect(200);
     const reversal = revRes.body as PaymentEntryRecord;
     expect(reversal.entryType).toBe('REVERSAL');
-    expect(reversal.amountCents).toBe(-2_700_000);
+    expect(reversal.amountCents).toBe(-2_500_000);
 
     await request(server)
       .post(`/finance/payments/${payment.id}/reverse`)
@@ -610,9 +642,10 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${accountantToken}`)
       .expect(200);
-    expect((chargesAfterReversal.body as PaginatedResult<RentChargeRecord>).items[0]?.status).toBe(
-      'OPEN',
-    );
+    const reversedCharge = (
+      chargesAfterReversal.body as PaginatedResult<RentChargeRecord>
+    ).items.find((c) => c.id === charge.id);
+    expect(reversedCharge?.status).toBe('OPEN');
 
     // Expense create + void
     const expRes = await request(server)
@@ -651,9 +684,9 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       initialMonthlyRentCents: 2_500_000,
       monthlyRentCents: 2_700_000,
       renewalCount: 1,
-      totalBilledCents: 2_700_000,
+      totalBilledCents: 30_000_000, // 12 due monthly invoices in 2026 (2027 renewal invoices are scheduled future)
       totalPaidCents: 0,
-      balanceCents: 2_700_000,
+      balanceCents: 30_000_000,
     });
     expect(overview.leaseRenewals).toHaveLength(1);
     expect(overview.leaseRenewals[0]).toMatchObject({
@@ -787,7 +820,9 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     expect(dashboard.occupancyRatePercent).toBe(100);
     expect(dashboard.monthlyTrend).toHaveLength(6);
     expect(dashboard.dailyCollectedSparkline).toHaveLength(14);
-    expect(dashboard.finance.totalBilledCents).toBe(2_700_000);
+    expect(dashboard.finance.totalBilledCents).toBe(30_000_000);
+    expect(dashboard.finance.scheduledFutureCents).toBe(16_200_000);
+    expect(dashboard.finance.scheduledChargeCount).toBe(6);
     expect(dashboard.finance.totalCollectedCents).toBe(0);
 
     const financeOverviewB = await request(server)
@@ -865,7 +900,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     expect(tenantNames).not.toContain('Temporary Post-Backup Tenant');
   }, 30_000);
 
-  it('supports building utilities, 15% VAT & withholding math, itemized billing, manual late-fee decisions, and invoice HTML', async () => {
+  it('supports building utilities, 15% VAT & withholding math, itemized billing, 10-day payment reminders, and invoice HTML', async () => {
     const server = app.getHttpServer() as Parameters<typeof request>[0];
 
     const taxBuildingRes = await request(server)
@@ -969,11 +1004,12 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .send({
         roomId: officeRoom.id,
         tenantId: officeTenant.id,
-        startDate: '2025-01-01',
-        endDate: '2027-12-31',
+        startDate: '2026-10-01',
+        endDate: '2027-10-01',
         monthlyRent: 99999,
         deposit: 10000,
         billingDay: 31,
+        paymentFrequencyMonths: 3,
         vatEnabled: true,
         withholdingRatePercent: 2,
       })
@@ -981,12 +1017,27 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     const officeLease = leaseRes.body as LeaseRecord;
     expect(officeLease.monthlyRentCents).toBe(1_000_000);
     expect(officeLease.billingDay).toBe(31);
+    expect(officeLease.paymentFrequencyMonths).toBe(3);
     expect(officeLease.vatEnabled).toBe(true);
     expect(officeLease.withholdingRateBps).toBe(200);
     expect(officeLease.roomSizeSqm).toBe(50);
     expect(officeLease.utilities).toHaveLength(2);
 
+    // 12-month term with 3-month cycle auto-creates 4 quarterly invoices immediately
+    const initialQuarterlyRes = await request(server)
+      .get(`/finance/charges?leaseId=${officeLease.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const initialQuarterly = (initialQuarterlyRes.body as PaginatedResult<RentChargeRecord>).items;
+    expect(initialQuarterly).toHaveLength(4);
+    expect(initialQuarterly[0]?.cycleMonths).toBe(3);
+    expect(initialQuarterly[0]?.baseRentCents).toBe(3_000_000);
+    expect(initialQuarterly[0]?.vatCents).toBe(450_000);
+    expect(initialQuarterly[0]?.withholdingCents).toBe(60_000);
+
     // Add a new building template with applyToActiveLeases=true and update Electricity rate with applyToActiveLeases=true
+    // This automatically recalculates future unpaid scheduled invoices on active leases!
     await request(server)
       .post(`/buildings/${taxBuilding.id}/utilities`)
       .set(API_HEADERS.appToken, appToken)
@@ -1010,97 +1061,74 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       })
       .expect(200);
 
-    const previewRes = await request(server)
-      .get(`/finance/charges/preview?periodMonth=2025-12&buildingId=${taxBuilding.id}`)
+    // Verify future scheduled invoice (2027-01) was recalculated with 3-mo utilities:
+    // Fixed Internet (1500*3=4500) + Water (500*3=1500) + PER_SQM Elec (50m²*20*3=3000) = 9,000 ETB (900_000 cents)
+    // Net total: 30,000 Base + 4,500 VAT - 600 WHT + 9,000 Utilities = 42,900 ETB (4_290_000 cents)
+    const syncedChargesRes = await request(server)
+      .get(`/finance/charges?leaseId=${officeLease.id}`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
-    const previewRows = previewRes.body as MonthlyBillingPreviewLeaseRow[];
-    expect(previewRows).toHaveLength(1);
-    const row = previewRows[0]!;
-    expect(row.roomSizeSqm).toBe(50);
-    expect(row.vatCents).toBe(150_000);
-    expect(row.withholdingCents).toBe(20_000);
-    expect(row.utilities).toHaveLength(3);
+    const syncedCharges = (syncedChargesRes.body as PaginatedResult<RentChargeRecord>).items;
+    const pastQuarterCharge = syncedCharges.find((c) => c.periodMonth === '2026-10')!;
+    const futureQuarterCharge = syncedCharges.find((c) => c.periodMonth === '2027-01')!;
 
-    const waterConfig = row.utilities.find((u) => u.name === 'Water Supply')!;
-    const electricConfig = row.utilities.find((u) => u.name === 'Electricity')!;
-    expect(waterConfig.fixedAmountCents).toBe(50_000);
-    expect(electricConfig.billingMode).toBe('PER_SQM');
-    expect(electricConfig.unitRateCents).toBe(2_000);
+    expect(futureQuarterCharge.baseRentCents).toBe(3_000_000);
+    expect(futureQuarterCharge.vatCents).toBe(450_000);
+    expect(futureQuarterCharge.withholdingCents).toBe(60_000);
+    expect(futureQuarterCharge.utilitiesTotalCents).toBe(900_000);
+    expect(futureQuarterCharge.amountCents).toBe(4_290_000);
+    const elecLine = futureQuarterCharge.lineItems.find((li) => li.label === 'Electricity')!;
+    expect(elecLine.quantity).toBe(50);
+    expect(elecLine.unitRateCents).toBe(2_000);
+    expect(elecLine.amountCents).toBe(300_000);
 
-    // Also test updateLeaseBilling roundtrip preserves PER_SQM & m²
-    const updatedLeaseRes = await request(server)
+    // Also test updateLeaseBilling roundtrip recalculates future unpaid invoices cleanly
+    const syncedLeaseRes = await request(server)
+      .get(`/leases?buildingId=${taxBuilding.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const syncedLease = (syncedLeaseRes.body as PaginatedResult<LeaseRecord>).items.find(
+      (l) => l.id === officeLease.id,
+    )!;
+    expect(syncedLease.utilities).toHaveLength(3);
+
+    await request(server)
       .put(`/leases/${officeLease.id}/billing`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
         vatEnabled: true,
         withholdingRatePercent: 2,
-        utilities: row.utilities.map((u) => ({
-          utilityTemplateId: undefined,
+        utilities: syncedLease.utilities.map((u) => ({
+          utilityTemplateId: u.utilityTemplateId ?? undefined,
           name: u.name,
           lineType: u.lineType,
           billingMode: u.billingMode,
           fixedAmount: u.fixedAmountCents / 100,
           unitLabel: u.unitLabel ?? undefined,
-          unitRate: u.unitRateCents / 100,
+          unitRate: u.name === 'Electricity' ? 18 : u.unitRateCents / 100,
           isEnabled: true,
         })),
       })
       .expect(200);
-    const configuredLease = updatedLeaseRes.body as LeaseRecord;
-    expect(configuredLease.utilities).toHaveLength(3);
 
-    // Generate overdue 2025-12 charge using auto-calculated PER_SQM (50 m² * 18 ETB override = 900 ETB) + Fixed Water (500) + Fixed Internet (1500)
-    const reElectric = configuredLease.utilities.find((u) => u.name === 'Electricity')!;
-    await request(server)
-      .post('/finance/charges/generate')
-      .set(API_HEADERS.appToken, appToken)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        periodMonth: '2025-12',
-        buildingId: taxBuilding.id,
-        overrides: [
-          {
-            leaseId: configuredLease.id,
-            items: [
-              {
-                leaseUtilityConfigId: reElectric.id,
-                label: 'Electricity',
-                lineType: 'UTILITY',
-                unitRate: 18,
-              },
-            ],
-          },
-        ],
-      })
-      .expect(200);
-
-    const chargeListRes = await request(server)
-      .get(`/finance/charges?leaseId=${configuredLease.id}`)
+    const afterBillingUpdateRes = await request(server)
+      .get(`/finance/charges?leaseId=${officeLease.id}`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
-    const decCharge = (chargeListRes.body as PaginatedResult<RentChargeRecord>).items[0]!;
-    expect(decCharge.baseRentCents).toBe(1_000_000);
-    expect(decCharge.vatCents).toBe(150_000);
-    expect(decCharge.withholdingCents).toBe(20_000);
-    // Utilities: 1500 Fixed Internet + 500 Fixed Water + 900 Electricity (50 m² * 18) = 2900 ETB (290_000 cents)
-    expect(decCharge.utilitiesTotalCents).toBe(290_000);
-    expect(decCharge.lateFeeCents).toBe(0);
-    expect(decCharge.lateFeeDecision).toBe('PENDING');
-    // Net total: 10,000 + 1,500 VAT - 200 WHT + 2,900 Utilities = 14,200 ETB (1_420_000 cents)
-    expect(decCharge.amountCents).toBe(1_420_000);
-    expect(decCharge.lineItems).toHaveLength(4);
-    const elecLine = decCharge.lineItems.find((li) => li.label === 'Electricity')!;
-    expect(elecLine.quantity).toBe(50);
-    expect(elecLine.unitRateCents).toBe(1_800);
-    expect(elecLine.amountCents).toBe(90_000);
+    const updatedFutureCharge = (
+      afterBillingUpdateRes.body as PaginatedResult<RentChargeRecord>
+    ).items.find((c) => c.periodMonth === '2027-01')!;
+    // Electricity now 50m² * 18 ETB * 3 mo = 2,700 ETB -> Utilities total 8,700 ETB (870,000 cents), total 42,600 ETB (4,260,000 cents)
+    expect(updatedFutureCharge.utilitiesTotalCents).toBe(870_000);
+    expect(updatedFutureCharge.amountCents).toBe(4_260_000);
 
     // Add and remove an extra cleaning fee line item; verify VAT stays strictly on Base Rent only
     const addedLineRes = await request(server)
-      .post(`/finance/charges/${decCharge.id}/line-items`)
+      .post(`/finance/charges/${updatedFutureCharge.id}/line-items`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
@@ -1110,26 +1138,180 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       })
       .expect(201);
     const withExtraLine = addedLineRes.body as RentChargeRecord;
-    expect(withExtraLine.utilitiesTotalCents).toBe(310_000);
-    expect(withExtraLine.vatCents).toBe(150_000);
-    expect(withExtraLine.amountCents).toBe(1_440_000);
+    expect(withExtraLine.utilitiesTotalCents).toBe(890_000);
+    expect(withExtraLine.vatCents).toBe(450_000);
+    expect(withExtraLine.amountCents).toBe(4_280_000);
     const addedItemId = withExtraLine.lineItems.find((l) => l.label === 'Lobby Cleaning')!.id;
 
     const afterRemoveRes = await request(server)
-      .delete(`/finance/charges/${decCharge.id}/line-items/${addedItemId}`)
+      .delete(`/finance/charges/${updatedFutureCharge.id}/line-items/${addedItemId}`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
-    expect((afterRemoveRes.body as RentChargeRecord).amountCents).toBe(1_420_000);
+    expect((afterRemoveRes.body as RentChargeRecord).amountCents).toBe(4_260_000);
 
-    // Verify overdue prompt appears (no auto-applied late fee) and apply manually as Admin
-    const promptsRes = await request(server)
+    // Past-due charge stays untouched
+    expect(pastQuarterCharge.status).toBe('OPEN');
+
+    // Late-fee & manual charge preview/generate routes are permanently removed
+    await request(server)
       .get(`/finance/overdue-prompts?buildingId=${taxBuilding.id}`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
+      .expect(404);
+
+    await request(server)
+      .get(`/finance/charges/preview?periodMonth=2026-12&buildingId=${taxBuilding.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(404);
+
+    await request(server)
+      .post(`/finance/charges/${updatedFutureCharge.id}/late-fee`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ amount: 300, reason: 'No late fees allowed' })
+      .expect(404);
+
+    // Verify 10-day upcoming payment notifications, move-in paid toggle, scheduledFutureCents KPIs, & termination voiding
+    const now = new Date();
+    const soonDate = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 3),
+    );
+    const farDate = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 15),
+    );
+    const soonStartDate = new Date(
+      Date.UTC(soonDate.getUTCFullYear(), soonDate.getUTCMonth() - 1, soonDate.getUTCDate()),
+    );
+    const farStartDate = new Date(
+      Date.UTC(farDate.getUTCFullYear(), farDate.getUTCMonth() - 1, farDate.getUTCDate()),
+    );
+    const soonEndDate = new Date(
+      Date.UTC(
+        soonStartDate.getUTCFullYear(),
+        soonStartDate.getUTCMonth() + 6,
+        soonStartDate.getUTCDate(),
+      ),
+    );
+    const farEndDate = new Date(
+      Date.UTC(
+        farStartDate.getUTCFullYear(),
+        farStartDate.getUTCMonth() + 6,
+        farStartDate.getUTCDate(),
+      ),
+    );
+
+    const [soonRoomRes, farRoomRes, soonTenantRes, farTenantRes] = await Promise.all([
+      request(server)
+        .post('/rooms')
+        .set(API_HEADERS.appToken, appToken)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          buildingId: taxBuilding.id,
+          roomNumber: '102',
+          floor: 1,
+          roomType: 'Office',
+          monthlyRate: 8000,
+        })
+        .expect(201),
+      request(server)
+        .post('/rooms')
+        .set(API_HEADERS.appToken, appToken)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          buildingId: taxBuilding.id,
+          roomNumber: '103',
+          floor: 1,
+          roomType: 'Office',
+          monthlyRate: 8000,
+        })
+        .expect(201),
+      request(server)
+        .post('/tenants')
+        .set(API_HEADERS.appToken, appToken)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          buildingId: taxBuilding.id,
+          fullName: 'Dawit Bekele',
+          tinNumber: 'TIN-009922',
+          phone: '+251911556688',
+        })
+        .expect(201),
+      request(server)
+        .post('/tenants')
+        .set(API_HEADERS.appToken, appToken)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          buildingId: taxBuilding.id,
+          fullName: 'Hanna Tesfaye',
+          tinNumber: 'TIN-009933',
+          phone: '+251911556699',
+        })
+        .expect(201),
+    ]);
+
+    // Lease 1 started 1 month ago with billingDay = today + 3 days & markFirstInvoicePaid: true
+    // -> Invoice #1 is already PAID; Invoice #2 is due in 3 days (shows immediately in 10-day reminders)
+    const soonLeaseRes = await request(server)
+      .post('/leases')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        roomId: (soonRoomRes.body as RoomRecord).id,
+        tenantId: (soonTenantRes.body as TenantRecord).id,
+        startDate: soonStartDate.toISOString().slice(0, 10),
+        endDate: soonEndDate.toISOString().slice(0, 10),
+        deposit: 8000,
+        billingDay: soonDate.getUTCDate(),
+        paymentFrequencyMonths: 1,
+        markFirstInvoicePaid: true,
+        initialPaymentMethod: 'BANK_TRANSFER',
+        initialPaymentReference: 'MOVE-IN-001',
+      })
+      .expect(201);
+    const soonLease = soonLeaseRes.body as LeaseRecord;
+    expect(soonLease.totalPaidCents).toBeGreaterThan(0);
+
+    // Lease 2 next due date is in 15 days -> outside 10-day window
+    const farLeaseRes = await request(server)
+      .post('/leases')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        roomId: (farRoomRes.body as RoomRecord).id,
+        tenantId: (farTenantRes.body as TenantRecord).id,
+        startDate: farStartDate.toISOString().slice(0, 10),
+        endDate: farEndDate.toISOString().slice(0, 10),
+        deposit: 8000,
+        billingDay: farDate.getUTCDate(),
+        paymentFrequencyMonths: 1,
+      })
+      .expect(201);
+    const farLease = farLeaseRes.body as LeaseRecord;
+
+    const remindersRes = await request(server)
+      .get(`/finance/upcoming-reminders?buildingId=${taxBuilding.id}&days=10`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
-    const prompts = promptsRes.body as OverdueChargePromptRecord[];
-    expect(prompts.some((p) => p.chargeId === decCharge.id)).toBe(true);
+    const reminders = remindersRes.body as UpcomingPaymentReminderRecord[];
+    const soonReminder = reminders.find((r) => r.leaseId === soonLease.id);
+    expect(soonReminder).toBeDefined();
+    expect(soonReminder?.chargeId).toBeTruthy();
+    expect(soonReminder?.daysUntilDue).toBe(3);
+    expect(soonReminder?.urgency).toBe('DUE_SOON');
+    expect(reminders.some((r) => r.leaseId === farLease.id)).toBe(false);
+
+    // Verify Finance overview exposes scheduledFutureCents separately from due outstanding
+    const finOverviewRes = await request(server)
+      .get(`/finance/overview?buildingId=${taxBuilding.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const finOverview = finOverviewRes.body as FinanceOverview;
+    expect(finOverview.scheduledFutureCents).toBeGreaterThan(0);
+    expect(finOverview.scheduledChargeCount).toBeGreaterThan(0);
 
     const dashboardRes = await request(server)
       .get(`/buildings/${taxBuilding.id}/dashboard`)
@@ -1137,72 +1319,115 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
     expect(
-      (dashboardRes.body as BuildingDashboardOverview).pendingLateFeePrompts.some(
-        (p) => p.chargeId === decCharge.id,
+      (dashboardRes.body as BuildingDashboardOverview).upcomingPaymentReminders.some(
+        (r) => r.leaseId === soonLease.id,
       ),
     ).toBe(true);
 
-    const applyFeeRes = await request(server)
-      .post(`/finance/charges/${decCharge.id}/late-fee`)
-      .set(API_HEADERS.appToken, appToken)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ amount: 300, reason: 'Overdue penalty approved by Admin' })
-      .expect(200);
-    const withLateFee = applyFeeRes.body as RentChargeRecord;
-    expect(withLateFee.lateFeeCents).toBe(30_000);
-    expect(withLateFee.vatCents).toBe(150_000);
-    expect(withLateFee.amountCents).toBe(1_450_000);
-    expect(withLateFee.lateFeeDecision).toBe('APPLIED');
-
-    // Generate 2025-11 overdue charge without overrides: PER_SQM Electricity auto-calculates 50 m² * 20 ETB = 1,000 ETB
+    // Partial payment (< exact full invoice total) must be rejected with 400
     await request(server)
-      .post('/finance/charges/generate')
+      .post('/finance/payments')
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ periodMonth: '2025-11', buildingId: taxBuilding.id })
+      .send({
+        leaseId: soonLease.id,
+        chargeId: soonReminder!.chargeId,
+        amount: Math.max(1, soonReminder!.outstandingCents / 200),
+        paymentMethod: 'CASH',
+      })
+      .expect(400);
+
+    await request(server)
+      .post('/finance/payments')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        leaseId: soonLease.id,
+        chargeId: soonReminder!.chargeId,
+        amount: soonReminder!.outstandingCents / 100,
+        paymentMethod: 'CASH',
+      })
+      .expect(201);
+
+    // Paying an already-PAID invoice must be rejected with 400
+    await request(server)
+      .post('/finance/payments')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        leaseId: soonLease.id,
+        chargeId: soonReminder!.chargeId,
+        amount: soonReminder!.outstandingCents / 100,
+        paymentMethod: 'CASH',
+      })
+      .expect(400);
+
+    // Adding a line item to a PAID invoice marks it back to OPEN (Unpaid), and paying remaining balance settles it
+    const extraPaidLineRes = await request(server)
+      .post(`/finance/charges/${soonReminder!.chargeId}/line-items`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        label: 'Extra Key Replacement',
+        lineType: 'SERVICE_FEE',
+        amount: 500,
+      })
+      .expect(201);
+    expect((extraPaidLineRes.body as RentChargeRecord).status).toBe('OPEN');
+    expect((extraPaidLineRes.body as RentChargeRecord).outstandingCents).toBe(50_000);
+
+    await request(server)
+      .post('/finance/payments')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        leaseId: soonLease.id,
+        chargeId: soonReminder!.chargeId,
+        amount: 500,
+        paymentMethod: 'CASH',
+      })
+      .expect(201);
+
+    const clearedRemindersRes = await request(server)
+      .get(`/finance/upcoming-reminders?buildingId=${taxBuilding.id}&days=10`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(
+      (clearedRemindersRes.body as UpcomingPaymentReminderRecord[]).some(
+        (r) => r.leaseId === soonLease.id,
+      ),
+    ).toBe(false);
+
+    // Terminating a lease automatically VOIDS future unpaid OPEN invoices while preserving due/paid history
+    await request(server)
+      .post(`/leases/${farLease.id}/terminate`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'Early exit test' })
       .expect(200);
 
-    const leaseChargesAfterNov = await request(server)
-      .get(`/finance/charges?leaseId=${configuredLease.id}`)
+    const farChargesAfterTermRes = await request(server)
+      .get(`/finance/charges?leaseId=${farLease.id}`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
-    const novCharge = (leaseChargesAfterNov.body as PaginatedResult<RentChargeRecord>).items.find(
-      (c) => c.periodMonth === '2025-11',
-    )!;
-    expect(novCharge.utilitiesTotalCents).toBe(300_000);
-    const novElecLine = novCharge.lineItems.find((li) => li.label === 'Electricity')!;
-    expect(novElecLine.quantity).toBe(50);
-    expect(novElecLine.unitRateCents).toBe(2_000);
-    expect(novElecLine.amountCents).toBe(100_000);
-
-    const skipRes = await request(server)
-      .post(`/finance/charges/${novCharge.id}/late-fee/skip`)
-      .set(API_HEADERS.appToken, appToken)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ reason: 'Grace period granted' })
-      .expect(200);
-    expect((skipRes.body as RentChargeRecord).lateFeeDecision).toBe('SKIPPED');
-    expect((skipRes.body as RentChargeRecord).lateFeeCents).toBe(0);
-
-    const remainingPromptsRes = await request(server)
-      .get(`/finance/overdue-prompts?buildingId=${taxBuilding.id}`)
-      .set(API_HEADERS.appToken, appToken)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .expect(200);
-    expect(remainingPromptsRes.body as OverdueChargePromptRecord[]).toHaveLength(0);
+    const farCharges = (farChargesAfterTermRes.body as PaginatedResult<RentChargeRecord>).items;
+    expect(farCharges.some((c) => c.status === 'VOID')).toBe(true);
+    expect(farCharges[0]?.status).toBe('OPEN');
 
     const invoiceRes = await request(server)
-      .get(`/finance/charges/${decCharge.id}/invoice-html`)
+      .get(`/finance/charges/${updatedFutureCharge.id}/invoice-html`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
     const invoicePayload = invoiceRes.body as PdfTemplatePayload;
-    expect(invoicePayload.defaultFileName).toContain('2025-12');
+    expect(invoicePayload.defaultFileName).toContain('2027-01');
     expect(invoicePayload.html).toContain('Fiber Internet');
     expect(invoicePayload.html).toContain('Water Supply');
     expect(invoicePayload.html).toContain('Electricity');
     expect(invoicePayload.html).toContain('50 m² ×');
+    expect(invoicePayload.html).toContain('3 mo');
     expect(invoicePayload.html).toContain('VAT');
   }, 30_000);
 });

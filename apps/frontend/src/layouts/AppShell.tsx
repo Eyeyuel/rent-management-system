@@ -35,7 +35,7 @@ import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router-dom';
 import { LanguageSwitcher } from '../components/LanguageSwitcher.tsx';
 import { BuildingSwitcher } from '../features/buildings/BuildingSwitcher.tsx';
-import { OverdueLateFeeBell } from '../features/finance/OverdueLateFeeBell.tsx';
+import { PaymentRemindersBell } from '../features/finance/PaymentRemindersBell.tsx';
 import { authService } from '../services/auth.service.ts';
 import { buildingsService } from '../services/buildings.service.ts';
 import { queryKeys } from '../services/query-keys.ts';
@@ -278,7 +278,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
               />
             ) : null}
-            <OverdueLateFeeBell />
+            <PaymentRemindersBell />
             <LanguageSwitcher compact />
             <Tooltip title={themeLabel}>
               <IconButton

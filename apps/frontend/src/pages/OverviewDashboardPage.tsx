@@ -1,6 +1,7 @@
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import ApartmentIcon from '@mui/icons-material/Apartment';
 import AssessmentIcon from '@mui/icons-material/Assessment';
+import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import PeopleIcon from '@mui/icons-material/People';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import {
@@ -18,8 +19,8 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import type { OverdueChargePromptRecord } from '@rent/shared-types';
-import { fromCents } from '@rent/shared-utils';
+import type { AppLanguage } from '@rent/shared-types';
+import { formatDualCalendarDate, fromCents } from '@rent/shared-utils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,24 +30,20 @@ import { RoomFormDialog } from '../features/buildings/RoomFormDialog.tsx';
 import { DashboardKpiCard } from '../features/dashboard/DashboardKpiCard.tsx';
 import { RevenueChartsSection } from '../features/dashboard/RevenueChartsSection.tsx';
 import { RoomOccupancyMixCard } from '../features/dashboard/RoomOccupancyMixCard.tsx';
-import { LateFeeDecisionDialog } from '../features/finance/LateFeeDecisionDialog.tsx';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
 import { invalidatePropertyGraph, queryKeys } from '../services/query-keys.ts';
-import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
 
 export function OverviewDashboardPage() {
-  const { t, i18n } = useTranslation(['dashboard', 'common', 'nav']);
+  const { t, i18n } = useTranslation(['dashboard', 'finance', 'common', 'nav']);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const formatMoney = useFormatMoney();
   const activeBuildingId = useAppStore((state) => state.activeBuildingId);
-  const userRole = useAppStore((state) => state.currentUser?.role);
-  const canDecideLateFees = hasRole(userRole, ['ADMIN', 'ACCOUNTANT']);
+  const dualLocale: AppLanguage =
+    i18n.language === 'am' || i18n.language === 'ti' ? i18n.language : 'en';
   const [roomDialogOpen, setRoomDialogOpen] = useState(false);
-  const [selectedLateFeePrompt, setSelectedLateFeePrompt] =
-    useState<OverdueChargePromptRecord | null>(null);
 
   const buildingsQuery = useQuery({
     queryKey: queryKeys.buildings,
@@ -167,29 +164,71 @@ export function OverviewDashboardPage() {
         </Alert>
       ) : null}
 
-      {canDecideLateFees && dashboard.pendingLateFeePrompts.length > 0 ? (
+      {dashboard.upcomingPaymentReminders.length > 0 ? (
         <Alert
-          severity="warning"
+          severity={
+            dashboard.upcomingPaymentReminders.some((r) => r.urgency === 'DUE_TODAY')
+              ? 'warning'
+              : 'info'
+          }
           variant="outlined"
+          icon={<NotificationsActiveOutlinedIcon />}
           action={
             <Button
               size="small"
-              color="warning"
+              color={
+                dashboard.upcomingPaymentReminders.some((r) => r.urgency === 'DUE_TODAY')
+                  ? 'warning'
+                  : 'info'
+              }
               variant="contained"
-              onClick={() => setSelectedLateFeePrompt(dashboard.pendingLateFeePrompts[0]!)}
+              onClick={() => void navigate('/payments')}
             >
-              {t('dashboard:overview.sections.reviewFee')}
+              {t('dashboard:overview.sections.viewAllUpcoming')}
             </Button>
           }
         >
           <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-            {t('dashboard:overview.sections.pendingLateFeesTitle', {
-              count: dashboard.pendingLateFeePrompts.length,
+            {t('dashboard:overview.sections.upcomingPaymentsTitle', {
+              count: dashboard.upcomingPaymentReminders.length,
             })}
           </Typography>
-          <Typography variant="body2">
-            {t('dashboard:overview.sections.pendingLateFeesDesc')}
+          <Typography variant="body2" sx={{ mb: 1 }}>
+            {t('dashboard:overview.sections.upcomingPaymentsDesc')}
           </Typography>
+          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+            {dashboard.upcomingPaymentReminders.slice(0, 4).map((r) => {
+              const dual = formatDualCalendarDate(r.dueDate, dualLocale);
+              const dueLabel = dual.ec ? dual.ec : r.dueDate.slice(0, 10);
+              const dayText =
+                r.daysUntilDue <= 0
+                  ? t('dashboard:overview.notifications.dueToday')
+                  : r.daysUntilDue === 1
+                    ? t('dashboard:overview.notifications.dueInOneDay')
+                    : t('dashboard:overview.notifications.dueInDays', { days: r.daysUntilDue });
+              return (
+                <Chip
+                  key={r.id}
+                  size="small"
+                  clickable
+                  color={
+                    r.urgency === 'DUE_TODAY'
+                      ? 'error'
+                      : r.urgency === 'DUE_SOON'
+                        ? 'warning'
+                        : 'info'
+                  }
+                  variant="outlined"
+                  label={`${r.tenantName} (${r.roomNumber}) · ${dayText} (${dueLabel}) · ${formatMoney(r.outstandingCents)}`}
+                  onClick={() =>
+                    void navigate('/payments', {
+                      state: { openPaymentForReminder: r },
+                    })
+                  }
+                />
+              );
+            })}
+          </Stack>
         </Alert>
       ) : null}
 
@@ -373,12 +412,6 @@ export function OverviewDashboardPage() {
         onSaved={async () => {
           await invalidatePropertyGraph(queryClient);
         }}
-      />
-
-      <LateFeeDecisionDialog
-        prompt={selectedLateFeePrompt}
-        onClose={() => setSelectedLateFeePrompt(null)}
-        onCompleted={() => invalidatePropertyGraph(queryClient)}
       />
     </Stack>
   );

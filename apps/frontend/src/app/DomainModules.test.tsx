@@ -159,6 +159,8 @@ describe('Phase 8 Domain UI Modules', () => {
       totalExpensesCents: 500000,
       netOperatingCents: 3000000,
       openChargeCount: 1,
+      scheduledFutureCents: 0,
+      scheduledChargeCount: 0,
     });
     vi.spyOn(financeService, 'listCharges').mockResolvedValue({
       items: [
@@ -170,21 +172,20 @@ describe('Phase 8 Domain UI Modules', () => {
           buildingName: 'Bole Tower',
           tenantName: 'Dawit Tesfaye',
           periodMonth: '2026-11',
+          periodStartDate: '2026-11-01T12:00:00.000Z',
+          periodEndDate: '2026-12-01T12:00:00.000Z',
+          cycleMonths: 1,
           dueDate: '2026-11-05T00:00:00.000Z',
           baseRentCents: 5000000,
           utilitiesTotalCents: 0,
-          lateFeeCents: 0,
           vatRateBps: 0,
           vatCents: 0,
           withholdingRateBps: 0,
           withholdingCents: 0,
           amountCents: 5000000,
-          paidCents: 3500000,
-          outstandingCents: 1500000,
-          status: 'PARTIAL',
-          lateFeeDecision: 'PENDING',
-          lateFeeDecisionAt: null,
-          lateFeeNote: null,
+          paidCents: 0,
+          outstandingCents: 5000000,
+          status: 'OPEN',
           lineItems: [],
           notes: null,
           createdAt: '2026-11-01T00:00:00.000Z',
@@ -213,7 +214,7 @@ describe('Phase 8 Domain UI Modules', () => {
       pageSize: 200,
     });
     vi.spyOn(buildingsService, 'listBuildings').mockResolvedValue([]);
-    vi.spyOn(financeService, 'listOverduePrompts').mockResolvedValue([]);
+    vi.spyOn(financeService, 'listUpcomingReminders').mockResolvedValue([]);
 
     render(
       <AppProviders
@@ -228,7 +229,7 @@ describe('Phase 8 Domain UI Modules', () => {
     await waitFor(() => {
       expect(screen.getByText('Dawit Tesfaye')).toBeInTheDocument();
     });
-    expect(screen.getByText('Partial')).toBeInTheDocument();
+    expect(screen.getByText('Unpaid')).toBeInTheDocument();
   });
 
   it('shows streamlined Admin Settings tabs including System Status', async () => {
@@ -298,7 +299,6 @@ describe('Phase 8 Domain UI Modules', () => {
         totalVatCents: 180000,
         totalWithholdingCents: 24000,
         totalUtilitiesCents: 144000,
-        totalLateFeesCents: 0,
         totalBilledCents: 1500000,
         totalCollectedCents: 1200000,
         totalOutstandingCents: 300000,
@@ -347,7 +347,6 @@ describe('Phase 8 Domain UI Modules', () => {
           vatCents: 180000,
           withholdingCents: 24000,
           utilitiesTotalCents: 144000,
-          lateFeeCents: 0,
           billedCents: 1500000,
           collectedCents: 1200000,
           outstandingCents: 300000,
@@ -484,5 +483,165 @@ describe('Phase 8 Domain UI Modules', () => {
     await waitFor(() => {
       expect(screen.getByText('Annual CPI adjustment')).toBeInTheDocument();
     });
+  });
+
+  it('opens LeaseDetailsDrawer when clicking Lease # in Rent Charges or Ledger Entries', async () => {
+    useAppStore.getState().setAuthSession('tok', {
+      id: 'u1',
+      username: 'admin',
+      fullName: 'Admin',
+      role: 'ADMIN',
+      isActive: true,
+    });
+
+    vi.spyOn(financeService, 'getOverview').mockResolvedValue({
+      totalBilledCents: 5000000,
+      totalCollectedCents: 5000000,
+      totalOutstandingCents: 0,
+      totalExpensesCents: 0,
+      netOperatingCents: 5000000,
+      openChargeCount: 0,
+      scheduledFutureCents: 0,
+      scheduledChargeCount: 0,
+    });
+    vi.spyOn(financeService, 'listCharges').mockResolvedValue({
+      items: [
+        {
+          id: 'c1',
+          leaseId: 'l1',
+          leaseNumber: 'LSE-2026-001',
+          roomNumber: '101',
+          buildingName: 'Bole Tower',
+          tenantName: 'Dawit Tesfaye',
+          periodMonth: '2026-11',
+          periodStartDate: '2026-11-01T12:00:00.000Z',
+          periodEndDate: '2026-12-01T12:00:00.000Z',
+          cycleMonths: 1,
+          dueDate: '2026-11-05T00:00:00.000Z',
+          baseRentCents: 5000000,
+          utilitiesTotalCents: 0,
+          vatRateBps: 0,
+          vatCents: 0,
+          withholdingRateBps: 0,
+          withholdingCents: 0,
+          amountCents: 5000000,
+          paidCents: 5000000,
+          outstandingCents: 0,
+          status: 'PAID',
+          lineItems: [],
+          notes: null,
+          createdAt: '2026-11-01T00:00:00.000Z',
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 200,
+    });
+    vi.spyOn(financeService, 'listPayments').mockResolvedValue({
+      items: [
+        {
+          id: 'p1',
+          entryNumber: 'PAY-2026-0001',
+          entryType: 'PAYMENT',
+          leaseId: 'l1',
+          leaseNumber: 'LSE-2026-001',
+          chargeId: 'c1',
+          chargePeriodMonth: '2026-11',
+          relatedEntryId: null,
+          relatedEntryNumber: null,
+          roomNumber: '101',
+          buildingName: 'Bole Tower',
+          tenantName: 'Dawit Tesfaye',
+          amountCents: 5000000,
+          paymentMethod: 'CASH',
+          referenceNumber: 'RCPT-1',
+          paidAt: '2026-11-01T10:00:00.000Z',
+          reason: null,
+          recordedByUsername: 'admin',
+          isReversed: false,
+          createdAt: '2026-11-01T10:00:00.000Z',
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 200,
+    });
+    vi.spyOn(financeService, 'listExpenses').mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 200,
+    });
+    vi.spyOn(tenantsLeasesService, 'listLeases').mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 200,
+    });
+    const getLeaseSpy = vi.spyOn(tenantsLeasesService, 'getLease').mockResolvedValue({
+      id: 'l1',
+      leaseNumber: 'LSE-2026-001',
+      roomId: 'r1',
+      roomNumber: '101',
+      roomSizeSqm: 45,
+      buildingId: 'b1',
+      buildingName: 'Bole Tower',
+      tenantId: 't1',
+      tenantName: 'Dawit Tesfaye',
+      tenantPhone: '+251911223344',
+      startDate: '2026-01-01T00:00:00.000Z',
+      endDate: '2026-12-31T00:00:00.000Z',
+      initialEndDate: '2026-12-31T00:00:00.000Z',
+      monthlyRentCents: 5000000,
+      initialMonthlyRentCents: 5000000,
+      depositCents: 5000000,
+      billingDay: 1,
+      paymentFrequencyMonths: 1,
+      vatEnabled: false,
+      withholdingRateBps: 0,
+      utilities: [],
+      renewals: [],
+      status: 'ACTIVE',
+      notes: null,
+      terminatedAt: null,
+      terminationReason: null,
+      totalChargedCents: 5000000,
+      totalPaidCents: 5000000,
+      balanceCents: 0,
+      scheduledChargeCount: 0,
+      scheduledFutureCents: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    vi.spyOn(buildingsService, 'listBuildings').mockResolvedValue([]);
+    vi.spyOn(financeService, 'listUpcomingReminders').mockResolvedValue([]);
+
+    const user = userEvent.setup();
+    render(
+      <AppProviders
+        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <AppShell>
+          <FinancePage />
+        </AppShell>
+      </AppProviders>,
+    );
+
+    const chargeLeaseBtn = await screen.findByRole('button', { name: 'LSE-2026-001' });
+    await user.click(chargeLeaseBtn);
+
+    expect(await screen.findByText(/Lease LSE-2026-001 — Details & History/i)).toBeInTheDocument();
+    expect(getLeaseSpy).toHaveBeenCalledWith('l1');
+
+    await user.click(screen.getByRole('button', { name: /Close panel/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Lease LSE-2026-001 — Details & History/i)).not.toBeInTheDocument();
+    });
+
+    await user.click(await screen.findByRole('tab', { name: /Ledger Entries/i }));
+    const ledgerLeaseBtn = await screen.findByRole('button', { name: 'LSE-2026-001' });
+    await user.click(ledgerLeaseBtn);
+
+    expect(await screen.findByText(/Lease LSE-2026-001 — Details & History/i)).toBeInTheDocument();
   });
 });

@@ -70,13 +70,13 @@ describe('Shared Reusable UI & Form Primitives', () => {
       <AppProviders queryClient={new QueryClient()}>
         <StatusChip status="VACANT" />
         <StatusChip status="TERMINATED" />
-        <StatusChip status="PARTIAL" />
+        <StatusChip status="OPEN" />
       </AppProviders>,
     );
 
     expect(screen.getByText('Vacant').closest('.MuiChip-colorSuccess')).not.toBeNull();
     expect(screen.getByText('Terminated').closest('.MuiChip-colorError')).not.toBeNull();
-    expect(screen.getByText('Partial').closest('.MuiChip-colorInfo')).not.toBeNull();
+    expect(screen.getByText('Unpaid').closest('.MuiChip-colorWarning')).not.toBeNull();
   });
 
   it('validates ConfirmReasonDialog with Zod schema before invoking onConfirm', async () => {

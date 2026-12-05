@@ -41,6 +41,7 @@ export const validationAm: DeepWidenString<typeof validationEn> = {
     'Termination reason is required': 'ውሉን የማቋረጥ ምክንያት ያስፈልጋል',
     'Period month must be YYYY-MM': 'የክፍያ ወር YYYY-MM መሆን አለበት',
     'Lease is required': 'ውል መምረጥ ያስፈልጋል',
+    'Invoice is required': 'ያልተከፈለ ደረሰኝ መምረጥ ያስፈልጋል',
     'Payment amount must be greater than 0': 'የክፍያ መጠን ከ 0 መብለጥ አለበት',
     'Reversal reason is required': 'የመመለስ ምክንያት ያስፈልጋል',
     'Adjustment amount cannot be zero': 'የማስተካከያ መጠን ዜሮ መሆን አይችልም',
@@ -55,6 +56,5 @@ export const validationAm: DeepWidenString<typeof validationEn> = {
     'Utility name is required': 'የመገልገያ ስም ያስፈልጋል',
     'Line description is required': 'የመስመር መግለጫ ያስፈልጋል',
     'Amount must be greater than 0': 'መጠን ከ 0 መብለጥ አለበት',
-    'Late fee amount must be greater than 0': 'የመዘግየት ቅጣት መጠን ከ 0 መብለጥ አለበት',
   },
 };

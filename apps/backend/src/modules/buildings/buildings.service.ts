@@ -10,7 +10,6 @@ import type {
   BuildingRecord,
   ExpenseRecord,
   OverdueBalanceRow,
-  OverdueChargePromptRecord,
   PaginatedResult,
   PaymentEntryRecord,
   RoomRecord,
@@ -30,6 +29,11 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { computeOverdueDaysAndBucket } from '../../services/report-scope-formatter.js';
 import { AuditService } from '../audit/audit.service.js';
+import { buildUpcomingPaymentReminders } from '../finance/upcoming-reminders.helper.js';
+import {
+  getEndOfUtcDay,
+  recalculateFutureOpenChargesForLease,
+} from '../leases/lease-charges.helper.js';
 
 @Injectable()
 export class BuildingsService {
@@ -590,8 +594,9 @@ export class BuildingsService {
           room: { buildingId },
         },
         include: {
-          tenant: { select: { fullName: true, phone: true } },
-          room: { select: { roomNumber: true, floor: true } },
+          tenant: { select: { id: true, fullName: true, phone: true } },
+          room: { select: { id: true, roomNumber: true, floor: true, sizeSqm: true } },
+          utilities: true,
           charges: {
             where: { status: { not: 'VOID' } },
             include: { payments: { select: { amountCents: true } } },
@@ -663,17 +668,28 @@ export class BuildingsService {
       }),
     ]);
 
+    const endOfToday = getEndOfUtcDay(now);
     let totalBilledCents = 0;
     let totalOutstandingCents = 0;
     let openChargeCount = 0;
+    let scheduledFutureCents = 0;
+    let scheduledChargeCount = 0;
     const billedByMonth = new Map<string, number>();
     const billedByDay = new Map<string, number>();
 
     for (const charge of charges) {
-      totalBilledCents += charge.amountCents;
       const chargePaid = charge.payments.reduce((sum, p) => sum + p.amountCents, 0);
-      totalOutstandingCents += Math.max(0, charge.amountCents - chargePaid);
-      if (charge.status === 'OPEN' || charge.status === 'PARTIAL') {
+      const remaining = Math.max(0, charge.amountCents - chargePaid);
+
+      if (charge.status === 'OPEN' && charge.dueDate > endOfToday) {
+        scheduledFutureCents += remaining;
+        scheduledChargeCount += 1;
+        continue;
+      }
+
+      totalBilledCents += charge.amountCents;
+      totalOutstandingCents += remaining;
+      if (charge.status === 'OPEN') {
         openChargeCount += 1;
       }
       if (monthKeys.includes(charge.periodMonth)) {
@@ -682,8 +698,8 @@ export class BuildingsService {
           (billedByMonth.get(charge.periodMonth) ?? 0) + charge.amountCents,
         );
       }
-      if (charge.createdAt >= fourteenDaysAgo) {
-        const dayKey = charge.createdAt.toISOString().slice(0, 10);
+      if (charge.dueDate >= fourteenDaysAgo && charge.dueDate <= endOfToday) {
+        const dayKey = charge.dueDate.toISOString().slice(0, 10);
         billedByDay.set(dayKey, (billedByDay.get(dayKey) ?? 0) + charge.amountCents);
       }
     }
@@ -735,7 +751,6 @@ export class BuildingsService {
     }));
 
     const overdueBalances: OverdueBalanceRow[] = [];
-    const pendingLateFeePrompts: OverdueChargePromptRecord[] = [];
     for (const lease of activeLeases) {
       const overdueCharges = lease.charges.filter((c) => {
         const paid = c.payments.reduce((s, p) => s + p.amountCents, 0);
@@ -753,30 +768,6 @@ export class BuildingsService {
         overdueAmountCents += outstanding;
         if (c.dueDate < earliestDueDate) {
           earliestDueDate = c.dueDate;
-        }
-        if (c.lateFeeDecision === 'PENDING') {
-          const daysOverdue = Math.max(
-            1,
-            Math.floor((now.getTime() - c.dueDate.getTime()) / (24 * 60 * 60 * 1000)),
-          );
-          pendingLateFeePrompts.push({
-            chargeId: c.id,
-            leaseId: lease.id,
-            leaseNumber: lease.leaseNumber,
-            buildingId: building.id,
-            buildingName: building.name,
-            roomNumber: lease.room.roomNumber,
-            tenantName: lease.tenant.fullName,
-            tenantPhone: lease.tenant.phone,
-            periodMonth: c.periodMonth,
-            dueDate: c.dueDate.toISOString(),
-            daysOverdue,
-            totalAmountCents: c.amountCents,
-            paidCents: paid,
-            outstandingCents: outstanding,
-            lateFeeCents: c.lateFeeCents,
-            lateFeeDecision: c.lateFeeDecision,
-          });
         }
       }
 
@@ -796,6 +787,33 @@ export class BuildingsService {
         overdueAmountCents,
       });
     }
+
+    const upcomingPaymentReminders = buildUpcomingPaymentReminders(
+      activeLeases.map((lease) => ({
+        id: lease.id,
+        leaseNumber: lease.leaseNumber,
+        billingDay: lease.billingDay,
+        buildingId: building.id,
+        buildingName: building.name,
+        roomId: lease.room.id,
+        roomNumber: lease.room.roomNumber,
+        tenantId: lease.tenant.id,
+        tenantName: lease.tenant.fullName,
+        tenantPhone: lease.tenant.phone,
+        charges: lease.charges.map((c) => ({
+          id: c.id,
+          periodMonth: c.periodMonth,
+          periodStartDate: c.periodStartDate,
+          periodEndDate: c.periodEndDate,
+          cycleMonths: c.cycleMonths,
+          dueDate: c.dueDate,
+          amountCents: c.amountCents,
+          paidCents: c.payments.reduce((s, p) => s + p.amountCents, 0),
+          status: c.status,
+        })),
+      })),
+      { now, withinDays: 10 },
+    );
 
     const recentPayments: PaymentEntryRecord[] = recentPaymentRows.map((entry) => ({
       id: entry.id,
@@ -884,6 +902,8 @@ export class BuildingsService {
         totalExpensesCents,
         netOperatingCents: totalCollectedCents - totalExpensesCents,
         openChargeCount,
+        scheduledFutureCents,
+        scheduledChargeCount,
       },
       occupancyRatePercent,
       activeLeaseCount: activeLeases.length,
@@ -901,7 +921,7 @@ export class BuildingsService {
       dailyBilledSparkline: dayKeys.map((d) => billedByDay.get(d) ?? 0),
       dailyExpenseSparkline: dayKeys.map((d) => expensesByDay.get(d) ?? 0),
       overdueBalances,
-      pendingLateFeePrompts,
+      upcomingPaymentReminders,
       recentPayments,
       recentExpenses,
     };
@@ -1079,7 +1099,7 @@ export class BuildingsService {
       id: string;
       buildingId: string;
       name: string;
-      lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE' | 'LATE_FEE';
+      lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE';
       billingMode: 'FIXED' | 'PER_SQM';
       defaultAmountCents: number;
       unitLabel: string | null;
@@ -1138,6 +1158,8 @@ export class BuildingsService {
           },
         });
       }
+
+      await recalculateFutureOpenChargesForLease(tx, lease.id, new Date());
     }
 
     return activeLeases.length;

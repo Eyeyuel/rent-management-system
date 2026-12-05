@@ -1,6 +1,6 @@
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
-import GavelOutlinedIcon from '@mui/icons-material/GavelOutlined';
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import {
   Box,
@@ -20,8 +20,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import type { ChargeLineType, RentChargeRecord } from '@rent/shared-types';
-import { formatDisplayDate } from '@rent/shared-utils';
+import type { AppLanguage, ChargeLineType, RentChargeRecord } from '@rent/shared-types';
+import { formatDisplayDate, formatDualCalendarDate } from '@rent/shared-utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppDrawer, ConfirmDeleteDialog, StatusChip, useToast } from '../../components/index.ts';
@@ -33,8 +33,8 @@ interface ChargeDetailsDrawerProps {
   charge: RentChargeRecord | null;
   canEdit: boolean;
   onClose: () => void;
-  onOpenLateFee: (charge: RentChargeRecord) => void;
   onChanged: () => Promise<void>;
+  onViewLease?: (leaseId: string) => void;
 }
 
 function formatRate(bps: number): string {
@@ -46,10 +46,12 @@ export function ChargeDetailsDrawer({
   charge,
   canEdit,
   onClose,
-  onOpenLateFee,
   onChanged,
+  onViewLease,
 }: ChargeDetailsDrawerProps) {
-  const { t } = useTranslation(['finance', 'buildings', 'common']);
+  const { t, i18n } = useTranslation(['finance', 'buildings', 'common']);
+  const dualLocale: AppLanguage =
+    i18n.language === 'am' || i18n.language === 'ti' ? i18n.language : 'en';
   const formatMoney = useFormatMoney();
   const { showToast } = useToast();
 
@@ -63,15 +65,10 @@ export function ChargeDetailsDrawer({
     label: string;
     amountCents: number;
   } | null>(null);
-  const [renderedAtMs] = useState(() => Date.now());
 
   if (!charge) return null;
 
   const isMutable = canEdit && charge.status !== 'VOID';
-  const isOverdue =
-    (charge.status === 'OPEN' || charge.status === 'PARTIAL') &&
-    new Date(charge.dueDate).getTime() < renderedAtMs &&
-    charge.outstandingCents > 0;
 
   const handleAddLine = async () => {
     const amountNum = Number(newAmount);
@@ -144,26 +141,38 @@ export function ChargeDetailsDrawer({
             useFlexGap
           >
             <StatusChip status={charge.status} />
+            {charge.cycleMonths > 1 ? (
+              <Chip
+                size="small"
+                color="primary"
+                variant="outlined"
+                label={t('finance:cycleBadge', { months: charge.cycleMonths })}
+              />
+            ) : null}
             <Chip
               size="small"
               variant="outlined"
               label={t('finance:invoiceDrawer.dueDateLabel', {
-                date: formatDisplayDate(charge.dueDate),
+                date: (() => {
+                  const dual = formatDualCalendarDate(charge.dueDate, dualLocale);
+                  return dual.ec ? `${dual.gc} (${dual.ec})` : formatDisplayDate(charge.dueDate);
+                })(),
               })}
             />
-            <Chip
-              size="small"
-              color={
-                charge.lateFeeDecision === 'APPLIED'
-                  ? 'warning'
-                  : charge.lateFeeDecision === 'PENDING' && isOverdue
-                    ? 'error'
-                    : 'default'
-              }
-              variant="outlined"
-              label={t(`finance:invoiceDrawer.lateFeeDecisions.${charge.lateFeeDecision}`)}
-            />
           </Stack>
+          {charge.periodStartDate && charge.periodEndDate ? (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: 'block', mt: 0.75 }}
+            >
+              {t('finance:invoiceDrawer.coverageLabel', {
+                from: charge.periodStartDate.slice(0, 10),
+                to: charge.periodEndDate.slice(0, 10),
+                months: charge.cycleMonths,
+              })}
+            </Typography>
+          ) : null}
         </Box>
 
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
@@ -175,15 +184,14 @@ export function ChargeDetailsDrawer({
           >
             {t('finance:invoiceDrawer.printInvoiceButton')}
           </Button>
-          {isMutable && isOverdue ? (
+          {onViewLease ? (
             <Button
               size="small"
               variant="outlined"
-              color="warning"
-              startIcon={<GavelOutlinedIcon />}
-              onClick={() => onOpenLateFee(charge)}
+              startIcon={<HistoryOutlinedIcon />}
+              onClick={() => onViewLease(charge.leaseId)}
             >
-              {t('finance:invoiceDrawer.lateFeeButton')}
+              {t('finance:invoiceDrawer.viewLeaseButton')}
             </Button>
           ) : null}
         </Stack>
@@ -204,7 +212,9 @@ export function ChargeDetailsDrawer({
                     </Typography>
                     {line.quantity !== null && line.unitRateCents !== null ? (
                       <Typography variant="caption" color="text.secondary">
-                        {line.quantity} m² × {formatMoney(line.unitRateCents)}
+                        {line.lineType === 'BASE_RENT' || line.notes?.includes('months')
+                          ? `${line.quantity} mo × ${formatMoney(line.unitRateCents)}`
+                          : `${line.quantity} m² × ${formatMoney(line.unitRateCents)}`}
                       </Typography>
                     ) : line.previousReading !== null && line.currentReading !== null ? (
                       <Typography variant="caption" color="text.secondary">
@@ -345,14 +355,6 @@ export function ChargeDetailsDrawer({
                   {t('finance:invoiceDrawer.utilities')}
                 </Typography>
                 <Typography variant="body2">+ {formatMoney(charge.utilitiesTotalCents)}</Typography>
-              </Stack>
-            ) : null}
-            {charge.lateFeeCents > 0 ? (
-              <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
-                <Typography variant="body2" color="text.secondary">
-                  {t('finance:invoiceDrawer.lateFee')}
-                </Typography>
-                <Typography variant="body2">+ {formatMoney(charge.lateFeeCents)}</Typography>
               </Stack>
             ) : null}
             <Divider sx={{ my: 0.5 }} />

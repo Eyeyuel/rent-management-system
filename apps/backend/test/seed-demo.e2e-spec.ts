@@ -9,12 +9,12 @@ import type {
   BuildingDashboardOverview,
   BuildingRecord,
   GeneratedDocumentResult,
-  OverdueChargePromptRecord,
   PaginatedResult,
   PdfTemplatePayload,
   RentChargeRecord,
   ReportsOverview,
   RoomRecord,
+  UpcomingPaymentReminderRecord,
 } from '@rent/shared-types';
 import ExcelJS from 'exceljs';
 import { fileTypeFromBuffer } from 'file-type';
@@ -69,7 +69,7 @@ describe('Demo Database Seeder (e2e)', () => {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   });
 
-  it('allows admin / adminadmin login and exposes populated 24-month buildings, dashboards, invoices, and late-fee prompts', async () => {
+  it('allows admin / adminadmin login and exposes populated 24-month buildings, dashboards, invoices, and upcoming payment reminders', async () => {
     const server = app.getHttpServer() as Parameters<typeof request>[0];
 
     const loginRes = await request(server)
@@ -106,7 +106,7 @@ describe('Demo Database Seeder (e2e)', () => {
     expect(dashboard.dailyOccupancySparkline[13]).toBeGreaterThan(0);
     expect(dashboard.recentPayments.length).toBeGreaterThan(0);
     expect(dashboard.recentExpenses.length).toBeGreaterThan(0);
-    expect(dashboard.pendingLateFeePrompts.length).toBeGreaterThan(0);
+    expect(dashboard.upcomingPaymentReminders.length).toBeGreaterThan(0);
 
     const chargesRes = await request(server)
       .get(`/finance/charges?buildingId=${boleBuilding.id}&page=1&pageSize=20`)
@@ -124,12 +124,12 @@ describe('Demo Database Seeder (e2e)', () => {
       .expect(200);
     expect((invoiceRes.body as PdfTemplatePayload).html).toContain(firstCharge.leaseNumber);
 
-    const promptsRes = await request(server)
-      .get('/finance/overdue-prompts')
+    const remindersRes = await request(server)
+      .get('/finance/upcoming-reminders?days=10')
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${session.token}`)
       .expect(200);
-    expect((promptsRes.body as OverdueChargePromptRecord[]).length).toBeGreaterThan(0);
+    expect((remindersRes.body as UpcomingPaymentReminderRecord[]).length).toBeGreaterThan(0);
 
     const roomsRes = await request(server)
       .get(`/rooms?buildingId=${boleBuilding.id}&page=1&pageSize=20`)

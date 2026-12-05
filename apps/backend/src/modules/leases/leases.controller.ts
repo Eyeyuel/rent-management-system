@@ -37,6 +37,11 @@ export class LeasesController {
     return this.leasesService.listLeases(query);
   }
 
+  @Get(':id')
+  getLeaseById(@Param('id') id: string): Promise<LeaseRecord> {
+    return this.leasesService.getLeaseById(id);
+  }
+
   @Post()
   @Roles('ADMIN', 'ACCOUNTANT', 'STAFF')
   createLease(

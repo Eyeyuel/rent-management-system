@@ -41,6 +41,7 @@ export const validationTi: DeepWidenString<typeof validationEn> = {
     'Termination reason is required': 'ምኽንያት ምቁራጽ ውዕል የድሊ እዩ',
     'Period month must be YYYY-MM': 'ወርሒ ክፍሊት YYYY-MM ክኸውን ኣለዎ',
     'Lease is required': 'ውዕል ምምራጽ የድሊ እዩ',
+    'Invoice is required': 'ዘይተኸፈለ ደረሰኝ ምምራጽ የድሊ እዩ',
     'Payment amount must be greater than 0': 'መጠን ክፍሊት ካብ 0 ክዓቢ ኣለዎ',
     'Reversal reason is required': 'ምኽንያት ምምላስ የድሊ እዩ',
     'Adjustment amount cannot be zero': 'መጠን ምስትኽኻል ዜሮ ክኸውን ኣይክእልን',
@@ -55,6 +56,5 @@ export const validationTi: DeepWidenString<typeof validationEn> = {
     'Utility name is required': 'ስም መገልገሊ የድሊ እዩ',
     'Line description is required': 'መግለጺ መስመር የድሊ እዩ',
     'Amount must be greater than 0': 'መጠን ካብ 0 ክዓቢ ኣለዎ',
-    'Late fee amount must be greater than 0': 'መጠን መቕጻዕቲ ምድንጓይ ካብ 0 ክዓቢ ኣለዎ',
   },
 };

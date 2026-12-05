@@ -37,6 +37,8 @@ function makeDashboard(
       totalExpensesCents: 1_200_000,
       netOperatingCents: 8_300_000,
       openChargeCount: 2,
+      scheduledFutureCents: 0,
+      scheduledChargeCount: 0,
     },
     occupancyRatePercent: 70,
     activeLeaseCount: 7,
@@ -109,7 +111,7 @@ function makeDashboard(
         overdueAmountCents: 2_500_000,
       },
     ],
-    pendingLateFeePrompts: [],
+    upcomingPaymentReminders: [],
     recentPayments: [
       {
         id: 'p1',
@@ -141,7 +143,7 @@ function makeDashboard(
 
 describe('OverviewDashboardPage', () => {
   beforeEach(() => {
-    vi.spyOn(financeService, 'listOverduePrompts').mockResolvedValue([]);
+    vi.spyOn(financeService, 'listUpcomingReminders').mockResolvedValue([]);
     useAppStore.getState().setAuthSession('tok', {
       id: 'u1',
       username: 'admin',

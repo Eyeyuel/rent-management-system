@@ -93,6 +93,10 @@ export const tenantsLeasesService = {
     return apiRequest<PaginatedResult<LeaseRecord>>(`/leases${qs ? `?${qs}` : ''}`);
   },
 
+  getLease(id: string): Promise<LeaseRecord> {
+    return apiRequest<LeaseRecord>(`/leases/${id}`);
+  },
+
   createLease(input: CreateLeaseInput): Promise<LeaseRecord> {
     return apiRequest<LeaseRecord>('/leases', {
       method: 'POST',

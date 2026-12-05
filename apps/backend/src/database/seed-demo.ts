@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
+import { buildLeaseInvoiceSchedule } from '@rent/shared-utils';
 import { hashPassword } from '../modules/auth/password.util.js';
 import { runPrismaMigrateDeploy } from './prisma/migration-runner.js';
 import {
@@ -15,7 +16,6 @@ import {
 import { applySqlitePragmas, ensureSqliteConnectionLimit } from './sqlite/sqlite-pragmas.js';
 
 const APP_DATA_FOLDER_NAME = 'Rent Management System';
-const VAT_RATE_BPS = 1500;
 const MONTHS_HISTORY = 24;
 
 export interface SeedDemoOptions {
@@ -243,6 +243,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
       endDate: Date;
       monthlyRentCents: number;
       billingDay: number;
+      paymentFrequencyMonths: number;
       vatEnabled: boolean;
       withholdingRateBps: number;
       status: 'ACTIVE' | 'ENDED' | 'TERMINATED';
@@ -300,7 +301,17 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
         templates.push(tpl);
       }
 
-      const billingDays = [1, 5, 10, 15, 20];
+      const relativeBillingDay = (offsetDays: number): number =>
+        new Date(
+          Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offsetDays),
+        ).getUTCDate();
+      const billingDays = [
+        relativeBillingDay(0),
+        relativeBillingDay(2),
+        relativeBillingDay(6),
+        15,
+        25,
+      ];
 
       for (const [rIdx, rPrint] of bPrint.rooms.entries()) {
         const room = await prisma.room.create({
@@ -392,6 +403,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
             endDate: isTerminated ? (histLease.terminatedAt ?? histEnd) : histEnd,
             monthlyRentCents: histLease.monthlyRentCents,
             billingDay: histLease.billingDay,
+            paymentFrequencyMonths: 1,
             vatEnabled: histLease.vatEnabled,
             withholdingRateBps: histLease.withholdingRateBps,
             status: isTerminated ? 'TERMINATED' : 'ENDED',
@@ -439,6 +451,17 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
 
         // Give one residential suite custom VAT override so mixed lease tax configs exist in demo
         const customVatOverride = bIdx === 2 && rIdx === 1 ? true : bPrint.defaultVatEnabled;
+        const paymentFrequencyMonths = [1, 3, 1, 6, 3, 1][(tenantCursor + bIdx) % 6]!;
+        const leaseBillingDay = billingDays[(rIdx + bIdx) % billingDays.length]!;
+        // Align startDate day-of-month with leaseBillingDay so 10-day reminders hit current cycles cleanly
+        startDate.setUTCDate(
+          Math.min(
+            leaseBillingDay,
+            new Date(
+              Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth() + 1, 0),
+            ).getUTCDate(),
+          ),
+        );
 
         const activeLease = await prisma.lease.create({
           data: {
@@ -449,7 +472,8 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
             endDate,
             monthlyRentCents: rPrint.monthlyRateCents,
             depositCents: rPrint.monthlyRateCents,
-            billingDay: billingDays[(rIdx + bIdx) % billingDays.length]!,
+            billingDay: leaseBillingDay,
+            paymentFrequencyMonths,
             vatEnabled: customVatOverride,
             withholdingRateBps: bPrint.defaultWithholdingRateBps,
             status: 'ACTIVE',
@@ -485,6 +509,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
           endDate: activeLease.endDate,
           monthlyRentCents: activeLease.monthlyRentCents,
           billingDay: activeLease.billingDay,
+          paymentFrequencyMonths: activeLease.paymentFrequencyMonths,
           vatEnabled: activeLease.vatEnabled,
           withholdingRateBps: activeLease.withholdingRateBps,
           status: 'ACTIVE',
@@ -501,211 +526,105 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
       }
     }
 
-    // 3. Simulate 24 Months of Billing, Itemized Lines, Payments, Late Fees, Reversals & Expenses
+    // 3. Seed Full Upfront Invoice Schedules for Every Lease + Payments & Expenses
     let paymentSeq = 1;
     let expenseSeq = 1;
+    const tenDaysFromNow = daysBefore(now, -10, 23);
+    const sixtyDaysAgo = daysBefore(now, 60, 0);
 
-    for (let mOffset = MONTHS_HISTORY - 1; mOffset >= 0; mOffset -= 1) {
-      const pStart = monthStartUtc(now, mOffset);
-      const pEnd = monthEndUtc(now, mOffset);
-      const periodMonth = toPeriodMonth(pStart);
+    for (const ctx of leaseContexts) {
+      const schedule = buildLeaseInvoiceSchedule({
+        startDate: ctx.startDate,
+        endDate: ctx.endDate,
+        paymentFrequencyMonths: ctx.paymentFrequencyMonths,
+        billingDay: ctx.billingDay,
+        monthlyRentCents: ctx.monthlyRentCents,
+        vatEnabled: ctx.vatEnabled,
+        withholdingRateBps: ctx.withholdingRateBps,
+        roomSizeSqm: ctx.roomSizeSqm ?? 50,
+        utilities: ctx.configs.map((cfg) => ({
+          id: cfg.id,
+          name: cfg.name,
+          lineType: cfg.lineType,
+          billingMode: cfg.billingMode,
+          fixedAmountCents: cfg.fixedAmountCents,
+          unitRateCents: cfg.unitRateCents,
+          isEnabled: true,
+        })),
+      });
 
-      // Generate charges inside a fast per-month transaction
       await prisma.$transaction(async (tx) => {
-        for (const ctx of leaseContexts) {
-          if (ctx.startDate > pEnd || ctx.endDate < pStart) {
-            continue;
-          }
+        for (const [invIdx, inv] of schedule.entries()) {
+          const rawDueDate = new Date(inv.dueDate);
+          const isFutureScheduled = rawDueDate > now;
+          const isWithin10Days = rawDueDate >= now && rawDueDate <= tenDaysFromNow;
+          const isRecentWindow = rawDueDate >= sixtyDaysAgo && rawDueDate <= now;
+          const chargeCreatedAt = ctx.startDate < now ? ctx.startDate : now;
 
-          const rawDueDate = clampDayInPeriod(periodMonth, ctx.billingDay, 12);
-          const chargeCreatedAt =
-            mOffset === 0
-              ? dateInCurrentMonth(now, ctx.leaseIdx, 8)
-              : clampDayInPeriod(periodMonth, Math.max(1, ctx.billingDay - 2), 9);
-
-          const baseRentCents = ctx.monthlyRentCents;
-          const vatRateBps = ctx.vatEnabled ? VAT_RATE_BPS : 0;
-          const withholdingRateBps = ctx.withholdingRateBps;
-          const vatCents = Math.round((baseRentCents * vatRateBps) / 10000);
-          const withholdingCents = Math.round((baseRentCents * withholdingRateBps) / 10000);
-
-          const lineItemsData: Array<{
-            leaseUtilityConfigId?: string;
-            lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE' | 'LATE_FEE';
-            label: string;
-            quantity?: number;
-            previousReading?: number;
-            currentReading?: number;
-            unitRateCents?: number;
-            amountCents: number;
-            notes?: string;
-            createdAt: Date;
-          }> = [
-            {
-              lineType: 'BASE_RENT',
-              label: 'Base Monthly Rent',
-              amountCents: baseRentCents,
-              createdAt: chargeCreatedAt,
-            },
-          ];
-
-          for (const cfg of ctx.configs) {
-            if (cfg.billingMode === 'FIXED' && cfg.fixedAmountCents > 0) {
-              lineItemsData.push({
-                leaseUtilityConfigId: cfg.id,
-                lineType: cfg.lineType,
-                label: cfg.name,
-                amountCents: cfg.fixedAmountCents,
-                createdAt: chargeCreatedAt,
-              });
-            } else if (cfg.billingMode === 'PER_SQM' && cfg.unitRateCents > 0) {
-              const areaSqm = ctx.roomSizeSqm ?? 50;
-              const areaAmountCents = Math.round(areaSqm * cfg.unitRateCents);
-              if (areaAmountCents > 0) {
-                lineItemsData.push({
-                  leaseUtilityConfigId: cfg.id,
-                  lineType: cfg.lineType,
-                  label: cfg.name,
-                  quantity: areaSqm,
-                  unitRateCents: cfg.unitRateCents,
-                  amountCents: areaAmountCents,
-                  createdAt: chargeCreatedAt,
-                });
-              }
-            }
-          }
-
-          // Determine historical payment & late-fee outcome
-          const isOverdueMonth = mOffset === 1 || mOffset === 2;
-          const mod = (ctx.leaseIdx + mOffset) % 10;
-
-          let lateFeeCents = 0;
-          let lateFeeDecision: 'PENDING' | 'APPLIED' | 'SKIPPED' = 'PENDING';
-          let lateFeeDecisionAt: Date | null = null;
-          let lateFeeNote: string | null = null;
-          let paymentPlan: 'FULL' | 'PARTIAL' | 'UNPAID' | 'REVERSED';
-
-          if (mOffset === 0) {
-            // Current month: half already paid cleanly (many inside last 14 days!), some open/pending
-            if (ctx.leaseIdx % 2 === 0) {
-              paymentPlan = 'FULL';
-            } else if (ctx.leaseIdx % 5 === 1) {
-              paymentPlan = 'PARTIAL';
-            } else {
-              paymentPlan = 'UNPAID';
-            }
-          } else if (isOverdueMonth) {
-            // Last 2 months: create clear mix of paid, applied late fee, skipped late fee, & PENDING overdue prompts!
-            if (mod === 0 || mod === 1) {
-              paymentPlan = 'UNPAID';
-              lateFeeDecision = 'PENDING';
-            } else if (mod === 2) {
-              paymentPlan = 'PARTIAL';
-              lateFeeDecision = 'PENDING';
-            } else if (mod === 3) {
-              paymentPlan = 'PARTIAL';
-              lateFeeCents = 50_000; // 500 ETB manual fee applied by Admin
-              lateFeeDecision = 'APPLIED';
-              lateFeeDecisionAt = daysBefore(now, 3 + mOffset, 14);
-              lateFeeNote = 'Late fee approved after 10-day grace notice';
-            } else if (mod === 4) {
-              paymentPlan = 'UNPAID';
-              lateFeeDecision = 'SKIPPED';
-              lateFeeDecisionAt = daysBefore(now, 2 + mOffset, 15);
-              lateFeeNote = 'Written payment extension approved by management';
-            } else {
-              paymentPlan = 'FULL';
-            }
+          let paymentPlan: 'FULL' | 'UNPAID' | 'REVERSED';
+          if (ctx.status !== 'ACTIVE') {
+            paymentPlan = 'FULL';
+          } else if (isFutureScheduled || isWithin10Days) {
+            paymentPlan = 'UNPAID';
+          } else if (isRecentWindow) {
+            // Keep selected recent invoices unpaid so overdue aging balances are populated, pay the rest
+            const mod = (ctx.leaseIdx + invIdx) % 5;
+            paymentPlan = mod === 0 || mod === 1 ? 'UNPAID' : 'FULL';
+          } else if (invIdx === 2 && ctx.leaseIdx % 7 === 0) {
+            paymentPlan = 'REVERSED';
           } else {
-            // Older settled months (3..23 months ago): occasionally applied/skipped a past late fee before settlement
-            if (ctx.leaseIdx % 7 === 0 && mOffset === 4) {
-              lateFeeCents = 40_000;
-              lateFeeDecision = 'APPLIED';
-              lateFeeDecisionAt = clampDayInPeriod(periodMonth, 25, 14);
-              lateFeeNote = 'Overdue administrative penalty';
-            } else if (ctx.leaseIdx % 9 === 0 && mOffset === 6) {
-              lateFeeDecision = 'SKIPPED';
-              lateFeeDecisionAt = clampDayInPeriod(periodMonth, 24, 14);
-              lateFeeNote = 'Grace period granted';
-            }
-            if (mOffset === 3 && ctx.leaseIdx % 11 === 0) {
-              paymentPlan = 'REVERSED';
-            } else {
-              paymentPlan = 'FULL';
-            }
+            paymentPlan = 'FULL';
           }
 
-          if (lateFeeCents > 0) {
-            lineItemsData.push({
-              lineType: 'LATE_FEE',
-              label: lateFeeNote ? `Late Fee — ${lateFeeNote}` : 'Late Fee',
-              amountCents: lateFeeCents,
-              createdAt: lateFeeDecisionAt ?? chargeCreatedAt,
-            });
-          }
-
-          const utilitiesTotalCents = lineItemsData
-            .filter((item) => item.lineType === 'UTILITY' || item.lineType === 'SERVICE_FEE')
-            .reduce((sum, item) => sum + item.amountCents, 0);
-
-          const amountCents = Math.max(
-            0,
-            baseRentCents + vatCents - withholdingCents + utilitiesTotalCents + lateFeeCents,
-          );
-
-          // For forced overdue showcase rows in mOffset 1-2, guarantee dueDate < now
-          const effectiveDueDate =
-            rawDueDate >= now && mOffset > 0 ? daysBefore(now, 5 + mOffset * 15, 12) : rawDueDate;
-
-          let chargeStatus: 'OPEN' | 'PARTIAL' | 'PAID' = 'OPEN';
-          if (paymentPlan === 'FULL') {
-            chargeStatus = 'PAID';
-          } else if (paymentPlan === 'PARTIAL') {
-            chargeStatus = 'PARTIAL';
-          }
-
+          const chargeStatus: 'OPEN' | 'PAID' = paymentPlan === 'FULL' ? 'PAID' : 'OPEN';
           const charge = await tx.rentCharge.create({
             data: {
               leaseId: ctx.leaseId,
-              periodMonth,
-              dueDate: effectiveDueDate,
-              baseRentCents,
-              utilitiesTotalCents,
-              lateFeeCents,
-              vatRateBps,
-              vatCents,
-              withholdingRateBps,
-              withholdingCents,
-              amountCents,
+              periodMonth: inv.periodMonth,
+              periodStartDate: new Date(inv.periodStartDate),
+              periodEndDate: new Date(inv.periodEndDate),
+              cycleMonths: inv.cycleMonths,
+              dueDate: rawDueDate,
+              baseRentCents: inv.baseRentCents,
+              utilitiesTotalCents: inv.utilitiesTotalCents,
+              vatRateBps: inv.vatRateBps,
+              vatCents: inv.vatCents,
+              withholdingRateBps: inv.withholdingRateBps,
+              withholdingCents: inv.withholdingCents,
+              amountCents: inv.amountCents,
               status: chargeStatus,
-              lateFeeDecision,
-              lateFeeDecisionAt,
-              lateFeeNote,
               createdAt: chargeCreatedAt,
-              lineItems: { create: lineItemsData },
+              lineItems: {
+                create: inv.lineItems.map((line) => ({
+                  leaseUtilityConfigId: line.leaseUtilityConfigId,
+                  lineType: line.lineType,
+                  label: line.label,
+                  quantity: line.quantity,
+                  unitRateCents: line.unitRateCents,
+                  amountCents: line.amountCents,
+                  notes: line.notes,
+                  createdAt: chargeCreatedAt,
+                })),
+              },
             },
           });
           chargesCreated += 1;
 
-          // Create ledger PaymentEntry records cleanly
           const payMethod =
-            PAYMENT_METHODS_ROTATION[(ctx.leaseIdx + mOffset) % PAYMENT_METHODS_ROTATION.length]!;
-          const recorderId = actorIds[(ctx.leaseIdx + mOffset) % actorIds.length]!;
+            PAYMENT_METHODS_ROTATION[(ctx.leaseIdx + invIdx) % PAYMENT_METHODS_ROTATION.length]!;
+          const recorderId = actorIds[(ctx.leaseIdx + invIdx) % actorIds.length]!;
 
-          if (paymentPlan === 'FULL' || paymentPlan === 'PARTIAL') {
-            const paidAmountCents =
-              paymentPlan === 'FULL' ? amountCents : Math.round(amountCents * 0.5);
-            const defaultPaidAt =
-              mOffset === 0
+          if (paymentPlan === 'FULL') {
+            const candidatePaidAt =
+              rawDueDate.getUTCMonth() === now.getUTCMonth() &&
+              rawDueDate.getUTCFullYear() === now.getUTCFullYear()
                 ? dateInCurrentMonth(now, ctx.leaseIdx + 1, 9 + (ctx.leaseIdx % 4))
-                : mOffset === 1 && ctx.leaseIdx % 3 === 0
-                  ? clampDayInPeriod(periodMonth, 20 + (ctx.leaseIdx % 8), 13)
-                  : clampDayInPeriod(
-                      periodMonth,
-                      Math.min(27, ctx.billingDay + ((ctx.leaseIdx % 4) + 1)),
-                      14,
-                    );
-            const safePaidAt = defaultPaidAt > now ? now : defaultPaidAt;
+                : clampDayInPeriod(
+                    inv.periodMonth,
+                    Math.min(27, ctx.billingDay + ((ctx.leaseIdx % 4) + 1)),
+                    14,
+                  );
+            const safePaidAt = candidatePaidAt > now ? now : candidatePaidAt;
 
             await tx.paymentEntry.create({
               data: {
@@ -713,12 +632,12 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
                 entryType: 'PAYMENT',
                 leaseId: ctx.leaseId,
                 chargeId: charge.id,
-                amountCents: paidAmountCents,
+                amountCents: inv.amountCents,
                 paymentMethod: payMethod,
                 referenceNumber:
                   payMethod === 'CASH'
                     ? null
-                    : `TXN-${periodMonth.replace('-', '')}-${String(paymentSeq).padStart(4, '0')}`,
+                    : `TXN-${inv.periodMonth.replace('-', '')}-${String(paymentSeq).padStart(4, '0')}`,
                 paidAt: safePaidAt,
                 recordedByUserId: recorderId,
                 createdAt: safePaidAt,
@@ -726,42 +645,52 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
             });
             paymentsCreated += 1;
           } else if (paymentPlan === 'REVERSED') {
-            const paidAt = clampDayInPeriod(periodMonth, Math.min(25, ctx.billingDay + 2), 11);
-            const revAt = clampDayInPeriod(periodMonth, Math.min(27, ctx.billingDay + 4), 15);
+            const paidAt = clampDayInPeriod(inv.periodMonth, Math.min(25, ctx.billingDay + 2), 11);
+            const revAt = clampDayInPeriod(inv.periodMonth, Math.min(27, ctx.billingDay + 4), 15);
+            const safePaidAt = paidAt > now ? now : paidAt;
+            const safeRevAt = revAt > now ? now : revAt;
+
             const orig = await tx.paymentEntry.create({
               data: {
-                entryNumber: makeCode('PAY', paidAt, paymentSeq++),
+                entryNumber: makeCode('PAY', safePaidAt, paymentSeq++),
                 entryType: 'PAYMENT',
                 leaseId: ctx.leaseId,
                 chargeId: charge.id,
-                amountCents,
+                amountCents: inv.amountCents,
                 paymentMethod: 'BANK_TRANSFER',
-                referenceNumber: `DUP-${periodMonth.replace('-', '')}`,
-                paidAt,
+                referenceNumber: `DUP-${inv.periodMonth.replace('-', '')}`,
+                paidAt: safePaidAt,
                 recordedByUserId: staffUser.id,
-                createdAt: paidAt,
+                createdAt: safePaidAt,
               },
             });
             await tx.paymentEntry.create({
               data: {
-                entryNumber: makeCode('REV', revAt, paymentSeq++),
+                entryNumber: makeCode('REV', safeRevAt, paymentSeq++),
                 entryType: 'REVERSAL',
                 leaseId: ctx.leaseId,
                 chargeId: charge.id,
                 relatedEntryId: orig.id,
-                amountCents: -amountCents,
+                amountCents: -inv.amountCents,
                 paymentMethod: 'BANK_TRANSFER',
-                paidAt: revAt,
-                reason: 'Duplicate bank slip entry reversed by Accountant',
+                paidAt: safeRevAt,
+                reason: 'Duplicate bank slip entry reversed',
                 recordedByUserId: accountantUser.id,
-                createdAt: revAt,
+                createdAt: safeRevAt,
               },
             });
             paymentsCreated += 2;
           }
         }
+      });
+    }
 
-        // Seed 1-2 realistic expenses per building per month
+    // Seed 1-2 realistic expenses per building per month across 24-month history
+    for (let mOffset = MONTHS_HISTORY - 1; mOffset >= 0; mOffset -= 1) {
+      const pStart = monthStartUtc(now, mOffset);
+      const periodMonth = toPeriodMonth(pStart);
+
+      await prisma.$transaction(async (tx) => {
         for (const [bIdx, b] of seededBuildings.entries()) {
           const countForBuilding = mOffset <= 1 ? 2 : 1;
           for (let eIdx = 0; eIdx < countForBuilding; eIdx += 1) {
@@ -839,11 +768,11 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
           metadata: JSON.stringify({ username: 'admin', demoSeed: true }),
         },
         {
-          action: 'FINANCE_GENERATE_CHARGES',
-          entityType: 'RentCharge',
-          userId: accountantUser.id,
+          action: 'LEASE_CREATE',
+          entityType: 'Lease',
+          userId: adminUser.id,
           occurredAt: daysBefore(now, 2, 9),
-          metadata: JSON.stringify({ periodMonth: toPeriodMonth(now), createdCount: 32 }),
+          metadata: JSON.stringify({ leaseCount: leasesCreated, scheduledCharges: chargesCreated }),
         },
         {
           action: 'PAYMENT_RECORD',
@@ -851,13 +780,6 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
           userId: staffUser.id,
           occurredAt: daysBefore(now, 3, 14),
           metadata: JSON.stringify({ channel: 'BANK_TRANSFER' }),
-        },
-        {
-          action: 'CHARGE_LATE_FEE_APPLY',
-          entityType: 'RentCharge',
-          userId: adminUser.id,
-          occurredAt: daysBefore(now, 4, 14),
-          metadata: JSON.stringify({ amountCents: 50_000 }),
         },
       ];
 
@@ -888,9 +810,9 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
           {
             channel: 'IN_APP',
             recipient: 'admin',
-            subject: 'Overdue Invoices Pending Late Fee Review',
+            subject: 'Upcoming Scheduled Rent & Utility Payments',
             message:
-              'Overdue unpaid invoices require explicit Admin decision to apply or skip fees.',
+              'Scheduled rent & utility invoices due within the next 10 days are ready for collection.',
             status: 'SENT',
             createdAt: daysBefore(now, 1, 9),
           },

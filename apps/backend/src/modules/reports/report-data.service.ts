@@ -22,10 +22,11 @@ import type { ReportFilterInput } from '@rent/shared-validation';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import type { SampleReportData } from '../../services/report-document.types.js';
 import { computeOverdueDaysAndBucket } from '../../services/report-scope-formatter.js';
+import { getEndOfUtcDay } from '../leases/lease-charges.helper.js';
 
 export interface LeaseNoticeUtilityItem {
   name: string;
-  lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE' | 'LATE_FEE';
+  lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE';
   billingMode: 'FIXED' | 'PER_SQM';
   fixedAmountCents: number;
   unitLabel: string | null;
@@ -59,6 +60,7 @@ export interface LeaseNoticeData {
   initialMonthlyRentCents?: number;
   depositCents: number;
   billingDay: number;
+  paymentFrequencyMonths?: number;
   vatEnabled: boolean;
   withholdingRateBps: number;
   utilities: LeaseNoticeUtilityItem[];
@@ -396,7 +398,6 @@ export class ReportDataService {
       let vatCents = 0;
       let withholdingCents = 0;
       let utilitiesTotalCents = 0;
-      let lateFeeCents = 0;
       let billedCents = 0;
       let collectedCents = 0;
 
@@ -437,7 +438,6 @@ export class ReportDataService {
             vatCents += charge.vatCents;
             withholdingCents += charge.withholdingCents;
             utilitiesTotalCents += charge.utilitiesTotalCents;
-            lateFeeCents += charge.lateFeeCents;
             billedCents += charge.amountCents;
 
             const chargePaid = charge.payments.reduce((sum, p) => sum + p.amountCents, 0);
@@ -485,7 +485,6 @@ export class ReportDataService {
         vatCents,
         withholdingCents,
         utilitiesTotalCents,
-        lateFeeCents,
         billedCents,
         collectedCents,
         outstandingCents: Math.max(0, billedCents - collectedCents),
@@ -538,11 +537,14 @@ export class ReportDataService {
     }
 
     const rawStatementEvents: RawStatementEvent[] = [];
+    const endOfToday = getEndOfUtcDay(now);
 
     for (const lease of matchingLeases) {
-      const totalChargedAll = lease.charges.reduce((sum, c) => sum + c.amountCents, 0);
+      const totalChargedDueOrPaid = lease.charges
+        .filter((c) => c.dueDate <= endOfToday || c.status === 'PAID')
+        .reduce((sum, c) => sum + c.amountCents, 0);
       const totalPaidAll = lease.payments.reduce((sum, p) => sum + p.amountCents, 0);
-      const balanceCents = totalChargedAll - totalPaidAll;
+      const balanceCents = totalChargedDueOrPaid - totalPaidAll;
 
       const firstRenewal = lease.renewals[0];
       const initialMonthlyRentCents =
@@ -599,7 +601,7 @@ export class ReportDataService {
           vatEnabled: lease.vatEnabled,
           withholdingRateBps: lease.withholdingRateBps,
           utilityCount: lease.utilities.length,
-          totalBilledCents: totalChargedAll,
+          totalBilledCents: totalChargedDueOrPaid,
           totalPaidCents: totalPaidAll,
           balanceCents,
         });
@@ -650,6 +652,7 @@ export class ReportDataService {
         invoiceTaxDetails.push({
           chargeId: charge.id,
           periodMonth: charge.periodMonth,
+          cycleMonths: charge.cycleMonths,
           dueDate: charge.dueDate.toISOString(),
           buildingId: lease.room.buildingId,
           buildingCode: lease.room.building.code,
@@ -667,12 +670,10 @@ export class ReportDataService {
           withholdingRateBps: charge.withholdingRateBps,
           withholdingCents: charge.withholdingCents,
           utilitiesTotalCents: charge.utilitiesTotalCents,
-          lateFeeCents: charge.lateFeeCents,
           amountCents: charge.amountCents,
           paidCents: boundedPaid,
           outstandingCents: Math.max(0, charge.amountCents - boundedPaid),
           status: charge.status,
-          lateFeeDecision: charge.lateFeeDecision,
         });
 
         rawStatementEvents.push({
@@ -852,7 +853,6 @@ export class ReportDataService {
     const totalBaseRentCents = invoiceTaxDetails.reduce((s, r) => s + r.baseRentCents, 0);
     const totalVatCents = invoiceTaxDetails.reduce((s, r) => s + r.vatCents, 0);
     const totalWithholdingCents = invoiceTaxDetails.reduce((s, r) => s + r.withholdingCents, 0);
-    const totalLateFeesCents = invoiceTaxDetails.reduce((s, r) => s + r.lateFeeCents, 0);
     const totalBilledCents = invoiceTaxDetails.reduce((s, r) => s + r.amountCents, 0);
     const totalCollectedCents = invoiceTaxDetails.reduce((s, r) => s + r.paidCents, 0);
     const totalOutstandingCents = invoiceTaxDetails.reduce((s, r) => s + r.outstandingCents, 0);
@@ -864,7 +864,6 @@ export class ReportDataService {
       totalVatCents,
       totalWithholdingCents,
       totalUtilitiesCents,
-      totalLateFeesCents,
       totalBilledCents,
       totalCollectedCents,
       totalOutstandingCents,
@@ -938,7 +937,10 @@ export class ReportDataService {
     }
 
     const now = new Date();
-    const totalChargedCents = lease.charges.reduce((s, c) => s + c.amountCents, 0);
+    const endOfToday = getEndOfUtcDay(now);
+    const totalChargedCents = lease.charges
+      .filter((c) => c.dueDate <= endOfToday || c.status === 'PAID')
+      .reduce((s, c) => s + c.amountCents, 0);
     const totalPaidCents = lease.payments.reduce((s, p) => s + p.amountCents, 0);
 
     const overdueCharges = lease.charges
@@ -986,6 +988,7 @@ export class ReportDataService {
         lease.renewals[0]?.previousMonthlyRentCents ?? lease.monthlyRentCents,
       depositCents: lease.depositCents,
       billingDay: lease.billingDay,
+      paymentFrequencyMonths: lease.paymentFrequencyMonths,
       vatEnabled: lease.vatEnabled,
       withholdingRateBps: lease.withholdingRateBps,
       utilities: lease.utilities.map((u) => ({
@@ -1003,6 +1006,8 @@ export class ReportDataService {
         newEndDate: r.newEndDate.toISOString(),
         previousMonthlyRentCents: r.previousMonthlyRentCents,
         newMonthlyRentCents: r.newMonthlyRentCents,
+        previousPaymentFrequencyMonths: r.previousPaymentFrequencyMonths,
+        newPaymentFrequencyMonths: r.newPaymentFrequencyMonths,
         rentChangeCents: r.newMonthlyRentCents - r.previousMonthlyRentCents,
         notes: r.notes,
         performedByUserId: r.performedByUserId,

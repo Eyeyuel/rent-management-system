@@ -1,39 +1,129 @@
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
-import { Box, Button, Chip, Divider, Grid, Paper, Stack, Typography } from '@mui/material';
-import type { LeaseRecord } from '@rent/shared-types';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Divider,
+  Grid,
+  Paper,
+  Skeleton,
+  Stack,
+  Typography,
+} from '@mui/material';
+import type { AppLanguage, LeaseRecord, RentChargeRecord } from '@rent/shared-types';
 import { formatDualCalendarDate } from '@rent/shared-utils';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppDrawer, StatusChip } from '../../components/index.ts';
 import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
+import { financeService } from '../../services/finance.service.ts';
+import { queryKeys } from '../../services/query-keys.ts';
 import { useAppStore } from '../../stores/app-store.ts';
 
 interface LeaseDetailsDrawerProps {
+  open?: boolean;
   lease: LeaseRecord | null;
+  loading?: boolean;
+  errorMessage?: string | null;
   canManage: boolean;
   onClose: () => void;
+  onRetry?: () => void;
   onRenew: (lease: LeaseRecord) => void;
   onEditBilling: (lease: LeaseRecord) => void;
   onExportWord: (lease: LeaseRecord) => void;
+  onPayCharge?: (charge: RentChargeRecord) => void;
 }
 
 export function LeaseDetailsDrawer({
+  open,
   lease,
+  loading = false,
+  errorMessage = null,
   canManage,
   onClose,
+  onRetry,
   onRenew,
   onEditBilling,
   onExportWord,
+  onPayCharge,
 }: LeaseDetailsDrawerProps) {
-  const { t } = useTranslation(['tenants', 'buildings', 'common']);
+  const { t, i18n } = useTranslation(['tenants', 'buildings', 'common']);
   const language = useAppStore((s) => s.language);
+  const dualLocale: AppLanguage =
+    i18n.language === 'am' || i18n.language === 'ti' ? i18n.language : 'en';
   const formatMoney = useFormatMoney();
+  const [{ startOfTodayMs, endOfTodayMs }] = useState(() => {
+    const now = new Date();
+    return {
+      startOfTodayMs: Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate(),
+        0,
+        0,
+        0,
+        0,
+      ),
+      endOfTodayMs: Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate(),
+        23,
+        59,
+        59,
+        999,
+      ),
+    };
+  });
 
-  if (!lease) {
+  const chargesQuery = useQuery({
+    queryKey: [...queryKeys.financeCharges(lease?.buildingId), 'lease', lease?.id ?? ''],
+    queryFn: () => financeService.listCharges({ leaseId: lease!.id, page: 1, pageSize: 100 }),
+    enabled: Boolean(lease?.id),
+  });
+
+  const isOpen = open ?? Boolean(lease);
+
+  if (!isOpen) {
     return (
       <AppDrawer open={false} title="" onClose={onClose}>
         {null}
+      </AppDrawer>
+    );
+  }
+
+  if (!lease) {
+    return (
+      <AppDrawer
+        open
+        width={520}
+        title={errorMessage ? t('tenants:drawer.loadError') : t('tenants:drawer.loadingTitle')}
+        onClose={onClose}
+      >
+        {loading ? (
+          <Stack spacing={2}>
+            <Skeleton variant="rounded" height={64} />
+            <Skeleton variant="rounded" height={120} />
+            <Skeleton variant="rounded" height={160} />
+          </Stack>
+        ) : (
+          <Alert
+            severity="error"
+            action={
+              onRetry ? (
+                <Button color="inherit" size="small" onClick={onRetry}>
+                  {t('common:actions.retry')}
+                </Button>
+              ) : undefined
+            }
+          >
+            {errorMessage || t('tenants:drawer.loadError')}
+          </Alert>
+        )}
       </AppDrawer>
     );
   }
@@ -242,6 +332,14 @@ export function LeaseDetailsDrawer({
             <Chip
               size="small"
               variant="outlined"
+              color="primary"
+              label={t('tenants:drawer.paymentCycleBadge', {
+                months: lease.paymentFrequencyMonths,
+              })}
+            />
+            <Chip
+              size="small"
+              variant="outlined"
               label={t('tenants:drawer.billingDayBadge', { day: lease.billingDay })}
             />
             {lease.depositCents > 0 ? (
@@ -267,6 +365,89 @@ export function LeaseDetailsDrawer({
               ))}
             </Stack>
           ) : null}
+        </Stack>
+
+        <Divider />
+
+        <Stack spacing={1}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+            {t('tenants:drawer.invoiceScheduleTitle', {
+              count: chargesQuery.data?.items.length ?? 0,
+            })}
+          </Typography>
+          {chargesQuery.isLoading ? (
+            <Skeleton variant="rounded" height={84} />
+          ) : (chargesQuery.data?.items.length ?? 0) === 0 ? (
+            <Typography variant="body2" color="text.secondary">
+              {t('tenants:drawer.noInvoicesYet')}
+            </Typography>
+          ) : (
+            <Stack spacing={0.75} sx={{ maxHeight: 260, overflowY: 'auto', pr: 0.5 }}>
+              {(chargesQuery.data?.items ?? []).map((ch) => {
+                const dueMs = new Date(ch.dueDate).getTime();
+                const dueDual = formatDualCalendarDate(ch.dueDate, dualLocale);
+                const coverageText =
+                  ch.periodStartDate && ch.periodEndDate
+                    ? `${ch.periodStartDate.slice(0, 10)} → ${ch.periodEndDate.slice(0, 10)}`
+                    : ch.periodMonth;
+                return (
+                  <Paper key={ch.id} variant="outlined" sx={{ p: 1.25 }}>
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      sx={{ justifyContent: 'space-between', alignItems: 'center' }}
+                    >
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>
+                          {coverageText}
+                          {ch.cycleMonths > 1
+                            ? ` (${t('tenants:form.cycleMonthsChip', { months: ch.cycleMonths })})`
+                            : ''}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {dueDual.ec ? `${dueDual.gc} (${dueDual.ec})` : ch.dueDate.slice(0, 10)}
+                        </Typography>
+                      </Box>
+                      <Stack spacing={0.5} sx={{ alignItems: 'flex-end', flexShrink: 0 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                          {formatMoney(ch.amountCents)}
+                        </Typography>
+                        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+                          <StatusChip status={ch.status} />
+                          {ch.status === 'OPEN' && dueMs < startOfTodayMs ? (
+                            <Chip
+                              size="small"
+                              color="error"
+                              variant="outlined"
+                              label={t('tenants:drawer.overdueTag')}
+                            />
+                          ) : ch.status === 'OPEN' && dueMs <= endOfTodayMs ? (
+                            <Chip
+                              size="small"
+                              color="warning"
+                              variant="outlined"
+                              label={t('tenants:drawer.dueTodayTag')}
+                            />
+                          ) : ch.status === 'OPEN' && dueMs > endOfTodayMs ? (
+                            <Chip
+                              size="small"
+                              variant="outlined"
+                              label={t('tenants:drawer.scheduledTag')}
+                            />
+                          ) : null}
+                          {onPayCharge && ch.status === 'OPEN' && ch.outstandingCents > 0 ? (
+                            <Button size="small" variant="outlined" onClick={() => onPayCharge(ch)}>
+                              {t('common:actions.pay')}
+                            </Button>
+                          ) : null}
+                        </Stack>
+                      </Stack>
+                    </Stack>
+                  </Paper>
+                );
+              })}
+            </Stack>
+          )}
         </Stack>
 
         <Divider />

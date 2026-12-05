@@ -16,11 +16,11 @@ export const queryKeys = {
   tenants: (buildingId?: string | null) => ['tenants', buildingId ?? ''] as const,
   tenantDocuments: (tenantId?: string) => ['tenant-documents', tenantId] as const,
   leases: (buildingId?: string | null) => ['leases', buildingId ?? ''] as const,
+  leaseById: (id?: string | null) => ['lease-by-id', id ?? ''] as const,
   financeOverview: (buildingId?: string | null) => ['finance-overview', buildingId ?? ''] as const,
   financeCharges: (buildingId?: string | null) => ['finance-charges', buildingId ?? ''] as const,
-  monthlyBillingPreview: (periodMonth: string, buildingId?: string | null) =>
-    ['monthly-billing-preview', periodMonth, buildingId ?? ''] as const,
-  overduePrompts: (buildingId?: string | null) => ['overdue-prompts', buildingId ?? ''] as const,
+  upcomingReminders: (buildingId?: string | null, days = 10) =>
+    ['upcoming-reminders', buildingId ?? '', days] as const,
   financePayments: (buildingId?: string | null) => ['finance-payments', buildingId ?? ''] as const,
   financeExpenses: (buildingId?: string | null) => ['finance-expenses', buildingId ?? ''] as const,
   reportsOverview: (filters: ReportFilterInput) =>
@@ -56,6 +56,8 @@ export async function invalidateLeasingGraph(queryClient: QueryClient): Promise<
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ['tenants'] }),
     queryClient.invalidateQueries({ queryKey: ['leases'] }),
+    queryClient.invalidateQueries({ queryKey: ['lease-by-id'] }),
+    queryClient.invalidateQueries({ queryKey: ['upcoming-reminders'] }),
     invalidatePropertyGraph(queryClient),
   ]);
 }
@@ -65,10 +67,11 @@ export async function invalidateFinanceGraph(queryClient: QueryClient): Promise<
     queryClient.invalidateQueries({ queryKey: ['finance-overview'] }),
     queryClient.invalidateQueries({ queryKey: ['finance-charges'] }),
     queryClient.invalidateQueries({ queryKey: ['monthly-billing-preview'] }),
-    queryClient.invalidateQueries({ queryKey: ['overdue-prompts'] }),
+    queryClient.invalidateQueries({ queryKey: ['upcoming-reminders'] }),
     queryClient.invalidateQueries({ queryKey: ['finance-payments'] }),
     queryClient.invalidateQueries({ queryKey: ['finance-expenses'] }),
     queryClient.invalidateQueries({ queryKey: ['leases'] }),
+    queryClient.invalidateQueries({ queryKey: ['lease-by-id'] }),
     queryClient.invalidateQueries({ queryKey: ['building-dashboard'] }),
     queryClient.invalidateQueries({ queryKey: ['reports-overview'] }),
   ]);

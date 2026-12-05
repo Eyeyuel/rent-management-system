@@ -29,6 +29,14 @@ export function FinanceKpiStrip({ overview }: FinanceKpiStripProps) {
           label={t('kpi.outstandingBalance')}
           value={formatMoney(overview.totalOutstandingCents)}
           tone="warning"
+          caption={
+            overview.scheduledFutureCents > 0
+              ? t('kpi.scheduledFutureCaption', {
+                  amount: formatMoney(overview.scheduledFutureCents),
+                  count: overview.scheduledChargeCount,
+                })
+              : undefined
+          }
         />
       </Grid>
       <Grid size={{ xs: 12, sm: 6, md: 3 }}>

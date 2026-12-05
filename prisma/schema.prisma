@@ -28,7 +28,6 @@ enum LeaseStatus {
 
 enum ChargeStatus {
   OPEN
-  PARTIAL
   PAID
   VOID
 }
@@ -42,13 +41,6 @@ enum ChargeLineType {
   BASE_RENT
   UTILITY
   SERVICE_FEE
-  LATE_FEE
-}
-
-enum LateFeeDecisionStatus {
-  PENDING
-  APPLIED
-  SKIPPED
 }
 
 enum LedgerEntryType {
@@ -249,9 +241,10 @@ model Lease {
   startDate          DateTime
   endDate            DateTime
   monthlyRentCents   Int
-  depositCents       Int         @default(0)
-  billingDay         Int         @default(1)
-  vatEnabled         Boolean     @default(false)
+  depositCents           Int         @default(0)
+  billingDay             Int         @default(1)
+  paymentFrequencyMonths Int         @default(1)
+  vatEnabled             Boolean     @default(false)
   withholdingRateBps Int         @default(0)
   status             LeaseStatus @default(ACTIVE)
   notes              String?
@@ -274,13 +267,15 @@ model Lease {
 }
 
 model LeaseRenewal {
-  id                       String   @id @default(cuid())
-  leaseId                  String
-  previousEndDate          DateTime
-  newEndDate               DateTime
-  previousMonthlyRentCents Int
-  newMonthlyRentCents      Int
-  notes                    String?
+  id                             String   @id @default(cuid())
+  leaseId                        String
+  previousEndDate                DateTime
+  newEndDate                     DateTime
+  previousMonthlyRentCents       Int
+  newMonthlyRentCents            Int
+  previousPaymentFrequencyMonths Int      @default(1)
+  newPaymentFrequencyMonths      Int      @default(1)
+  notes                          String?
   performedByUserId        String?
   renewedAt                DateTime @default(now())
 
@@ -315,25 +310,24 @@ model LeaseUtilityConfig {
 }
 
 model RentCharge {
-  id                  String                @id @default(cuid())
+  id                  String       @id @default(cuid())
   leaseId             String
   periodMonth         String
+  periodStartDate     DateTime?
+  periodEndDate       DateTime?
+  cycleMonths         Int          @default(1)
   dueDate             DateTime
-  baseRentCents       Int                   @default(0)
-  utilitiesTotalCents Int                   @default(0)
-  lateFeeCents        Int                   @default(0)
-  vatRateBps          Int                   @default(0)
-  vatCents            Int                   @default(0)
-  withholdingRateBps  Int                   @default(0)
-  withholdingCents    Int                   @default(0)
+  baseRentCents       Int          @default(0)
+  utilitiesTotalCents Int          @default(0)
+  vatRateBps          Int          @default(0)
+  vatCents            Int          @default(0)
+  withholdingRateBps  Int          @default(0)
+  withholdingCents    Int          @default(0)
   amountCents         Int
-  status              ChargeStatus          @default(OPEN)
-  lateFeeDecision     LateFeeDecisionStatus @default(PENDING)
-  lateFeeDecisionAt   DateTime?
-  lateFeeNote         String?
+  status              ChargeStatus @default(OPEN)
   notes               String?
-  createdAt           DateTime              @default(now())
-  updatedAt           DateTime              @updatedAt
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
 
   lease     Lease            @relation(fields: [leaseId], references: [id], onDelete: Restrict)
   payments  PaymentEntry[]
@@ -343,7 +337,6 @@ model RentCharge {
   @@index([leaseId])
   @@index([dueDate])
   @@index([status])
-  @@index([lateFeeDecision])
 }
 
 model ChargeLineItem {

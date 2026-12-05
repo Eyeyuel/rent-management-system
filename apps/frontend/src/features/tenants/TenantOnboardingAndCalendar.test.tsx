@@ -15,6 +15,7 @@ import { vi } from 'vitest';
 import { AppProviders } from '../../app/AppProviders.tsx';
 import { DualCalendarDateField } from '../../components/index.ts';
 import { buildingsService } from '../../services/buildings.service.ts';
+import { financeService } from '../../services/finance.service.ts';
 import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
 import { LeaseDetailsDrawer } from './LeaseDetailsDrawer.tsx';
 import { LeaseFormDialog } from './LeaseFormDialog.tsx';
@@ -270,6 +271,7 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
       initialMonthlyRentCents: 1500000,
       depositCents: 0,
       billingDay: 1,
+      paymentFrequencyMonths: 1,
       vatEnabled: false,
       withholdingRateBps: 0,
       utilities: [],
@@ -281,6 +283,8 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
       totalChargedCents: 0,
       totalPaidCents: 0,
       balanceCents: 0,
+      scheduledChargeCount: 0,
+      scheduledFutureCents: 0,
       createdAt: '2026-12-03T10:00:00.000Z',
       updatedAt: '2026-12-03T10:00:00.000Z',
     });
@@ -425,7 +429,7 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
           tenantId: 't-2',
           roomId: 'r-1',
           monthlyRent: 15000,
-          billingDay: new Date().getDate(),
+          billingDay: 11,
           startDate: '2026-09-11',
           endDate: '2027-03-11',
           utilities: [
@@ -476,6 +480,7 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
       initialMonthlyRentCents: 2000000,
       depositCents: 0,
       billingDay: 31,
+      paymentFrequencyMonths: 1,
       vatEnabled: false,
       withholdingRateBps: 0,
       utilities: [],
@@ -487,6 +492,8 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
       totalChargedCents: 0,
       totalPaidCents: 0,
       balanceCents: 0,
+      scheduledChargeCount: 0,
+      scheduledFutureCents: 0,
       createdAt: '2026-12-04T10:00:00.000Z',
       updatedAt: '2026-12-04T10:00:00.000Z',
     });
@@ -584,6 +591,12 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
   });
 
   it('previews rent delta in LeaseRenewDialog with notes and renders timeline in LeaseDetailsDrawer', async () => {
+    vi.spyOn(financeService, 'listCharges').mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 100,
+    });
     const renewSpy = vi.spyOn(tenantsLeasesService, 'renewLease').mockResolvedValue({
       id: 'l-1',
       leaseNumber: 'LSE-2026-001',
@@ -601,6 +614,7 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
       initialMonthlyRentCents: 1500000,
       depositCents: 0,
       billingDay: 1,
+      paymentFrequencyMonths: 1,
       vatEnabled: true,
       withholdingRateBps: 0,
       utilities: [],
@@ -612,6 +626,8 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
           newEndDate: '2027-12-31T00:00:00.000Z',
           previousMonthlyRentCents: 1500000,
           newMonthlyRentCents: 2000000,
+          previousPaymentFrequencyMonths: 1,
+          newPaymentFrequencyMonths: 1,
           rentChangeCents: 500000,
           notes: 'Year 2 market adjustment',
           performedByUserId: 'u-1',
@@ -626,6 +642,8 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
       totalChargedCents: 3500000,
       totalPaidCents: 1500000,
       balanceCents: 2000000,
+      scheduledChargeCount: 0,
+      scheduledFutureCents: 0,
       createdAt: '2026-01-01T10:00:00.000Z',
       updatedAt: '2026-12-03T10:00:00.000Z',
     });
@@ -647,6 +665,7 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
       initialMonthlyRentCents: 1500000,
       depositCents: 0,
       billingDay: 1,
+      paymentFrequencyMonths: 1,
       vatEnabled: true,
       withholdingRateBps: 0,
       utilities: [],
@@ -658,6 +677,8 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
       totalChargedCents: 1500000,
       totalPaidCents: 1500000,
       balanceCents: 0,
+      scheduledChargeCount: 0,
+      scheduledFutureCents: 0,
       createdAt: '2026-01-01T10:00:00.000Z',
       updatedAt: '2026-01-01T10:00:00.000Z',
     };
@@ -686,6 +707,7 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
       expect(renewSpy).toHaveBeenCalledWith('l-1', {
         newEndDate: '2027-12-31',
         newMonthlyRent: 20000,
+        newPaymentFrequencyMonths: 1,
         notes: 'Year 2 market adjustment',
       });
     });

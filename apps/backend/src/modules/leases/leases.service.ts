@@ -21,11 +21,16 @@ import type {
 } from '@rent/shared-validation';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import {
+  createScheduledChargesForLease,
+  getEndOfUtcDay,
+  recalculateFutureOpenChargesForLease,
+} from './lease-charges.helper.js';
 
 const LEASE_RECORD_INCLUDE = {
   room: { include: { building: { select: { name: true } } } },
   tenant: { select: { fullName: true, phone: true } },
-  charges: { select: { amountCents: true, status: true } },
+  charges: { select: { amountCents: true, status: true, dueDate: true } },
   payments: { select: { amountCents: true } },
   utilities: { orderBy: { createdAt: 'asc' as const } },
   renewals: {
@@ -59,6 +64,7 @@ export class LeasesService {
     monthlyRentCents: number;
     depositCents: number;
     billingDay: number;
+    paymentFrequencyMonths: number;
     vatEnabled: boolean;
     withholdingRateBps: number;
     status: LeaseRecord['status'];
@@ -74,7 +80,7 @@ export class LeasesService {
       building: { name: string };
     };
     tenant: { fullName: string; phone: string };
-    charges: Array<{ amountCents: number; status: string }>;
+    charges: Array<{ amountCents: number; status: string; dueDate: Date }>;
     payments: Array<{ amountCents: number }>;
     utilities: Array<{
       id: string;
@@ -98,15 +104,23 @@ export class LeasesService {
       newEndDate: Date;
       previousMonthlyRentCents: number;
       newMonthlyRentCents: number;
+      previousPaymentFrequencyMonths: number;
+      newPaymentFrequencyMonths: number;
       notes: string | null;
       performedByUserId: string | null;
       performedBy: { fullName: string; username: string } | null;
       renewedAt: Date;
     }>;
   }): LeaseRecord {
-    const totalChargedCents = row.charges
-      .filter((c) => c.status !== 'VOID')
-      .reduce((sum, c) => sum + c.amountCents, 0);
+    const endOfToday = getEndOfUtcDay(new Date());
+    const dueOrPaidCharges = row.charges.filter(
+      (c) => c.status !== 'VOID' && (c.dueDate <= endOfToday || c.status === 'PAID'),
+    );
+    const futureScheduledCharges = row.charges.filter(
+      (c) => c.status === 'OPEN' && c.dueDate > endOfToday,
+    );
+    const totalChargedCents = dueOrPaidCharges.reduce((sum, c) => sum + c.amountCents, 0);
+    const scheduledFutureCents = futureScheduledCharges.reduce((sum, c) => sum + c.amountCents, 0);
     const totalPaidCents = row.payments.reduce((sum, p) => sum + p.amountCents, 0);
     const firstRenewal = row.renewals[0];
     const renewals: LeaseRenewalRecord[] = row.renewals.map((r) => ({
@@ -116,6 +130,8 @@ export class LeasesService {
       newEndDate: r.newEndDate.toISOString(),
       previousMonthlyRentCents: r.previousMonthlyRentCents,
       newMonthlyRentCents: r.newMonthlyRentCents,
+      previousPaymentFrequencyMonths: r.previousPaymentFrequencyMonths,
+      newPaymentFrequencyMonths: r.newPaymentFrequencyMonths,
       rentChangeCents: r.newMonthlyRentCents - r.previousMonthlyRentCents,
       notes: r.notes,
       performedByUserId: r.performedByUserId,
@@ -141,6 +157,7 @@ export class LeasesService {
       initialMonthlyRentCents: firstRenewal?.previousMonthlyRentCents ?? row.monthlyRentCents,
       depositCents: row.depositCents,
       billingDay: row.billingDay,
+      paymentFrequencyMonths: row.paymentFrequencyMonths,
       vatEnabled: row.vatEnabled,
       withholdingRateBps: row.withholdingRateBps,
       utilities: row.utilities.map((u) => ({
@@ -166,6 +183,8 @@ export class LeasesService {
       totalChargedCents,
       totalPaidCents,
       balanceCents: totalChargedCents - totalPaidCents,
+      scheduledChargeCount: futureScheduledCharges.length,
+      scheduledFutureCents,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -212,6 +231,17 @@ export class LeasesService {
       page: query.page,
       pageSize: query.pageSize,
     };
+  }
+
+  async getLeaseById(id: string): Promise<LeaseRecord> {
+    const lease = await this.prisma.lease.findFirst({
+      where: { id, deletedAt: null },
+      include: LEASE_RECORD_INCLUDE,
+    });
+    if (!lease) {
+      throw new NotFoundException('Lease not found');
+    }
+    return this.toLeaseRecord(lease);
   }
 
   async createLease(input: CreateLeaseInput, actorId: string): Promise<LeaseRecord> {
@@ -296,6 +326,7 @@ export class LeasesService {
 
     const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
     const leaseNumber = `LSE-${new Date().getFullYear()}-${suffix}`;
+    const paymentFrequencyMonths = input.paymentFrequencyMonths ?? 1;
 
     const created = await this.prisma.$transaction(async (tx) => {
       const lease = await tx.lease.create({
@@ -308,6 +339,7 @@ export class LeasesService {
           monthlyRentCents: room.monthlyRateCents,
           depositCents: toCents(input.deposit),
           billingDay: input.billingDay,
+          paymentFrequencyMonths,
           vatEnabled: input.vatEnabled,
           withholdingRateBps,
           status: 'ACTIVE',
@@ -316,6 +348,52 @@ export class LeasesService {
         },
         include: LEASE_RECORD_INCLUDE,
       });
+
+      const createdCharges = await createScheduledChargesForLease(tx, {
+        leaseId: lease.id,
+        startDate,
+        endDate,
+        paymentFrequencyMonths,
+        billingDay: lease.billingDay,
+        monthlyRentCents: lease.monthlyRentCents,
+        vatEnabled: lease.vatEnabled,
+        withholdingRateBps: lease.withholdingRateBps,
+        roomSizeSqm: room.sizeSqm ?? null,
+        utilities: lease.utilities.map((u) => ({
+          id: u.id,
+          name: u.name,
+          lineType: u.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
+          billingMode: u.billingMode,
+          fixedAmountCents: u.fixedAmountCents,
+          unitRateCents: u.unitRateCents,
+          isEnabled: u.isEnabled,
+        })),
+      });
+
+      let firstInvoicePaid = false;
+      if (input.markFirstInvoicePaid && createdCharges.length > 0) {
+        const firstCharge = createdCharges[0]!;
+        const stamp = new Date().toISOString().slice(0, 10).replaceAll('-', '');
+        const payRand = crypto.randomBytes(3).toString('hex').toUpperCase();
+        await tx.paymentEntry.create({
+          data: {
+            entryNumber: `PAY-${stamp}-${payRand}`,
+            entryType: 'PAYMENT',
+            leaseId: lease.id,
+            chargeId: firstCharge.id,
+            amountCents: firstCharge.amountCents,
+            paymentMethod: input.initialPaymentMethod ?? 'CASH',
+            referenceNumber: input.initialPaymentReference?.trim() || null,
+            paidAt: new Date(),
+            recordedByUserId: actorId,
+          },
+        });
+        await tx.rentCharge.update({
+          where: { id: firstCharge.id },
+          data: { status: 'PAID' },
+        });
+        firstInvoicePaid = true;
+      }
 
       await tx.room.update({
         where: { id: input.roomId },
@@ -333,6 +411,9 @@ export class LeasesService {
             roomNumber: lease.room.roomNumber,
             tenantName: lease.tenant.fullName,
             monthlyRentCents: lease.monthlyRentCents,
+            paymentFrequencyMonths,
+            invoicesGeneratedCount: createdCharges.length,
+            firstInvoicePaid,
             vatEnabled: lease.vatEnabled,
             withholdingRateBps: lease.withholdingRateBps,
           },
@@ -340,7 +421,10 @@ export class LeasesService {
         tx,
       );
 
-      return lease;
+      return tx.lease.findUniqueOrThrow({
+        where: { id: lease.id },
+        include: LEASE_RECORD_INCLUDE,
+      });
     });
 
     return this.toLeaseRecord(created);
@@ -349,6 +433,11 @@ export class LeasesService {
   async renewLease(id: string, input: RenewLeaseInput, actorId: string): Promise<LeaseRecord> {
     const existing = await this.prisma.lease.findFirst({
       where: { id, deletedAt: null },
+      include: {
+        room: { select: { sizeSqm: true } },
+        utilities: { where: { isEnabled: true }, orderBy: { createdAt: 'asc' } },
+        charges: { select: { periodMonth: true } },
+      },
     });
     if (!existing) {
       throw new NotFoundException('Lease not found');
@@ -366,6 +455,8 @@ export class LeasesService {
       input.newMonthlyRent !== undefined
         ? toCents(input.newMonthlyRent)
         : existing.monthlyRentCents;
+    const nextPaymentFrequencyMonths =
+      input.newPaymentFrequencyMonths ?? existing.paymentFrequencyMonths;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const renewal = await tx.leaseRenewal.create({
@@ -375,6 +466,8 @@ export class LeasesService {
           newEndDate,
           previousMonthlyRentCents: existing.monthlyRentCents,
           newMonthlyRentCents: nextMonthlyRentCents,
+          previousPaymentFrequencyMonths: existing.paymentFrequencyMonths,
+          newPaymentFrequencyMonths: nextPaymentFrequencyMonths,
           notes: input.notes ?? null,
           performedByUserId: actorId,
         },
@@ -385,9 +478,31 @@ export class LeasesService {
         data: {
           endDate: newEndDate,
           monthlyRentCents: nextMonthlyRentCents,
+          paymentFrequencyMonths: nextPaymentFrequencyMonths,
           notes: input.notes ?? existing.notes,
         },
-        include: LEASE_RECORD_INCLUDE,
+      });
+
+      const createdCharges = await createScheduledChargesForLease(tx, {
+        leaseId: id,
+        startDate: existing.endDate,
+        endDate: newEndDate,
+        paymentFrequencyMonths: nextPaymentFrequencyMonths,
+        billingDay: lease.billingDay,
+        monthlyRentCents: nextMonthlyRentCents,
+        vatEnabled: lease.vatEnabled,
+        withholdingRateBps: lease.withholdingRateBps,
+        roomSizeSqm: existing.room.sizeSqm ?? null,
+        utilities: existing.utilities.map((u) => ({
+          id: u.id,
+          name: u.name,
+          lineType: u.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
+          billingMode: u.billingMode,
+          fixedAmountCents: u.fixedAmountCents,
+          unitRateCents: u.unitRateCents,
+          isEnabled: u.isEnabled,
+        })),
+        existingPeriodMonths: new Set(existing.charges.map((c) => c.periodMonth)),
       });
 
       await this.auditService.record(
@@ -403,12 +518,18 @@ export class LeasesService {
             newEndDate: newEndDate.toISOString(),
             previousMonthlyRentCents: existing.monthlyRentCents,
             newMonthlyRentCents: nextMonthlyRentCents,
+            previousPaymentFrequencyMonths: existing.paymentFrequencyMonths,
+            newPaymentFrequencyMonths: nextPaymentFrequencyMonths,
+            invoicesGeneratedCount: createdCharges.length,
             notes: input.notes ?? null,
           },
         },
         tx,
       );
-      return lease;
+      return tx.lease.findUniqueOrThrow({
+        where: { id },
+        include: LEASE_RECORD_INCLUDE,
+      });
     });
 
     return this.toLeaseRecord(updated);
@@ -434,6 +555,19 @@ export class LeasesService {
       : new Date();
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      const voidedResult = await tx.rentCharge.updateMany({
+        where: {
+          leaseId: id,
+          status: 'OPEN',
+          dueDate: { gt: terminatedAt },
+          payments: { none: {} },
+        },
+        data: {
+          status: 'VOID',
+          notes: 'Voided on lease termination',
+        },
+      });
+
       const lease = await tx.lease.update({
         where: { id },
         data: {
@@ -458,6 +592,7 @@ export class LeasesService {
           metadata: {
             leaseNumber: lease.leaseNumber,
             reason: input.reason,
+            voidedFutureChargesCount: voidedResult.count,
           },
         },
         tx,
@@ -531,8 +666,9 @@ export class LeasesService {
           withholdingRateBps,
           utilities: utilityRows.length > 0 ? { create: utilityRows } : undefined,
         },
-        include: LEASE_RECORD_INCLUDE,
       });
+
+      const recalculatedCount = await recalculateFutureOpenChargesForLease(tx, id, new Date());
 
       await this.auditService.record(
         {
@@ -545,12 +681,16 @@ export class LeasesService {
             vatEnabled: lease.vatEnabled,
             withholdingRateBps: lease.withholdingRateBps,
             utilityCount: utilityRows.length,
+            recalculatedFutureChargesCount: recalculatedCount,
           },
         },
         tx,
       );
 
-      return lease;
+      return tx.lease.findUniqueOrThrow({
+        where: { id },
+        include: LEASE_RECORD_INCLUDE,
+      });
     });
 
     return this.toLeaseRecord(updated);

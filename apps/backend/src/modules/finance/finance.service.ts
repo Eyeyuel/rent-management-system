@@ -11,26 +11,21 @@ import type {
   ChargeLineItemRecord,
   ExpenseRecord,
   FinanceOverview,
-  LateFeeDecisionStatus,
-  MonthlyBillingPreviewLeaseRow,
-  OverdueChargePromptRecord,
   PaginatedResult,
   PaymentEntryRecord,
   PdfTemplatePayload,
   RentChargeRecord,
+  UpcomingPaymentReminderRecord,
 } from '@rent/shared-types';
 import { formatCents, toCents } from '@rent/shared-utils';
 import type {
-  ApplyLateFeeInput,
   CreateAdjustmentInput,
   CreateChargeLineItemInput,
   CreateExpenseInput,
-  GenerateChargesInput,
   LedgerQuery,
   PaginationQuery,
   RecordPaymentInput,
   ReversePaymentInput,
-  SkipLateFeeInput,
   VoidExpenseInput,
 } from '@rent/shared-validation';
 import {
@@ -40,8 +35,11 @@ import {
 } from '../../common/i18n/backend-i18n.js';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
-
-const VAT_RATE_BPS = 1500;
+import { getEndOfUtcDay } from '../leases/lease-charges.helper.js';
+import {
+  buildUpcomingPaymentReminders,
+  calculateChargeFinancials,
+} from './upcoming-reminders.helper.js';
 
 function escapeHtml(value: string): string {
   return value
@@ -56,40 +54,6 @@ function generateEntryCode(prefix: string): string {
   const stamp = new Date().toISOString().slice(0, 10).replaceAll('-', '');
   const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `${prefix}-${stamp}-${rand}`;
-}
-
-function computeDueDateForPeriod(periodMonth: string, billingDay: number): Date {
-  const [yearStr, monthStr] = periodMonth.split('-');
-  const year = Number(yearStr);
-  const monthIndex = Number(monthStr) - 1;
-  const maxDayInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
-  const safeDay = Math.min(Math.max(1, billingDay), maxDayInMonth);
-  return new Date(Date.UTC(year, monthIndex, safeDay, 12, 0, 0));
-}
-
-function calculateChargeFinancials(params: {
-  baseRentCents: number;
-  vatRateBps: number;
-  withholdingRateBps: number;
-  utilitiesTotalCents: number;
-  lateFeeCents: number;
-}): {
-  vatCents: number;
-  withholdingCents: number;
-  amountCents: number;
-} {
-  // VAT (15%) and Withholding apply strictly to Base Rent, never to utilities or late fees.
-  const vatCents = Math.round((params.baseRentCents * params.vatRateBps) / 10000);
-  const withholdingCents = Math.round((params.baseRentCents * params.withholdingRateBps) / 10000);
-  const amountCents = Math.max(
-    0,
-    params.baseRentCents +
-      vatCents -
-      withholdingCents +
-      params.utilitiesTotalCents +
-      params.lateFeeCents,
-  );
-  return { vatCents, withholdingCents, amountCents };
 }
 
 function formatBpsPercent(bps: number): string {
@@ -108,7 +72,7 @@ export class FinanceService {
     id: string;
     chargeId: string;
     leaseUtilityConfigId: string | null;
-    lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE' | 'LATE_FEE';
+    lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE';
     label: string;
     quantity: number | null;
     amountCents: number;
@@ -140,19 +104,18 @@ export class FinanceService {
     id: string;
     leaseId: string;
     periodMonth: string;
+    periodStartDate: Date | null;
+    periodEndDate: Date | null;
+    cycleMonths: number;
     dueDate: Date;
     amountCents: number;
     baseRentCents: number;
     utilitiesTotalCents: number;
-    lateFeeCents: number;
     vatRateBps: number;
     vatCents: number;
     withholdingRateBps: number;
     withholdingCents: number;
-    lateFeeDecision: LateFeeDecisionStatus;
-    lateFeeDecisionAt: Date | null;
-    lateFeeNote: string | null;
-    status: 'OPEN' | 'PARTIAL' | 'PAID' | 'VOID';
+    status: 'OPEN' | 'PAID' | 'VOID';
     notes: string | null;
     createdAt: Date;
     lease: {
@@ -165,7 +128,7 @@ export class FinanceService {
       id: string;
       chargeId: string;
       leaseUtilityConfigId: string | null;
-      lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE' | 'LATE_FEE';
+      lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE';
       label: string;
       quantity: number | null;
       amountCents: number;
@@ -186,18 +149,17 @@ export class FinanceService {
       buildingName: c.lease.room.building.name,
       tenantName: c.lease.tenant.fullName,
       periodMonth: c.periodMonth,
+      periodStartDate: c.periodStartDate ? c.periodStartDate.toISOString() : null,
+      periodEndDate: c.periodEndDate ? c.periodEndDate.toISOString() : null,
+      cycleMonths: c.cycleMonths,
       dueDate: c.dueDate.toISOString(),
       amountCents: c.amountCents,
       baseRentCents: c.baseRentCents,
       utilitiesTotalCents: c.utilitiesTotalCents,
-      lateFeeCents: c.lateFeeCents,
       vatRateBps: c.vatRateBps,
       vatCents: c.vatCents,
       withholdingRateBps: c.withholdingRateBps,
       withholdingCents: c.withholdingCents,
-      lateFeeDecision: c.lateFeeDecision,
-      lateFeeDecisionAt: c.lateFeeDecisionAt?.toISOString() ?? null,
-      lateFeeNote: c.lateFeeNote,
       paidCents,
       outstandingCents: c.status === 'VOID' ? 0 : Math.max(0, c.amountCents - paidCents),
       status: c.status,
@@ -227,16 +189,12 @@ export class FinanceService {
     const utilitiesTotalCents = charge.lineItems
       .filter((item) => item.lineType === 'UTILITY' || item.lineType === 'SERVICE_FEE')
       .reduce((sum, item) => sum + item.amountCents, 0);
-    const lateFeeCents = charge.lineItems
-      .filter((item) => item.lineType === 'LATE_FEE')
-      .reduce((sum, item) => sum + item.amountCents, 0);
 
     const { vatCents, withholdingCents, amountCents } = calculateChargeFinancials({
       baseRentCents,
       vatRateBps: charge.vatRateBps,
       withholdingRateBps: charge.withholdingRateBps,
       utilitiesTotalCents,
-      lateFeeCents,
     });
 
     await tx.rentCharge.update({
@@ -244,7 +202,6 @@ export class FinanceService {
       data: {
         baseRentCents,
         utilitiesTotalCents,
-        lateFeeCents,
         vatCents,
         withholdingCents,
         amountCents,
@@ -289,12 +246,7 @@ export class FinanceService {
     });
     const netPaid = agg._sum.amountCents ?? 0;
 
-    let nextStatus: 'OPEN' | 'PARTIAL' | 'PAID' = 'OPEN';
-    if (netPaid >= charge.amountCents) {
-      nextStatus = 'PAID';
-    } else if (netPaid > 0) {
-      nextStatus = 'PARTIAL';
-    }
+    const nextStatus: 'OPEN' | 'PAID' = netPaid >= charge.amountCents ? 'PAID' : 'OPEN';
 
     if (charge.status !== nextStatus) {
       await tx.rentCharge.update({
@@ -307,11 +259,17 @@ export class FinanceService {
   async getOverview(buildingId?: string): Promise<FinanceOverview> {
     const leaseFilter = buildingId ? { lease: { deletedAt: null, room: { buildingId } } } : {};
     const expenseFilter = buildingId ? { isVoided: false, buildingId } : { isVoided: false };
+    const endOfToday = getEndOfUtcDay(new Date());
 
-    const [chargesAgg, paymentsAgg, expensesAgg, openChargeCount] = await Promise.all([
-      this.prisma.rentCharge.aggregate({
+    const [charges, paymentsAgg, expensesAgg] = await Promise.all([
+      this.prisma.rentCharge.findMany({
         where: { status: { not: 'VOID' }, ...leaseFilter },
-        _sum: { amountCents: true },
+        select: {
+          amountCents: true,
+          status: true,
+          dueDate: true,
+          payments: { select: { amountCents: true } },
+        },
       }),
       this.prisma.paymentEntry.aggregate({
         where: leaseFilter,
@@ -321,22 +279,43 @@ export class FinanceService {
         where: expenseFilter,
         _sum: { amountCents: true },
       }),
-      this.prisma.rentCharge.count({
-        where: { status: { in: ['OPEN', 'PARTIAL'] }, ...leaseFilter },
-      }),
     ]);
 
-    const totalBilledCents = chargesAgg._sum.amountCents ?? 0;
+    let totalBilledCents = 0;
+    let totalOutstandingCents = 0;
+    let openChargeCount = 0;
+    let scheduledFutureCents = 0;
+    let scheduledChargeCount = 0;
+
+    for (const charge of charges) {
+      const paid = charge.payments.reduce((sum, p) => sum + p.amountCents, 0);
+      const remaining = Math.max(0, charge.amountCents - paid);
+
+      if (charge.status === 'OPEN' && charge.dueDate > endOfToday) {
+        scheduledFutureCents += remaining;
+        scheduledChargeCount += 1;
+        continue;
+      }
+
+      totalBilledCents += charge.amountCents;
+      if (charge.status === 'OPEN') {
+        totalOutstandingCents += remaining;
+        openChargeCount += 1;
+      }
+    }
+
     const totalCollectedCents = paymentsAgg._sum.amountCents ?? 0;
     const totalExpensesCents = expensesAgg._sum.amountCents ?? 0;
 
     return {
       totalBilledCents,
       totalCollectedCents,
-      totalOutstandingCents: totalBilledCents - totalCollectedCents,
+      totalOutstandingCents,
       totalExpensesCents,
       netOperatingCents: totalCollectedCents - totalExpensesCents,
       openChargeCount,
+      scheduledFutureCents,
+      scheduledChargeCount,
     };
   }
 
@@ -376,7 +355,7 @@ export class FinanceService {
           payments: { select: { amountCents: true } },
           lineItems: { orderBy: { createdAt: 'asc' } },
         },
-        orderBy: [{ periodMonth: 'desc' }, { dueDate: 'asc' }],
+        orderBy: [{ dueDate: 'asc' }, { periodMonth: 'asc' }],
         skip,
         take: query.pageSize,
       }),
@@ -389,325 +368,6 @@ export class FinanceService {
       page: query.page,
       pageSize: query.pageSize,
     };
-  }
-
-  async previewMonthlyBilling(
-    periodMonth: string,
-    buildingId?: string,
-  ): Promise<MonthlyBillingPreviewLeaseRow[]> {
-    const [yearStr, monthStr] = periodMonth.split('-');
-    const year = Number(yearStr);
-    const monthIndex = Number(monthStr) - 1;
-    if (Number.isNaN(year) || Number.isNaN(monthIndex)) {
-      throw new BadRequestException('Invalid periodMonth format');
-    }
-    const periodStart = new Date(Date.UTC(year, monthIndex, 1, 0, 0, 0));
-    const periodEnd = new Date(Date.UTC(year, monthIndex + 1, 0, 23, 59, 59));
-
-    const activeLeases = await this.prisma.lease.findMany({
-      where: {
-        status: 'ACTIVE',
-        deletedAt: null,
-        startDate: { lte: periodEnd },
-        endDate: { gte: periodStart },
-        ...(buildingId ? { room: { buildingId } } : {}),
-      },
-      include: {
-        room: {
-          include: {
-            building: { select: { id: true, name: true } },
-          },
-        },
-        tenant: { select: { fullName: true } },
-        charges: {
-          where: { periodMonth },
-          select: { id: true },
-        },
-        utilities: {
-          where: { isEnabled: true },
-          orderBy: { createdAt: 'asc' },
-        },
-      },
-      orderBy: [{ room: { building: { name: 'asc' } } }, { room: { roomNumber: 'asc' } }],
-    });
-
-    return activeLeases.map((lease) => {
-      const baseRentCents = lease.monthlyRentCents;
-      const vatRateBps = lease.vatEnabled ? VAT_RATE_BPS : 0;
-      const fixedUtilitiesTotalCents = lease.utilities
-        .filter((u) => u.billingMode === 'FIXED')
-        .reduce((sum, u) => sum + u.fixedAmountCents, 0);
-      const { vatCents, withholdingCents } = calculateChargeFinancials({
-        baseRentCents,
-        vatRateBps,
-        withholdingRateBps: lease.withholdingRateBps,
-        utilitiesTotalCents: fixedUtilitiesTotalCents,
-        lateFeeCents: 0,
-      });
-
-      return {
-        leaseId: lease.id,
-        leaseNumber: lease.leaseNumber,
-        roomNumber: lease.room.roomNumber,
-        roomSizeSqm: lease.room.sizeSqm ?? null,
-        tenantName: lease.tenant.fullName,
-        alreadyGenerated: lease.charges.length > 0,
-        baseRentCents,
-        vatEnabled: lease.vatEnabled,
-        vatRateBps,
-        vatCents,
-        withholdingRateBps: lease.withholdingRateBps,
-        withholdingCents,
-        utilities: lease.utilities.map((u) => ({
-          leaseUtilityConfigId: u.id,
-          name: u.name,
-          lineType: u.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
-          billingMode: u.billingMode,
-          fixedAmountCents: u.fixedAmountCents,
-          unitLabel: u.unitLabel,
-          unitRateCents: u.unitRateCents,
-          lastMeterReading: u.lastMeterReading,
-        })),
-      };
-    });
-  }
-
-  async generateCharges(
-    input: GenerateChargesInput,
-    actorId: string,
-  ): Promise<{ createdCount: number; skippedCount: number }> {
-    const [yearStr, monthStr] = input.periodMonth.split('-');
-    const year = Number(yearStr);
-    const monthIndex = Number(monthStr) - 1;
-    const periodStart = new Date(Date.UTC(year, monthIndex, 1, 0, 0, 0));
-    const periodEnd = new Date(Date.UTC(year, monthIndex + 1, 0, 23, 59, 59));
-
-    const activeLeases = await this.prisma.lease.findMany({
-      where: {
-        status: 'ACTIVE',
-        deletedAt: null,
-        startDate: { lte: periodEnd },
-        endDate: { gte: periodStart },
-        ...(input.buildingId ? { room: { buildingId: input.buildingId } } : {}),
-      },
-      include: {
-        room: { select: { roomNumber: true, sizeSqm: true } },
-        charges: {
-          where: { periodMonth: input.periodMonth },
-          select: { id: true },
-        },
-        utilities: {
-          where: { isEnabled: true },
-          orderBy: { createdAt: 'asc' },
-        },
-      },
-    });
-
-    const overrideMap = new Map(
-      (input.overrides ?? []).map((entry) => [entry.leaseId, entry.items] as const),
-    );
-
-    const result = await this.prisma.$transaction(async (tx) => {
-      let createdCount = 0;
-      let skippedCount = 0;
-
-      for (const lease of activeLeases) {
-        if (lease.charges.length > 0) {
-          skippedCount += 1;
-          continue;
-        }
-
-        const baseRentCents = lease.monthlyRentCents;
-        const vatRateBps = lease.vatEnabled ? VAT_RATE_BPS : 0;
-        const withholdingRateBps = lease.withholdingRateBps;
-        const leaseOverrides = overrideMap.get(lease.id) ?? [];
-        const matchedOverrideIndices = new Set<number>();
-
-        const lineItemsToCreate: Array<{
-          leaseUtilityConfigId?: string | null;
-          lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE' | 'LATE_FEE';
-          label: string;
-          quantity?: number | null;
-          amountCents: number;
-          previousReading?: number | null;
-          currentReading?: number | null;
-          unitRateCents?: number | null;
-        }> = [
-          {
-            lineType: 'BASE_RENT',
-            label: 'Base Monthly Rent',
-            amountCents: baseRentCents,
-          },
-        ];
-
-        for (const config of lease.utilities) {
-          const configLineType = config.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY';
-          const overrideIdx = leaseOverrides.findIndex(
-            (item, idx) =>
-              !matchedOverrideIndices.has(idx) &&
-              (item.leaseUtilityConfigId === config.id ||
-                (!item.leaseUtilityConfigId &&
-                  item.label.trim().toLowerCase() === config.name.toLowerCase())),
-          );
-
-          if (overrideIdx >= 0) {
-            matchedOverrideIndices.add(overrideIdx);
-            const override = leaseOverrides[overrideIdx]!;
-            const lineType =
-              override.lineType === 'SERVICE_FEE' || override.lineType === 'UTILITY'
-                ? override.lineType
-                : configLineType;
-            const label = override.label.trim() || config.name;
-
-            if (config.billingMode === 'PER_SQM') {
-              const unitRateCents =
-                override.unitRate !== undefined ? toCents(override.unitRate) : config.unitRateCents;
-              const areaSqm =
-                override.quantity !== undefined ? override.quantity : lease.room.sizeSqm;
-
-              if (override.amount !== undefined) {
-                const amountCents = toCents(override.amount);
-                if (amountCents > 0) {
-                  lineItemsToCreate.push({
-                    leaseUtilityConfigId: config.id,
-                    lineType,
-                    label,
-                    quantity: areaSqm ?? null,
-                    amountCents,
-                    unitRateCents,
-                  });
-                }
-              } else if (areaSqm !== null && areaSqm !== undefined && areaSqm > 0) {
-                const amountCents = Math.round(areaSqm * unitRateCents);
-                if (amountCents > 0) {
-                  lineItemsToCreate.push({
-                    leaseUtilityConfigId: config.id,
-                    lineType,
-                    label,
-                    quantity: areaSqm,
-                    amountCents,
-                    unitRateCents,
-                  });
-                }
-              }
-            } else {
-              const amountCents =
-                override.amount !== undefined ? toCents(override.amount) : config.fixedAmountCents;
-              if (amountCents > 0) {
-                lineItemsToCreate.push({
-                  leaseUtilityConfigId: config.id,
-                  lineType,
-                  label,
-                  amountCents,
-                });
-              }
-            }
-          } else if (config.billingMode === 'FIXED' && config.fixedAmountCents > 0) {
-            lineItemsToCreate.push({
-              leaseUtilityConfigId: config.id,
-              lineType: configLineType,
-              label: config.name,
-              amountCents: config.fixedAmountCents,
-            });
-          } else if (
-            config.billingMode === 'PER_SQM' &&
-            lease.room.sizeSqm !== null &&
-            lease.room.sizeSqm > 0 &&
-            config.unitRateCents > 0
-          ) {
-            const amountCents = Math.round(lease.room.sizeSqm * config.unitRateCents);
-            if (amountCents > 0) {
-              lineItemsToCreate.push({
-                leaseUtilityConfigId: config.id,
-                lineType: configLineType,
-                label: config.name,
-                quantity: lease.room.sizeSqm,
-                amountCents,
-                unitRateCents: config.unitRateCents,
-              });
-            }
-          }
-        }
-
-        // Ad-hoc utility/service overrides not tied to an existing LeaseUtilityConfig
-        leaseOverrides.forEach((override, idx) => {
-          if (matchedOverrideIndices.has(idx)) {
-            return;
-          }
-          const unitRateCents =
-            override.unitRate !== undefined ? toCents(override.unitRate) : undefined;
-          let amountCents = override.amount !== undefined ? toCents(override.amount) : 0;
-          if (
-            override.amount === undefined &&
-            override.quantity !== undefined &&
-            unitRateCents !== undefined
-          ) {
-            amountCents = Math.round(override.quantity * unitRateCents);
-          }
-
-          if (amountCents > 0) {
-            lineItemsToCreate.push({
-              lineType: override.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY',
-              label: override.label,
-              quantity: override.quantity ?? null,
-              amountCents,
-              unitRateCents: unitRateCents ?? null,
-            });
-          }
-        });
-
-        const utilitiesTotalCents = lineItemsToCreate
-          .filter((item) => item.lineType === 'UTILITY' || item.lineType === 'SERVICE_FEE')
-          .reduce((sum, item) => sum + item.amountCents, 0);
-
-        const { vatCents, withholdingCents, amountCents } = calculateChargeFinancials({
-          baseRentCents,
-          vatRateBps,
-          withholdingRateBps,
-          utilitiesTotalCents,
-          lateFeeCents: 0,
-        });
-
-        await tx.rentCharge.create({
-          data: {
-            leaseId: lease.id,
-            periodMonth: input.periodMonth,
-            dueDate: computeDueDateForPeriod(input.periodMonth, lease.billingDay),
-            baseRentCents,
-            utilitiesTotalCents,
-            lateFeeCents: 0,
-            vatRateBps,
-            vatCents,
-            withholdingRateBps,
-            withholdingCents,
-            amountCents,
-            status: 'OPEN',
-            lineItems: { create: lineItemsToCreate },
-          },
-        });
-
-        createdCount += 1;
-      }
-
-      await this.auditService.record(
-        {
-          action: 'FINANCE_GENERATE_CHARGES',
-          entityType: 'RentCharge',
-          performedByUserId: actorId,
-          metadata: {
-            periodMonth: input.periodMonth,
-            buildingId: input.buildingId ?? null,
-            createdCount,
-            skippedCount,
-          },
-        },
-        tx,
-      );
-
-      return { createdCount, skippedCount };
-    });
-
-    return result;
   }
 
   async addChargeLineItem(
@@ -792,22 +452,6 @@ export class FinanceService {
     await this.prisma.$transaction(async (tx) => {
       await tx.chargeLineItem.delete({ where: { id: itemId } });
 
-      if (lineItem.lineType === 'LATE_FEE') {
-        const remainingLateFees = await tx.chargeLineItem.count({
-          where: { chargeId, lineType: 'LATE_FEE' },
-        });
-        if (remainingLateFees === 0) {
-          await tx.rentCharge.update({
-            where: { id: chargeId },
-            data: {
-              lateFeeDecision: 'PENDING',
-              lateFeeDecisionAt: null,
-              lateFeeNote: null,
-            },
-          });
-        }
-      }
-
       await this.recalculateChargeTotals(tx, chargeId);
 
       await this.auditService.record(
@@ -830,156 +474,58 @@ export class FinanceService {
     return this.getFormattedCharge(chargeId);
   }
 
-  async listOverduePrompts(buildingId?: string): Promise<OverdueChargePromptRecord[]> {
-    const now = new Date();
-    const rows = await this.prisma.rentCharge.findMany({
+  async listUpcomingPaymentReminders(
+    buildingId?: string,
+    withinDays = 10,
+  ): Promise<UpcomingPaymentReminderRecord[]> {
+    const activeLeases = await this.prisma.lease.findMany({
       where: {
-        status: { in: ['OPEN', 'PARTIAL'] },
-        dueDate: { lt: now },
-        lateFeeDecision: 'PENDING',
-        lease: {
-          deletedAt: null,
-          ...(buildingId ? { room: { buildingId } } : {}),
-        },
+        status: 'ACTIVE',
+        deletedAt: null,
+        ...(buildingId ? { room: { buildingId } } : {}),
       },
       include: {
-        lease: {
+        tenant: { select: { id: true, fullName: true, phone: true } },
+        room: {
           include: {
-            tenant: { select: { fullName: true, phone: true } },
-            room: {
-              include: {
-                building: { select: { id: true, name: true } },
-              },
-            },
+            building: { select: { id: true, name: true } },
           },
         },
-        payments: { select: { amountCents: true } },
+        utilities: true,
+        charges: {
+          where: { status: { not: 'VOID' } },
+          include: { payments: { select: { amountCents: true } } },
+        },
       },
-      orderBy: { dueDate: 'asc' },
+      orderBy: { room: { roomNumber: 'asc' } },
     });
 
-    const nowMs = now.getTime();
-    return rows
-      .map((c) => {
-        const paidCents = c.payments.reduce((sum, p) => sum + p.amountCents, 0);
-        const outstandingCents = Math.max(0, c.amountCents - paidCents);
-        const daysOverdue = Math.max(1, Math.floor((nowMs - c.dueDate.getTime()) / 86_400_000));
-        return {
-          chargeId: c.id,
-          leaseId: c.leaseId,
-          leaseNumber: c.lease.leaseNumber,
-          buildingId: c.lease.room.building.id,
-          buildingName: c.lease.room.building.name,
-          roomNumber: c.lease.room.roomNumber,
-          tenantName: c.lease.tenant.fullName,
-          tenantPhone: c.lease.tenant.phone,
+    return buildUpcomingPaymentReminders(
+      activeLeases.map((lease) => ({
+        id: lease.id,
+        leaseNumber: lease.leaseNumber,
+        billingDay: lease.billingDay,
+        buildingId: lease.room.building.id,
+        buildingName: lease.room.building.name,
+        roomId: lease.room.id,
+        roomNumber: lease.room.roomNumber,
+        tenantId: lease.tenant.id,
+        tenantName: lease.tenant.fullName,
+        tenantPhone: lease.tenant.phone,
+        charges: lease.charges.map((c) => ({
+          id: c.id,
           periodMonth: c.periodMonth,
-          dueDate: c.dueDate.toISOString(),
-          daysOverdue,
-          totalAmountCents: c.amountCents,
-          paidCents,
-          outstandingCents,
-          lateFeeCents: c.lateFeeCents,
-          lateFeeDecision: c.lateFeeDecision,
-        };
-      })
-      .filter((row) => row.outstandingCents > 0);
-  }
-
-  async applyLateFee(
-    chargeId: string,
-    input: ApplyLateFeeInput,
-    actorId: string,
-  ): Promise<RentChargeRecord> {
-    const existing = await this.prisma.rentCharge.findUnique({ where: { id: chargeId } });
-    if (!existing) {
-      throw new NotFoundException('Rent charge not found');
-    }
-    if (existing.status === 'VOID' || existing.status === 'PAID') {
-      throw new BadRequestException('Late fee can only be applied to open or partial charges');
-    }
-
-    const amountCents = toCents(input.amount);
-    const label = input.reason?.trim() ? `Late Fee — ${input.reason.trim()}` : 'Late Fee';
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.chargeLineItem.create({
-        data: {
-          chargeId,
-          lineType: 'LATE_FEE',
-          label,
-          amountCents,
-          notes: input.reason ?? null,
-        },
-      });
-
-      await tx.rentCharge.update({
-        where: { id: chargeId },
-        data: {
-          lateFeeDecision: 'APPLIED',
-          lateFeeDecisionAt: new Date(),
-          lateFeeNote: input.reason ?? null,
-        },
-      });
-
-      await this.recalculateChargeTotals(tx, chargeId);
-
-      await this.auditService.record(
-        {
-          action: 'CHARGE_LATE_FEE_APPLY',
-          entityType: 'RentCharge',
-          entityId: chargeId,
-          performedByUserId: actorId,
-          metadata: {
-            amountCents,
-            reason: input.reason ?? null,
-          },
-        },
-        tx,
-      );
-    });
-
-    return this.getFormattedCharge(chargeId);
-  }
-
-  async skipLateFee(
-    chargeId: string,
-    input: SkipLateFeeInput,
-    actorId: string,
-  ): Promise<RentChargeRecord> {
-    const existing = await this.prisma.rentCharge.findUnique({ where: { id: chargeId } });
-    if (!existing) {
-      throw new NotFoundException('Rent charge not found');
-    }
-    if (existing.status === 'VOID') {
-      throw new BadRequestException('Cannot update a voided charge');
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.rentCharge.update({
-        where: { id: chargeId },
-        data: {
-          lateFeeDecision: 'SKIPPED',
-          lateFeeDecisionAt: new Date(),
-          lateFeeNote: input.reason ?? null,
-        },
-      });
-
-      await this.auditService.record(
-        {
-          action: 'CHARGE_LATE_FEE_SKIP',
-          entityType: 'RentCharge',
-          entityId: chargeId,
-          performedByUserId: actorId,
-          metadata: {
-            reason: input.reason ?? null,
-          },
-        },
-        tx,
-      );
-    });
-
-    return this.getFormattedCharge(chargeId);
+          periodStartDate: c.periodStartDate,
+          periodEndDate: c.periodEndDate,
+          cycleMonths: c.cycleMonths,
+          dueDate: c.dueDate,
+          amountCents: c.amountCents,
+          paidCents: c.payments.reduce((sum, p) => sum + p.amountCents, 0),
+          status: c.status,
+        })),
+      })),
+      { withinDays },
+    );
   }
 
   private async getFormattedEntry(id: string): Promise<PaymentEntryRecord> {
@@ -1105,18 +651,6 @@ export class FinanceService {
       throw new NotFoundException('Lease not found');
     }
 
-    if (input.chargeId) {
-      const charge = await this.prisma.rentCharge.findFirst({
-        where: { id: input.chargeId, leaseId: input.leaseId },
-      });
-      if (!charge) {
-        throw new BadRequestException('Selected charge does not belong to this lease');
-      }
-      if (charge.status === 'VOID') {
-        throw new BadRequestException('Cannot apply payment to a voided charge');
-      }
-    }
-
     const paidAt = input.paidAt ? new Date(input.paidAt) : new Date();
     if (Number.isNaN(paidAt.getTime())) {
       throw new BadRequestException('Invalid payment date');
@@ -1126,12 +660,40 @@ export class FinanceService {
     const entryNumber = generateEntryCode('RCPT');
 
     const createdId = await this.prisma.$transaction(async (tx) => {
+      const charge = await tx.rentCharge.findFirst({
+        where: { id: input.chargeId, leaseId: input.leaseId },
+      });
+      if (!charge) {
+        throw new BadRequestException('Selected charge does not belong to this lease');
+      }
+      if (charge.status === 'VOID') {
+        throw new BadRequestException('Cannot apply payment to a voided charge');
+      }
+      if (charge.status === 'PAID') {
+        throw new BadRequestException('This invoice is already paid');
+      }
+
+      const paidAgg = await tx.paymentEntry.aggregate({
+        where: { chargeId: charge.id },
+        _sum: { amountCents: true },
+      });
+      const alreadyPaidCents = Math.max(0, paidAgg._sum.amountCents ?? 0);
+      const requiredAmountCents = Math.max(0, charge.amountCents - alreadyPaidCents);
+      if (requiredAmountCents <= 0) {
+        throw new BadRequestException('This invoice is already paid');
+      }
+      if (amountCents !== requiredAmountCents) {
+        throw new BadRequestException(
+          'Partial payments are not allowed. Payment must equal the exact unpaid invoice amount.',
+        );
+      }
+
       const entry = await tx.paymentEntry.create({
         data: {
           entryNumber,
           entryType: 'PAYMENT',
           leaseId: input.leaseId,
-          chargeId: input.chargeId ?? null,
+          chargeId: input.chargeId,
           amountCents,
           paymentMethod: input.paymentMethod,
           referenceNumber: input.referenceNumber ?? null,
@@ -1141,9 +703,7 @@ export class FinanceService {
         },
       });
 
-      if (input.chargeId) {
-        await this.syncChargeStatus(tx, input.chargeId);
-      }
+      await this.syncChargeStatus(tx, input.chargeId);
 
       await this.auditService.record(
         {
@@ -1154,7 +714,7 @@ export class FinanceService {
           metadata: {
             entryNumber,
             leaseId: input.leaseId,
-            chargeId: input.chargeId ?? null,
+            chargeId: input.chargeId,
             amountCents,
             paymentMethod: input.paymentMethod,
           },
@@ -1379,7 +939,9 @@ export class FinanceService {
         const typeLabel = dict.invoice.lineTypes[line.lineType] ?? line.lineType;
         const meterInfo =
           line.quantity !== null && line.unitRateCents !== null
-            ? `${line.quantity} m² × ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`
+            ? line.lineType === 'BASE_RENT' || line.notes?.includes('months')
+              ? `${line.quantity} mo × ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`
+              : `${line.quantity} m² × ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`
             : line.previousReading !== null && line.currentReading !== null
               ? `${line.previousReading} → ${line.currentReading}${
                   line.unitRateCents !== null
@@ -1449,14 +1011,18 @@ export class FinanceService {
       <h1>${escapeHtml(dict.appName)}</h1>
       <div class="subtitle">${escapeHtml(dict.invoice.subtitle)}</div>
     </div>
-    <div class="badge">${escapeHtml(charge.periodMonth)} · ${escapeHtml(statusLabel)}</div>
+    <div class="badge">${escapeHtml(
+      charge.periodStartDate && charge.periodEndDate
+        ? `${charge.periodStartDate.slice(0, 10)} → ${charge.periodEndDate.slice(0, 10)} (${charge.cycleMonths} mo)`
+        : charge.periodMonth,
+    )} · ${escapeHtml(statusLabel)}</div>
   </div>
 
   <div class="meta-grid">
     <div class="meta-item"><span class="meta-label">${escapeHtml(dict.receipt.tenant)}:</span>${escapeHtml(charge.tenantName)}</div>
     <div class="meta-item"><span class="meta-label">${escapeHtml(dict.receipt.leaseRef)}:</span>${escapeHtml(charge.leaseNumber)}</div>
     <div class="meta-item"><span class="meta-label">${escapeHtml(dict.receipt.propertyRoom)}:</span>${escapeHtml(charge.buildingName)} — ${escapeHtml(dict.roomPrefix)} ${escapeHtml(charge.roomNumber)}</div>
-    <div class="meta-item"><span class="meta-label">${escapeHtml(dict.invoice.dueDate)}:</span>${escapeHtml(charge.dueDate.slice(0, 10))}</div>
+    <div class="meta-item"><span class="meta-label">${escapeHtml(dict.invoice.dueDate)}:</span>${escapeHtml(charge.dueDate.slice(0, 10))}${charge.cycleMonths > 1 ? ` (${charge.cycleMonths} mo)` : ''}</div>
   </div>
 
   <table>
@@ -1481,14 +1047,6 @@ export class FinanceService {
           ? `<tr>
               <td colspan="3" class="summary-label">${escapeHtml(dict.invoice.utilitiesTotal)}</td>
               <td class="num">+ ${escapeHtml(formatCents(charge.utilitiesTotalCents, 'ETB', intlLocale))}</td>
-            </tr>`
-          : ''
-      }
-      ${
-        charge.lateFeeCents > 0
-          ? `<tr>
-              <td colspan="3" class="summary-label">${escapeHtml(dict.invoice.lateFeeTotal)}</td>
-              <td class="num">+ ${escapeHtml(formatCents(charge.lateFeeCents, 'ETB', intlLocale))}</td>
             </tr>`
           : ''
       }

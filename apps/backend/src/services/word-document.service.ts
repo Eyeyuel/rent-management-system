@@ -233,6 +233,7 @@ export class WordDocumentService {
       [dict.word.monthlyRent, formatCents(data.monthlyRentCents, 'ETB', intlLocale)],
       [dict.word.taxTermsLabel, dict.word.taxTermsValue(data.vatEnabled, data.withholdingRateBps)],
       [dict.word.securityDeposit, formatCents(data.depositCents, 'ETB', intlLocale)],
+      [dict.word.paymentCycleLabel, dict.word.paymentCycleText(data.paymentFrequencyMonths ?? 1)],
       [dict.word.monthlyBillingDay, dict.word.billingDayText(data.billingDay)],
     );
 

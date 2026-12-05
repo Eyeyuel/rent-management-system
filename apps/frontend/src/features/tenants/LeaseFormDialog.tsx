@@ -1,4 +1,5 @@
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import {
   Alert,
   Box,
@@ -7,14 +8,28 @@ import {
   FormControlLabel,
   FormHelperText,
   InputAdornment,
+  Paper,
   Stack,
   Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   TextField,
   Typography,
 } from '@mui/material';
-import type { BuildingRecord, RoomRecord, TenantRecord } from '@rent/shared-types';
+import {
+  type AppLanguage,
+  type BuildingRecord,
+  PAYMENT_METHODS,
+  type RoomRecord,
+  type TenantRecord,
+} from '@rent/shared-types';
 import {
   addLeaseMonthsIso,
+  buildLeaseInvoiceSchedule,
   formatDualCalendarDate,
   formatFloorShortCode,
 } from '@rent/shared-utils';
@@ -29,6 +44,7 @@ import {
   DualCalendarDateField,
   FormAutocompleteField,
   FormDialog,
+  FormSelectField,
   FormTextField,
   useToast,
 } from '../../components/index.ts';
@@ -48,6 +64,7 @@ import {
 type LeaseFormInput = z.input<typeof createLeaseSchema>;
 
 const DURATION_PRESETS = [3, 6, 12, 24] as const;
+const PAYMENT_CYCLE_PRESETS = [1, 3, 6, 12] as const;
 const EMPTY_BUILDINGS: BuildingRecord[] = [];
 
 interface LeaseFormDialogProps {
@@ -99,11 +116,14 @@ function LeaseFormDialogContent({
   onClose,
   onSaved,
 }: Omit<LeaseFormDialogProps, 'open'>) {
-  const { t } = useTranslation('tenants');
+  const { t, i18n } = useTranslation(['tenants', 'common']);
   const language = useAppStore((s) => s.language);
+  const dualLocale: AppLanguage =
+    i18n.language === 'am' || i18n.language === 'ti' ? i18n.language : 'en';
   const formatMoney = useFormatMoney();
   const { showToast } = useToast();
   const [durationMonthsInput, setDurationMonthsInput] = useState<string>('12');
+  const [paymentCycleInput, setPaymentCycleInput] = useState<string>('1');
   const [customUtilityMap, setCustomUtilityMap] = useState<Record<string, LeaseUtilityDraft[]>>({});
   const [{ start, end }] = useState(() => defaultStartAndEnd());
   const [defaultBillingDay] = useState(() => new Date().getDate());
@@ -129,15 +149,25 @@ function LeaseFormDialogContent({
       monthlyRent: undefined,
       deposit: 0,
       billingDay: defaultBillingDay,
+      paymentFrequencyMonths: 1,
       vatEnabled: false,
       withholdingRatePercent: 0,
       notes: '',
+      markFirstInvoicePaid: false,
+      initialPaymentMethod: 'CASH',
+      initialPaymentReference: '',
     },
   });
 
   const selectedRoomId = useWatch({ control, name: 'roomId' });
   const watchedStartDate = useWatch({ control, name: 'startDate' });
   const watchedEndDate = useWatch({ control, name: 'endDate' });
+  const watchedBillingDay = useWatch({ control, name: 'billingDay' });
+  const watchedPaymentFrequency = useWatch({ control, name: 'paymentFrequencyMonths' });
+  const watchedVatEnabled = useWatch({ control, name: 'vatEnabled' });
+  const watchedWithholding = useWatch({ control, name: 'withholdingRatePercent' });
+  const watchedMarkFirstPaid = useWatch({ control, name: 'markFirstInvoicePaid' });
+
   const selectedRoom = vacantRooms.find((r) => r.id === selectedRoomId) ?? null;
   const selectedBuildingId = selectedRoom?.buildingId ?? '';
 
@@ -165,13 +195,13 @@ function LeaseFormDialogContent({
 
   const formatRoomOptionLabel = (room: RoomRecord) =>
     room.sizeSqm !== null
-      ? t('form.roomOptionWithSizeLabel', {
+      ? t('tenants:form.roomOptionWithSizeLabel', {
           buildingCode: room.buildingCode,
           roomNumber: room.roomNumber,
           size: room.sizeSqm,
           rate: formatMoney(room.monthlyRateCents),
         })
-      : t('form.roomOptionLabel', {
+      : t('tenants:form.roomOptionLabel', {
           buildingCode: room.buildingCode,
           roomNumber: room.roomNumber,
           rate: formatMoney(room.monthlyRateCents),
@@ -203,6 +233,57 @@ function LeaseFormDialogContent({
     return `${s.ec} → ${e.ec}`;
   }, [language, watchedEndDate, watchedStartDate]);
 
+  const parsedFrequency = Math.min(
+    60,
+    Math.max(1, Number.parseInt(String(watchedPaymentFrequency ?? 1), 10) || 1),
+  );
+
+  const schedulePreview = useMemo(() => {
+    if (!selectedRoom || !watchedStartDate || !watchedEndDate) {
+      return [];
+    }
+    const billingDayNum = Math.min(31, Math.max(1, Number(watchedBillingDay) || defaultBillingDay));
+    const withholdingBps = Math.round(Math.max(0, Number(watchedWithholding) || 0) * 100);
+    return buildLeaseInvoiceSchedule({
+      startDate: watchedStartDate,
+      endDate: watchedEndDate,
+      paymentFrequencyMonths: parsedFrequency,
+      billingDay: billingDayNum,
+      monthlyRentCents: selectedRoom.monthlyRateCents,
+      vatEnabled: Boolean(watchedVatEnabled),
+      withholdingRateBps: withholdingBps,
+      roomSizeSqm: selectedRoom.sizeSqm ?? null,
+      utilities: activeUtilities.map((u) => ({
+        name: u.name,
+        lineType: u.lineType,
+        billingMode: u.billingMode,
+        fixedAmountCents: Math.round((Number(u.fixedAmount) || 0) * 100),
+        unitRateCents: Math.round((Number(u.unitRate) || 0) * 100),
+        isEnabled: u.isEnabled,
+      })),
+    });
+  }, [
+    activeUtilities,
+    defaultBillingDay,
+    parsedFrequency,
+    selectedRoom,
+    watchedBillingDay,
+    watchedEndDate,
+    watchedStartDate,
+    watchedVatEnabled,
+    watchedWithholding,
+  ]);
+
+  const scheduleTotalCents = useMemo(
+    () => schedulePreview.reduce((sum, inv) => sum + inv.amountCents, 0),
+    [schedulePreview],
+  );
+
+  const methodOptions = useMemo(
+    () => PAYMENT_METHODS.map((m) => ({ value: m, label: t(`common:status.${m}`) })),
+    [t],
+  );
+
   const onSubmit = async (values: CreateLeaseInput) => {
     try {
       const resolvedRoom = vacantRooms.find((r) => r.id === values.roomId);
@@ -210,22 +291,30 @@ function LeaseFormDialogContent({
         ...values,
         monthlyRent: resolvedRoom ? resolvedRoom.monthlyRateCents / 100 : values.monthlyRent,
         utilities: utilitiesQuery.isSuccess ? utilityDraftsToPayloads(activeUtilities) : undefined,
+        initialPaymentReference: values.markFirstInvoicePaid
+          ? values.initialPaymentReference?.trim() || undefined
+          : undefined,
       });
-      showToast(t('toasts.leaseCreated'), 'success');
+      showToast(t('tenants:toasts.leaseCreated'), 'success');
       setCustomUtilityMap({});
       onClose();
       await onSaved();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : t('toasts.leaseCreateError'), 'error');
+      showToast(err instanceof Error ? err.message : t('tenants:toasts.leaseCreateError'), 'error');
     }
+  };
+
+  const formatShortDual = (iso: string) => {
+    const dual = formatDualCalendarDate(iso, dualLocale);
+    return dual.ec ? `${dual.gc} (${dual.ec})` : iso.slice(0, 10);
   };
 
   return (
     <FormDialog
       open
       maxWidth="md"
-      title={t('form.createRentalLease')}
-      submitLabel={t('form.createLease')}
+      title={t('tenants:form.createRentalLease')}
+      submitLabel={t('tenants:form.createLease')}
       isSubmitting={isSubmitting || utilitiesQuery.isLoading}
       onClose={onClose}
       onSubmit={(event) => void handleSubmit(onSubmit)(event)}
@@ -242,9 +331,9 @@ function LeaseFormDialogContent({
           <FormAutocompleteField<RoomRecord, LeaseFormInput>
             name="roomId"
             control={control}
-            label={t('form.vacantRoom')}
-            placeholder={t('form.searchRoomPlaceholder')}
-            noOptionsText={t('form.noVacantRoomsMatch')}
+            label={t('tenants:form.vacantRoom')}
+            placeholder={t('tenants:form.searchRoomPlaceholder')}
+            noOptionsText={t('tenants:form.noVacantRoomsMatch')}
             options={vacantRooms}
             getOptionValue={(room) => room.id}
             getOptionLabel={formatRoomOptionLabel}
@@ -301,9 +390,9 @@ function LeaseFormDialogContent({
           <FormAutocompleteField<TenantRecord, LeaseFormInput>
             name="tenantId"
             control={control}
-            label={t('form.tenant')}
-            placeholder={t('form.searchTenantPlaceholder')}
-            noOptionsText={t('form.noTenantsMatch')}
+            label={t('tenants:form.tenant')}
+            placeholder={t('tenants:form.searchTenantPlaceholder')}
+            noOptionsText={t('tenants:form.noTenantsMatch')}
             options={mergedTenants}
             getOptionValue={(item) => item.id}
             getOptionLabel={(item) =>
@@ -342,7 +431,7 @@ function LeaseFormDialogContent({
                     size="small"
                     color="info"
                     variant="outlined"
-                    label={t('form.activeLeasesBadge', { count: item.activeLeaseCount })}
+                    label={t('tenants:form.activeLeasesBadge', { count: item.activeLeaseCount })}
                     sx={{ flexShrink: 0 }}
                   />
                 ) : null}
@@ -358,9 +447,16 @@ function LeaseFormDialogContent({
           <DualCalendarDateField
             name="startDate"
             control={control}
-            label={t('form.startDate')}
+            label={t('tenants:form.startDate')}
             required
             onDateChange={(nextStart) => {
+              const parsed = parseISO(nextStart.slice(0, 10));
+              if (isValid(parsed)) {
+                setValue('billingDay', parsed.getDate(), {
+                  shouldValidate: true,
+                  shouldDirty: true,
+                });
+              }
               const months = Number.parseInt(durationMonthsInput, 10);
               if (Number.isInteger(months) && months >= 1 && months <= 120) {
                 applyDurationMonths(months, nextStart);
@@ -381,14 +477,14 @@ function LeaseFormDialogContent({
               useFlexGap
             >
               <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                {t('form.durationPresetsLabel')}
+                {t('tenants:form.durationPresetsLabel')}
               </Typography>
               {DURATION_PRESETS.map((months) => (
                 <Chip
                   key={months}
                   size="small"
                   clickable
-                  label={t('form.durationMonthsChip', { months })}
+                  label={t('tenants:form.durationMonthsChip', { months })}
                   color={durationMonthsInput === String(months) ? 'primary' : 'default'}
                   variant={durationMonthsInput === String(months) ? 'filled' : 'outlined'}
                   onClick={() => {
@@ -400,7 +496,7 @@ function LeaseFormDialogContent({
               <TextField
                 type="number"
                 size="small"
-                label={t('form.customMonthsLabel')}
+                label={t('tenants:form.customMonthsLabel')}
                 value={durationMonthsInput}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -420,7 +516,7 @@ function LeaseFormDialogContent({
 
             {leaseSpanDays !== null && leaseSpanDays > 0 ? (
               <Typography variant="caption" color="text.secondary">
-                {t('form.leaseDurationSummary', {
+                {t('tenants:form.leaseDurationSummary', {
                   days: leaseSpanDays,
                   ecRange: dualRangeSummary ?? '',
                 })}
@@ -431,7 +527,7 @@ function LeaseFormDialogContent({
           <DualCalendarDateField
             name="endDate"
             control={control}
-            label={t('form.endDate')}
+            label={t('tenants:form.endDate')}
             required
             onDateChange={() => setDurationMonthsInput('')}
           />
@@ -448,11 +544,13 @@ function LeaseFormDialogContent({
         >
           <TextField
             fullWidth
-            label={t('form.monthlyRent')}
-            placeholder={t('form.selectRoomForRentPlaceholder')}
+            label={t('tenants:form.monthlyRent')}
+            placeholder={t('tenants:form.selectRoomForRentPlaceholder')}
             value={selectedRoom ? formatMoney(selectedRoom.monthlyRateCents) : ''}
             helperText={
-              selectedRoom ? t('form.monthlyRentLockedHelper') : t('form.selectRoomForRentHelper')
+              selectedRoom
+                ? t('tenants:form.monthlyRentLockedHelper')
+                : t('tenants:form.selectRoomForRentHelper')
             }
             slotProps={{
               inputLabel: { shrink: true },
@@ -474,18 +572,73 @@ function LeaseFormDialogContent({
           <FormTextField
             name="deposit"
             control={control}
-            label={t('form.securityDeposit')}
+            label={t('tenants:form.securityDeposit')}
             type="number"
           />
           <FormTextField
             name="billingDay"
             control={control}
-            label={t('form.billingDayRange')}
-            helperText={t('form.billingDayHelper')}
+            label={t('tenants:form.billingDayRange')}
+            helperText={t('tenants:form.billingDayHelper')}
             type="number"
             slotProps={{ htmlInput: { min: 1, max: 31 } }}
           />
         </Box>
+
+        <Paper variant="outlined" sx={{ p: 1.75 }}>
+          <Stack spacing={1}>
+            <Stack
+              direction="row"
+              spacing={0.75}
+              sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+              useFlexGap
+            >
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                {t('tenants:form.paymentCycleLabel')}
+              </Typography>
+              {PAYMENT_CYCLE_PRESETS.map((months) => (
+                <Chip
+                  key={months}
+                  size="small"
+                  clickable
+                  label={t('tenants:form.cycleMonthsChip', { months })}
+                  color={parsedFrequency === months ? 'primary' : 'default'}
+                  variant={parsedFrequency === months ? 'filled' : 'outlined'}
+                  onClick={() => {
+                    setPaymentCycleInput(String(months));
+                    setValue('paymentFrequencyMonths', months, {
+                      shouldValidate: true,
+                      shouldDirty: true,
+                    });
+                  }}
+                />
+              ))}
+              <TextField
+                type="number"
+                size="small"
+                label={t('tenants:form.cycleCustomMonthsLabel')}
+                value={paymentCycleInput}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPaymentCycleInput(val);
+                  const parsed = Number.parseInt(val, 10);
+                  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 60) {
+                    setValue('paymentFrequencyMonths', parsed, {
+                      shouldValidate: true,
+                      shouldDirty: true,
+                    });
+                  }
+                }}
+                slotProps={{
+                  inputLabel: { shrink: true },
+                  htmlInput: { min: 1, max: 60 },
+                }}
+                sx={{ width: 112 }}
+              />
+            </Stack>
+            <FormHelperText sx={{ mt: 0 }}>{t('tenants:form.paymentCycleHelper')}</FormHelperText>
+          </Stack>
+        </Paper>
 
         <Box
           sx={{
@@ -507,21 +660,21 @@ function LeaseFormDialogContent({
                       onChange={(_, checked) => field.onChange(checked)}
                     />
                   }
-                  label={t('form.enableVat15')}
+                  label={t('tenants:form.enableVat15')}
                 />
-                <FormHelperText sx={{ mt: 0 }}>{t('form.taxMathNote')}</FormHelperText>
+                <FormHelperText sx={{ mt: 0 }}>{t('tenants:form.taxMathNote')}</FormHelperText>
               </Stack>
             )}
           />
           <FormTextField
             name="withholdingRatePercent"
             control={control}
-            label={t('form.withholdingPercent')}
+            label={t('tenants:form.withholdingPercent')}
             type="number"
           />
         </Box>
 
-        <FormTextField name="notes" control={control} label={t('form.notes')} />
+        <FormTextField name="notes" control={control} label={t('tenants:form.notes')} />
 
         <Divider />
 
@@ -531,16 +684,156 @@ function LeaseFormDialogContent({
             templates={utilitiesQuery.data ?? []}
             roomSizeSqm={selectedRoom.sizeSqm ?? null}
             onChange={handleUtilitiesChange}
-            helperText={t('form.utilitiesHelper')}
-            emptyText={t('form.emptyUtilitiesHint')}
+            helperText={t('tenants:form.utilitiesHelper')}
+            emptyText={t('tenants:form.emptyUtilitiesHint')}
             loading={utilitiesQuery.isLoading}
             disabled={isSubmitting}
           />
         ) : (
           <Alert severity="info" variant="outlined">
-            {t('form.selectRoomForUtilitiesHint')}
+            {t('tenants:form.selectRoomForUtilitiesHint')}
           </Alert>
         )}
+
+        <Divider />
+
+        <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.default' }}>
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              mb: 1.25,
+              flexWrap: 'wrap',
+            }}
+            useFlexGap
+          >
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <ReceiptLongOutlinedIcon fontSize="small" color="primary" />
+              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                {t('tenants:form.schedulePreviewTitle', { count: schedulePreview.length })}
+              </Typography>
+            </Stack>
+            {schedulePreview.length > 0 ? (
+              <Chip
+                size="small"
+                color="primary"
+                variant="outlined"
+                label={t('tenants:form.schedulePreviewTotal', {
+                  amount: formatMoney(scheduleTotalCents),
+                })}
+              />
+            ) : null}
+          </Stack>
+
+          {schedulePreview.length === 0 ? (
+            <Typography variant="body2" color="text.secondary">
+              {t('tenants:form.schedulePreviewEmpty')}
+            </Typography>
+          ) : (
+            <TableContainer sx={{ maxHeight: 220 }}>
+              <Table size="small" stickyHeader>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{t('tenants:form.schedulePreviewColIndex')}</TableCell>
+                    <TableCell>{t('tenants:form.schedulePreviewColCoverage')}</TableCell>
+                    <TableCell>{t('tenants:form.schedulePreviewColCycle')}</TableCell>
+                    <TableCell>{t('tenants:form.schedulePreviewColDue')}</TableCell>
+                    <TableCell align="right">{t('tenants:form.schedulePreviewColTotal')}</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {schedulePreview.map((inv) => (
+                    <TableRow key={`${inv.index}-${inv.periodMonth}`} hover>
+                      <TableCell sx={{ fontWeight: 600 }}>{inv.index}</TableCell>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                          {inv.periodStartDate.slice(0, 10)} → {inv.periodEndDate.slice(0, 10)}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          color={inv.cycleMonths < parsedFrequency ? 'warning' : 'default'}
+                          label={
+                            inv.cycleMonths < parsedFrequency
+                              ? t('tenants:form.schedulePreviewRemainderChip', {
+                                  months: inv.cycleMonths,
+                                })
+                              : t('tenants:form.cycleMonthsChip', { months: inv.cycleMonths })
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="caption" color="text.secondary">
+                          {formatShortDual(inv.dueDate)}
+                        </Typography>
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+                      >
+                        {formatMoney(inv.amountCents)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </Paper>
+
+        {schedulePreview.length > 0 ? (
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <Stack spacing={1.5}>
+              <Controller
+                name="markFirstInvoicePaid"
+                control={control}
+                render={({ field }) => (
+                  <Stack spacing={0.25}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={Boolean(field.value)}
+                          onChange={(_, checked) => field.onChange(checked)}
+                        />
+                      }
+                      label={t('tenants:form.moveInPaidSwitch', {
+                        amount: formatMoney(schedulePreview[0]!.amountCents),
+                      })}
+                    />
+                    <FormHelperText sx={{ mt: 0 }}>
+                      {t('tenants:form.moveInPaidHelper')}
+                    </FormHelperText>
+                  </Stack>
+                )}
+              />
+              {watchedMarkFirstPaid ? (
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                    gap: 2,
+                  }}
+                >
+                  <FormSelectField
+                    name="initialPaymentMethod"
+                    control={control}
+                    label={t('tenants:form.initialPaymentMethodLabel')}
+                    options={methodOptions}
+                  />
+                  <FormTextField
+                    name="initialPaymentReference"
+                    control={control}
+                    label={t('tenants:form.initialPaymentRefLabel')}
+                  />
+                </Box>
+              ) : null}
+            </Stack>
+          </Paper>
+        ) : null}
       </Stack>
     </FormDialog>
   );

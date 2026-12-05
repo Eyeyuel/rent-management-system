@@ -1,0 +1,97 @@
+import type { LeaseRecord, RentChargeRecord } from '@rent/shared-types';
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useToast } from '../../components/index.ts';
+import { queryKeys } from '../../services/query-keys.ts';
+import { reportsService } from '../../services/reports.service.ts';
+import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
+import { openLocalPathViaDesktop } from '../../utils/desktop-files.ts';
+import { LeaseBillingDialog } from './LeaseBillingDialog.tsx';
+import { LeaseDetailsDrawer } from './LeaseDetailsDrawer.tsx';
+import { LeaseRenewDialog } from './LeaseRenewDialog.tsx';
+
+export interface LeaseDetailsHostProps {
+  leaseId: string | null;
+  cachedLeases?: LeaseRecord[];
+  canManage: boolean;
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+  onPayCharge?: (charge: RentChargeRecord) => void;
+}
+
+export function LeaseDetailsHost({
+  leaseId,
+  cachedLeases,
+  canManage,
+  onClose,
+  onChanged,
+  onPayCharge,
+}: LeaseDetailsHostProps) {
+  const { t } = useTranslation(['tenants', 'common']);
+  const { showToast } = useToast();
+  const [billingTarget, setBillingTarget] = useState<LeaseRecord | null>(null);
+  const [renewTarget, setRenewTarget] = useState<LeaseRecord | null>(null);
+
+  const cachedLease = leaseId ? (cachedLeases?.find((l) => l.id === leaseId) ?? null) : null;
+
+  const fallbackQuery = useQuery({
+    queryKey: queryKeys.leaseById(leaseId),
+    queryFn: () => tenantsLeasesService.getLease(leaseId!),
+    enabled: Boolean(leaseId && !cachedLease),
+  });
+
+  const resolvedLease = cachedLease ?? fallbackQuery.data ?? null;
+
+  const handleExportWord = useCallback(
+    async (lease: LeaseRecord) => {
+      try {
+        const doc = await reportsService.exportLeaseAgreementWord(lease.id);
+        showToast(t('tenants:toasts.savedWordAgreement', { fileName: doc.fileName }), 'success');
+        await openLocalPathViaDesktop(doc.filePath, showToast);
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t('tenants:toasts.exportAgreementError'),
+          'error',
+        );
+      }
+    },
+    [showToast, t],
+  );
+
+  return (
+    <>
+      <LeaseDetailsDrawer
+        open={Boolean(leaseId)}
+        lease={resolvedLease}
+        loading={Boolean(leaseId && !cachedLease && fallbackQuery.isLoading)}
+        errorMessage={
+          leaseId && !cachedLease && fallbackQuery.isError
+            ? fallbackQuery.error instanceof Error
+              ? fallbackQuery.error.message
+              : t('tenants:drawer.loadError')
+            : null
+        }
+        onRetry={() => void fallbackQuery.refetch()}
+        canManage={canManage}
+        onClose={onClose}
+        onRenew={(target) => setRenewTarget(target)}
+        onEditBilling={(target) => setBillingTarget(target)}
+        onExportWord={(target) => void handleExportWord(target)}
+        onPayCharge={onPayCharge}
+      />
+
+      <LeaseBillingDialog
+        lease={billingTarget}
+        onClose={() => setBillingTarget(null)}
+        onSaved={onChanged}
+      />
+
+      <LeaseRenewDialog
+        lease={renewTarget}
+        onClose={() => setRenewTarget(null)}
+        onRenewed={onChanged}
+      />
+    </>
+  );
+}

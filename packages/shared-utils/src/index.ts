@@ -1,6 +1,7 @@
 import { format, isValid, parseISO } from 'date-fns';
 
 export * from './ethiopian-calendar';
+export * from './lease-schedule';
 export * from './room-numbering';
 
 export function formatDisplayDate(input: Date | string, pattern = 'yyyy-MM-dd'): string {
