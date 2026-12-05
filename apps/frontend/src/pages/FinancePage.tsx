@@ -40,6 +40,7 @@ import {
   useToast,
 } from '../components/index.ts';
 import { ChargeDetailsDrawer } from '../features/finance/ChargeDetailsDrawer.tsx';
+import { BankIcon } from '../features/finance/BankIcon.tsx';
 import { FinanceKpiStrip } from '../features/finance/FinanceKpiStrip.tsx';
 import { PostAdjustmentDialog } from '../features/finance/PostAdjustmentDialog.tsx';
 import { RecordExpenseDialog } from '../features/finance/RecordExpenseDialog.tsx';
@@ -103,6 +104,8 @@ export function FinancePage() {
       chargeId: ch.id,
       leaseNumber: ch.leaseNumber,
       tenantName: ch.tenantName,
+      tenantBrandName: ch.tenantBrandName,
+      tenantTinNumber: ch.tenantTinNumber,
       roomNumber: ch.roomNumber,
       buildingName: ch.buildingName,
       periodMonth: ch.periodMonth,
@@ -110,6 +113,12 @@ export function FinancePage() {
       periodEndDate: ch.periodEndDate,
       cycleMonths: ch.cycleMonths,
       dueDate: ch.dueDate,
+      baseRentCents: ch.baseRentCents,
+      utilitiesTotalCents: ch.utilitiesTotalCents,
+      vatRateBps: ch.vatRateBps,
+      vatCents: ch.vatCents,
+      withholdingRateBps: ch.withholdingRateBps,
+      withholdingCents: ch.withholdingCents,
       outstandingCents: ch.outstandingCents,
       amount: ch.outstandingCents / 100,
     }),
@@ -458,8 +467,40 @@ export function FinancePage() {
         accessorKey: 'paymentMethod',
         header: t('finance:columns.method'),
         cell: (i) => {
-          const method = i.getValue<PaymentEntryRecord['paymentMethod']>();
-          return t(`common:status.${method}`, method);
+          const entry = i.row.original;
+          const methodLabel = t(`common:status.${entry.paymentMethod}`, entry.paymentMethod);
+          const metaParts = [
+            entry.bankName,
+            entry.chequeNumber
+              ? t('finance:ledgerMeta.chequeShort', { value: entry.chequeNumber })
+              : null,
+            entry.referenceNumber
+              ? t('finance:ledgerMeta.refShort', { value: entry.referenceNumber })
+              : null,
+            entry.depositDate
+              ? t('finance:ledgerMeta.depositShort', { date: entry.depositDate.slice(0, 10) })
+              : null,
+          ].filter((part): part is string => Boolean(part));
+          const summary = metaParts.join(' · ');
+          const tooltipText = [summary, entry.reason].filter(Boolean).join(' — ');
+          if (!summary && !entry.reason) {
+            return methodLabel;
+          }
+          return (
+            <Tooltip title={tooltipText} describeChild>
+              <Stack spacing={0.25} sx={{ maxWidth: 230 }}>
+                <Typography variant="body2" noWrap>
+                  {methodLabel}
+                </Typography>
+                <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', minWidth: 0 }}>
+                  {entry.bankName ? <BankIcon bankName={entry.bankName} size={16} /> : null}
+                  <Typography variant="caption" color="text.secondary" noWrap>
+                    {summary || entry.reason}
+                  </Typography>
+                </Stack>
+              </Stack>
+            </Tooltip>
+          );
         },
       },
       {

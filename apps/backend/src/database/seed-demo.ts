@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
+import { ETHIOPIAN_BANKS } from '@rent/shared-types';
 import { buildLeaseInvoiceSchedule } from '@rent/shared-utils';
 import { hashPassword } from '../modules/auth/password.util.js';
 import { runPrismaMigrateDeploy } from './prisma/migration-runner.js';
@@ -626,6 +627,21 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
                   );
             const safePaidAt = candidatePaidAt > now ? now : candidatePaidAt;
 
+            const seededBankName =
+              payMethod === 'BANK_TRANSFER'
+                ? ETHIOPIAN_BANKS[(ctx.leaseIdx + invIdx) % ETHIOPIAN_BANKS.length]!
+                : payMethod === 'CHECK'
+                  ? ETHIOPIAN_BANKS[(ctx.leaseIdx + invIdx + 3) % ETHIOPIAN_BANKS.length]!
+                  : payMethod === 'MOBILE_MONEY'
+                    ? (ctx.leaseIdx + invIdx) % 2 === 0
+                      ? 'Telebirr'
+                      : 'CBE Birr'
+                    : null;
+            const seededChequeNumber =
+              payMethod === 'CHECK' ? `CHQ-${String(10000 + paymentSeq)}` : null;
+            const seededDepositDate =
+              payMethod === 'BANK_TRANSFER' || payMethod === 'CHECK' ? safePaidAt : null;
+
             await tx.paymentEntry.create({
               data: {
                 entryNumber: makeCode('PAY', safePaidAt, paymentSeq++),
@@ -634,11 +650,16 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
                 chargeId: charge.id,
                 amountCents: inv.amountCents,
                 paymentMethod: payMethod,
+                bankName: seededBankName,
+                chequeNumber: seededChequeNumber,
                 referenceNumber:
                   payMethod === 'CASH'
                     ? null
-                    : `TXN-${inv.periodMonth.replace('-', '')}-${String(paymentSeq).padStart(4, '0')}`,
+                    : payMethod === 'BANK_TRANSFER'
+                      ? `FT-${inv.periodMonth.replace('-', '')}-${String(paymentSeq).padStart(4, '0')}`
+                      : `TXN-${inv.periodMonth.replace('-', '')}-${String(paymentSeq).padStart(4, '0')}`,
                 paidAt: safePaidAt,
+                depositDate: seededDepositDate,
                 recordedByUserId: recorderId,
                 createdAt: safePaidAt,
               },
@@ -658,8 +679,10 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
                 chargeId: charge.id,
                 amountCents: inv.amountCents,
                 paymentMethod: 'BANK_TRANSFER',
+                bankName: 'Commercial Bank of Ethiopia',
                 referenceNumber: `DUP-${inv.periodMonth.replace('-', '')}`,
                 paidAt: safePaidAt,
+                depositDate: safePaidAt,
                 recordedByUserId: staffUser.id,
                 createdAt: safePaidAt,
               },

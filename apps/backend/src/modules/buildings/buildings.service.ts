@@ -645,7 +645,7 @@ export class BuildingsService {
         include: {
           lease: {
             include: {
-              tenant: { select: { fullName: true } },
+              tenant: { select: { fullName: true, brandName: true, tinNumber: true } },
               room: { include: { building: { select: { name: true } } } },
             },
           },
@@ -824,14 +824,19 @@ export class BuildingsService {
       roomNumber: entry.lease.room.roomNumber,
       buildingName: entry.lease.room.building.name,
       tenantName: entry.lease.tenant.fullName,
+      tenantBrandName: entry.lease.tenant.brandName ?? null,
+      tenantTinNumber: entry.lease.tenant.tinNumber ?? null,
       chargeId: entry.chargeId,
       chargePeriodMonth: entry.charge?.periodMonth ?? null,
       relatedEntryId: entry.relatedEntryId,
       relatedEntryNumber: entry.relatedEntry?.entryNumber ?? null,
       amountCents: entry.amountCents,
       paymentMethod: entry.paymentMethod,
+      bankName: entry.bankName,
+      chequeNumber: entry.chequeNumber,
       referenceNumber: entry.referenceNumber,
       paidAt: entry.paidAt.toISOString(),
+      depositDate: entry.depositDate ? entry.depositDate.toISOString() : null,
       reason: entry.reason,
       recordedByUsername: entry.recordedBy?.username ?? null,
       isReversed: entry.reversals.length > 0,

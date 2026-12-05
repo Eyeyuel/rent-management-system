@@ -587,11 +587,30 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         chargeId: charge.id,
         amount: 25000,
         paymentMethod: 'BANK_TRANSFER',
+        bankName: 'Commercial Bank of Ethiopia',
         referenceNumber: 'CBE-9921',
+        paidAt: '2026-10-02',
+        depositDate: '2026-10-03',
+        reason: 'Paid via CBE Bole branch',
       })
       .expect(201);
     const payment = payRes.body as PaymentEntryRecord;
     expect(payment.amountCents).toBe(2_500_000);
+    expect(payment.bankName).toBe('Commercial Bank of Ethiopia');
+    expect(payment.chequeNumber).toBeNull();
+    expect(payment.depositDate?.slice(0, 10)).toBe('2026-10-03');
+    expect(payment.paidAt.slice(0, 10)).toBe('2026-10-02');
+    expect(payment.tenantTinNumber).toBe('TIN-778899');
+    expect(payment.reason).toBe('Paid via CBE Bole branch');
+
+    const bankSearchRes = await request(server)
+      .get('/finance/payments?search=Commercial')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    expect(
+      (bankSearchRes.body as PaginatedResult<PaymentEntryRecord>).items.map((p) => p.id),
+    ).toContain(payment.id);
 
     const chargesPaid = await request(server)
       .get(`/finance/charges?leaseId=${lease.id}`)
@@ -602,14 +621,21 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       (c) => c.id === charge.id,
     );
     expect(paidChargeAfter?.status).toBe('PAID');
+    expect(paidChargeAfter?.tenantTinNumber).toBe('TIN-778899');
 
-    // Receipt HTML
+    // Receipt HTML includes settlement bank, deposit date, TIN, and remark
     const receiptRes = await request(server)
       .get(`/finance/payments/${payment.id}/receipt-html`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${staffToken}`)
       .expect(200);
-    expect((receiptRes.body as PdfTemplatePayload).html).toContain(payment.entryNumber);
+    const receiptHtml = (receiptRes.body as PdfTemplatePayload).html;
+    expect(receiptHtml).toContain(payment.entryNumber);
+    expect(receiptHtml).toContain('Commercial Bank of Ethiopia');
+    expect(receiptHtml).toContain('CBE-9921');
+    expect(receiptHtml).toContain('2026-10-03');
+    expect(receiptHtml).toContain('TIN-778899');
+    expect(receiptHtml).toContain('Paid via CBE Bole branch');
 
     // Staff forbidden from reversing posted payment
     await request(server)
@@ -646,6 +672,57 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       chargesAfterReversal.body as PaginatedResult<RentChargeRecord>
     ).items.find((c) => c.id === charge.id);
     expect(reversedCharge?.status).toBe('OPEN');
+
+    // Reject invalid depositDate and verify CHECK settlement persistence + search
+    await request(server)
+      .post('/finance/payments')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        leaseId: lease.id,
+        chargeId: charge.id,
+        amount: 25000,
+        paymentMethod: 'CHECK',
+        bankName: 'Abyssinia Bank',
+        chequeNumber: 'CHQ-77881',
+        depositDate: 'not-a-valid-date',
+      })
+      .expect(400);
+
+    const checkPayRes = await request(server)
+      .post('/finance/payments')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        leaseId: lease.id,
+        chargeId: charge.id,
+        amount: 25000,
+        paymentMethod: 'CHECK',
+        bankName: 'Abyssinia Bank',
+        chequeNumber: 'CHQ-77881',
+        depositDate: '2026-10-05',
+      })
+      .expect(201);
+    const checkPayment = checkPayRes.body as PaymentEntryRecord;
+    expect(checkPayment.bankName).toBe('Abyssinia Bank');
+    expect(checkPayment.chequeNumber).toBe('CHQ-77881');
+
+    const chequeSearchRes = await request(server)
+      .get('/finance/payments?search=CHQ-77881')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    expect(
+      (chequeSearchRes.body as PaginatedResult<PaymentEntryRecord>).items.map((p) => p.id),
+    ).toContain(checkPayment.id);
+
+    // Reverse cheque payment so downstream report totals stay clean
+    await request(server)
+      .post(`/finance/payments/${checkPayment.id}/reverse`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .send({ reason: 'Reset test ledger balance' })
+      .expect(200);
 
     // Expense create + void
     const expRes = await request(server)

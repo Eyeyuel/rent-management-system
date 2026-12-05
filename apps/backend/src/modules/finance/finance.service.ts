@@ -17,7 +17,7 @@ import type {
   RentChargeRecord,
   UpcomingPaymentReminderRecord,
 } from '@rent/shared-types';
-import { formatCents, toCents } from '@rent/shared-utils';
+import { formatCents, formatDualCalendarDate, toCents } from '@rent/shared-utils';
 import type {
   CreateAdjustmentInput,
   CreateChargeLineItemInput,
@@ -121,7 +121,7 @@ export class FinanceService {
     lease: {
       leaseNumber: string;
       room: { roomNumber: string; building: { name: string } };
-      tenant: { fullName: string };
+      tenant: { fullName: string; brandName: string | null; tinNumber: string | null };
     };
     payments: Array<{ amountCents: number }>;
     lineItems: Array<{
@@ -148,6 +148,8 @@ export class FinanceService {
       roomNumber: c.lease.room.roomNumber,
       buildingName: c.lease.room.building.name,
       tenantName: c.lease.tenant.fullName,
+      tenantBrandName: c.lease.tenant.brandName ?? null,
+      tenantTinNumber: c.lease.tenant.tinNumber ?? null,
       periodMonth: c.periodMonth,
       periodStartDate: c.periodStartDate ? c.periodStartDate.toISOString() : null,
       periodEndDate: c.periodEndDate ? c.periodEndDate.toISOString() : null,
@@ -217,7 +219,7 @@ export class FinanceService {
       include: {
         lease: {
           include: {
-            tenant: { select: { fullName: true } },
+            tenant: { select: { fullName: true, brandName: true, tinNumber: true } },
             room: { include: { building: { select: { name: true } } } },
           },
         },
@@ -348,7 +350,7 @@ export class FinanceService {
         include: {
           lease: {
             include: {
-              tenant: { select: { fullName: true } },
+              tenant: { select: { fullName: true, brandName: true, tinNumber: true } },
               room: { include: { building: { select: { name: true } } } },
             },
           },
@@ -534,7 +536,7 @@ export class FinanceService {
       include: {
         lease: {
           include: {
-            tenant: { select: { fullName: true } },
+            tenant: { select: { fullName: true, brandName: true, tinNumber: true } },
             room: { include: { building: { select: { name: true } } } },
           },
         },
@@ -554,14 +556,19 @@ export class FinanceService {
       roomNumber: entry.lease.room.roomNumber,
       buildingName: entry.lease.room.building.name,
       tenantName: entry.lease.tenant.fullName,
+      tenantBrandName: entry.lease.tenant.brandName ?? null,
+      tenantTinNumber: entry.lease.tenant.tinNumber ?? null,
       chargeId: entry.chargeId,
       chargePeriodMonth: entry.charge?.periodMonth ?? null,
       relatedEntryId: entry.relatedEntryId,
       relatedEntryNumber: entry.relatedEntry?.entryNumber ?? null,
       amountCents: entry.amountCents,
       paymentMethod: entry.paymentMethod,
+      bankName: entry.bankName,
+      chequeNumber: entry.chequeNumber,
       referenceNumber: entry.referenceNumber,
       paidAt: entry.paidAt.toISOString(),
+      depositDate: entry.depositDate ? entry.depositDate.toISOString() : null,
       reason: entry.reason,
       recordedByUsername: entry.recordedBy?.username ?? null,
       isReversed: entry.reversals.length > 0,
@@ -585,6 +592,8 @@ export class FinanceService {
     if (query.search) {
       where.OR = [
         { entryNumber: { contains: query.search } },
+        { bankName: { contains: query.search } },
+        { chequeNumber: { contains: query.search } },
         { referenceNumber: { contains: query.search } },
         { lease: { leaseNumber: { contains: query.search } } },
         { lease: { tenant: { fullName: { contains: query.search } } } },
@@ -598,7 +607,7 @@ export class FinanceService {
         include: {
           lease: {
             include: {
-              tenant: { select: { fullName: true } },
+              tenant: { select: { fullName: true, brandName: true, tinNumber: true } },
               room: { include: { building: { select: { name: true } } } },
             },
           },
@@ -624,14 +633,19 @@ export class FinanceService {
         roomNumber: entry.lease.room.roomNumber,
         buildingName: entry.lease.room.building.name,
         tenantName: entry.lease.tenant.fullName,
+        tenantBrandName: entry.lease.tenant.brandName ?? null,
+        tenantTinNumber: entry.lease.tenant.tinNumber ?? null,
         chargeId: entry.chargeId,
         chargePeriodMonth: entry.charge?.periodMonth ?? null,
         relatedEntryId: entry.relatedEntryId,
         relatedEntryNumber: entry.relatedEntry?.entryNumber ?? null,
         amountCents: entry.amountCents,
         paymentMethod: entry.paymentMethod,
+        bankName: entry.bankName,
+        chequeNumber: entry.chequeNumber,
         referenceNumber: entry.referenceNumber,
         paidAt: entry.paidAt.toISOString(),
+        depositDate: entry.depositDate ? entry.depositDate.toISOString() : null,
         reason: entry.reason,
         recordedByUsername: entry.recordedBy?.username ?? null,
         isReversed: entry.reversals.length > 0,
@@ -654,6 +668,14 @@ export class FinanceService {
     const paidAt = input.paidAt ? new Date(input.paidAt) : new Date();
     if (Number.isNaN(paidAt.getTime())) {
       throw new BadRequestException('Invalid payment date');
+    }
+
+    let depositDate: Date | null = null;
+    if (input.depositDate) {
+      depositDate = new Date(input.depositDate);
+      if (Number.isNaN(depositDate.getTime())) {
+        throw new BadRequestException('Invalid deposit date');
+      }
     }
 
     const amountCents = toCents(input.amount);
@@ -696,8 +718,11 @@ export class FinanceService {
           chargeId: input.chargeId,
           amountCents,
           paymentMethod: input.paymentMethod,
+          bankName: input.bankName ?? null,
+          chequeNumber: input.chequeNumber ?? null,
           referenceNumber: input.referenceNumber ?? null,
           paidAt,
+          depositDate,
           reason: input.reason ?? null,
           recordedByUserId: actorId,
         },
@@ -717,6 +742,9 @@ export class FinanceService {
             chargeId: input.chargeId,
             amountCents,
             paymentMethod: input.paymentMethod,
+            bankName: input.bankName ?? null,
+            chequeNumber: input.chequeNumber ?? null,
+            depositDate: depositDate ? depositDate.toISOString() : null,
           },
         },
         tx,
@@ -854,6 +882,22 @@ export class FinanceService {
     const entryTypeLabel = dict.statusMap[entry.entryType] ?? entry.entryType;
     const methodLabel = dict.statusMap[entry.paymentMethod] ?? entry.paymentMethod;
     const recordedUser = entry.recordedByUsername ?? dict.receipt.systemUser;
+    const paidDual = formatDualCalendarDate(entry.paidAt, locale);
+    const paidDateText = paidDual.ec
+      ? `${paidDual.gc} (${paidDual.ec})`
+      : entry.paidAt.slice(0, 10);
+    const depositDual = entry.depositDate
+      ? formatDualCalendarDate(entry.depositDate, locale)
+      : null;
+    const depositDateText = depositDual
+      ? depositDual.ec
+        ? `${depositDual.gc} (${depositDual.ec})`
+        : entry.depositDate!.slice(0, 10)
+      : null;
+    const tenantDisplay =
+      entry.tenantBrandName && entry.tenantBrandName !== entry.tenantName
+        ? `${entry.tenantName} (${entry.tenantBrandName})`
+        : entry.tenantName;
 
     const html = `<!DOCTYPE html>
 <html lang="${escapeHtml(locale)}">
@@ -884,11 +928,16 @@ export class FinanceService {
       <div class="badge">${escapeHtml(entry.entryNumber)} (${escapeHtml(entryTypeLabel)})</div>
     </div>
     <table>
-      <tr><td class="label">${escapeHtml(dict.receipt.date)}</td><td>${escapeHtml(entry.paidAt.slice(0, 10))}</td></tr>
-      <tr><td class="label">${escapeHtml(dict.receipt.tenant)}</td><td>${escapeHtml(entry.tenantName)}</td></tr>
+      <tr><td class="label">${escapeHtml(dict.receipt.date)}</td><td>${escapeHtml(paidDateText)}</td></tr>
+      <tr><td class="label">${escapeHtml(dict.receipt.tenant)}</td><td>${escapeHtml(tenantDisplay)}</td></tr>
+      ${entry.tenantTinNumber ? `<tr><td class="label">${escapeHtml(dict.receipt.tin)}</td><td>${escapeHtml(entry.tenantTinNumber)}</td></tr>` : ''}
       <tr><td class="label">${escapeHtml(dict.receipt.propertyRoom)}</td><td>${escapeHtml(entry.buildingName)} — ${escapeHtml(dict.roomPrefix)} ${escapeHtml(entry.roomNumber)}</td></tr>
       <tr><td class="label">${escapeHtml(dict.receipt.leaseRef)}</td><td>${escapeHtml(entry.leaseNumber)}</td></tr>
-      <tr><td class="label">${escapeHtml(dict.receipt.paymentMethod)}</td><td>${escapeHtml(methodLabel)}${entry.referenceNumber ? ` (${escapeHtml(entry.referenceNumber)})` : ''}</td></tr>
+      <tr><td class="label">${escapeHtml(dict.receipt.paymentMethod)}</td><td>${escapeHtml(methodLabel)}</td></tr>
+      ${entry.bankName ? `<tr><td class="label">${escapeHtml(dict.receipt.bank)}</td><td>${escapeHtml(entry.bankName)}</td></tr>` : ''}
+      ${entry.chequeNumber ? `<tr><td class="label">${escapeHtml(dict.receipt.chequeNumber)}</td><td>${escapeHtml(entry.chequeNumber)}</td></tr>` : ''}
+      ${entry.referenceNumber ? `<tr><td class="label">${escapeHtml(dict.receipt.referenceNumber)}</td><td>${escapeHtml(entry.referenceNumber)}</td></tr>` : ''}
+      ${depositDateText ? `<tr><td class="label">${escapeHtml(dict.receipt.depositDate)}</td><td>${escapeHtml(depositDateText)}</td></tr>` : ''}
       ${entry.chargePeriodMonth ? `<tr><td class="label">${escapeHtml(dict.receipt.appliedPeriod)}</td><td>${escapeHtml(entry.chargePeriodMonth)}</td></tr>` : ''}
       ${entry.reason ? `<tr><td class="label">${escapeHtml(dict.receipt.notesReason)}</td><td>${escapeHtml(entry.reason)}</td></tr>` : ''}
       <tr><td class="label">${escapeHtml(dict.receipt.amount)}</td><td class="amount">${escapeHtml(formatCents(entry.amountCents, 'ETB', intlLocale))}</td></tr>
@@ -1019,7 +1068,7 @@ export class FinanceService {
   </div>
 
   <div class="meta-grid">
-    <div class="meta-item"><span class="meta-label">${escapeHtml(dict.receipt.tenant)}:</span>${escapeHtml(charge.tenantName)}</div>
+    <div class="meta-item"><span class="meta-label">${escapeHtml(dict.receipt.tenant)}:</span>${escapeHtml(charge.tenantName)}${charge.tenantTinNumber ? ` (${escapeHtml(dict.receipt.tin)}: ${escapeHtml(charge.tenantTinNumber)})` : ''}</div>
     <div class="meta-item"><span class="meta-label">${escapeHtml(dict.receipt.leaseRef)}:</span>${escapeHtml(charge.leaseNumber)}</div>
     <div class="meta-item"><span class="meta-label">${escapeHtml(dict.receipt.propertyRoom)}:</span>${escapeHtml(charge.buildingName)} — ${escapeHtml(dict.roomPrefix)} ${escapeHtml(charge.roomNumber)}</div>
     <div class="meta-item"><span class="meta-label">${escapeHtml(dict.invoice.dueDate)}:</span>${escapeHtml(charge.dueDate.slice(0, 10))}${charge.cycleMonths > 1 ? ` (${charge.cycleMonths} mo)` : ''}</div>

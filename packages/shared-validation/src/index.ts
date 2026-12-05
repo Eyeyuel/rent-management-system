@@ -345,9 +345,12 @@ export const recordPaymentSchema = z.object({
   chargeId: z.string().trim().min(1, 'Invoice is required'),
   amount: z.coerce.number().positive('Payment amount must be greater than 0'),
   paymentMethod: paymentMethodSchema.default('CASH'),
-  referenceNumber: z.string().trim().max(100).optional(),
+  bankName: optionalNullableString(120),
+  chequeNumber: optionalNullableString(80),
+  referenceNumber: optionalNullableString(100),
   paidAt: z.string().trim().optional(),
-  reason: z.string().trim().max(300).optional(),
+  depositDate: optionalNullableString(40),
+  reason: optionalNullableString(300),
 });
 
 export const reversePaymentSchema = z.object({

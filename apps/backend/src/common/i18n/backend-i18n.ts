@@ -69,9 +69,14 @@ export interface BackendDocumentDictionary {
     subtitle: string;
     date: string;
     tenant: string;
+    tin: string;
     propertyRoom: string;
     leaseRef: string;
     paymentMethod: string;
+    bank: string;
+    chequeNumber: string;
+    referenceNumber: string;
+    depositDate: string;
     appliedPeriod: string;
     notesReason: string;
     amount: string;
@@ -470,9 +475,14 @@ const EN_DICT: BackendDocumentDictionary = {
     subtitle: 'Official Local Ledger Receipt',
     date: 'Date',
     tenant: 'Tenant',
+    tin: 'TIN',
     propertyRoom: 'Property / Room',
     leaseRef: 'Lease Reference',
     paymentMethod: 'Payment Method',
+    bank: 'Bank',
+    chequeNumber: 'Cheque Number',
+    referenceNumber: 'Reference / Slip #',
+    depositDate: 'Date of Deposit',
     appliedPeriod: 'Applied Period',
     notesReason: 'Notes / Reason',
     amount: 'Amount',
@@ -885,9 +895,14 @@ const AM_DICT: BackendDocumentDictionary = {
     subtitle: 'ይፋዊ የአካባቢ ሌጀር ደረሰኝ',
     date: 'ቀን',
     tenant: 'ተከራይ',
+    tin: 'የግብር ከፋይ መለያ (TIN)',
     propertyRoom: 'ንብረት / ክፍል',
     leaseRef: 'የውል ማጣቀሻ',
     paymentMethod: 'የክፍያ ዘዴ',
+    bank: 'ባንክ',
+    chequeNumber: 'የቼክ ቁጥር',
+    referenceNumber: 'ማጣቀሻ / ደረሰኝ ቁጥር',
+    depositDate: 'የተቀመጠበት ቀን',
     appliedPeriod: 'የክፍያ ወር',
     notesReason: 'ማስታወሻ / ምክንያት',
     amount: 'መጠን',
@@ -1281,9 +1296,14 @@ const TI_DICT: BackendDocumentDictionary = {
     subtitle: 'ወግዓዊ ከባብያዊ ደረሰኝ ሌጀር',
     date: 'ዕለት',
     tenant: 'ተኻራዪ',
+    tin: 'መለለዪ ግብሪ (TIN)',
     propertyRoom: 'ንብረት / ክፍሊ',
     leaseRef: 'መወከሲ ውዕል',
     paymentMethod: 'ኣገባብ ክፍሊት',
+    bank: 'ባንኪ',
+    chequeNumber: 'ቁጽሪ ቼክ',
+    referenceNumber: 'መወከሲ / ቁጽሪ ደረሰኝ',
+    depositDate: 'ዕለት ኣታዊ',
     appliedPeriod: 'ወርሒ ክፍሊት',
     notesReason: 'መዘኻኸሪ / ምኽንያት',
     amount: 'መጠን',

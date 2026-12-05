@@ -370,8 +370,11 @@ model PaymentEntry {
   relatedEntryId   String?
   amountCents      Int
   paymentMethod    PaymentMethod   @default(CASH)
+  bankName         String?
+  chequeNumber     String?
   referenceNumber  String?
   paidAt           DateTime        @default(now())
+  depositDate      DateTime?
   reason           String?
   recordedByUserId String?
   createdAt        DateTime        @default(now())

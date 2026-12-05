@@ -45,6 +45,41 @@ export type LedgerEntryType = (typeof LEDGER_ENTRY_TYPES)[number];
 export const PAYMENT_METHODS = ['CASH', 'BANK_TRANSFER', 'MOBILE_MONEY', 'CHECK'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+export const ETHIOPIAN_BANKS = [
+  'Commercial Bank of Ethiopia',
+  'Development Bank of Ethiopia',
+  'Awash Bank',
+  'Dashen Bank',
+  'Bank of Abyssinia',
+  'Wegagen Bank',
+  'Hibret Bank',
+  'Nib International Bank',
+  'Cooperative Bank of Oromia',
+  'Lion International Bank',
+  'Oromia Bank',
+  'Zemen Bank',
+  'Bunna Bank',
+  'Berhan Bank',
+  'Abay Bank',
+  'Addis International Bank',
+  'Global Bank Ethiopia',
+  'Enat Bank',
+  'Amhara Bank',
+  'Ahadu Bank',
+  'Goh Betoch Bank',
+  'Siinqee Bank',
+  'Tsedey Bank',
+  'Tsehay Bank',
+  'Gadaa Bank',
+  'Omo Bank',
+  'Sidama Bank',
+  'Siket Bank',
+  'ZamZam Bank',
+  'Hijra Bank',
+  'Shabelle Bank',
+  'Rammis Bank',
+] as const;
+
 export const NOTIFICATION_CHANNELS = ['SMS', 'EMAIL', 'IN_APP'] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
@@ -279,6 +314,8 @@ export interface RentChargeRecord {
   roomNumber: string;
   buildingName: string;
   tenantName: string;
+  tenantBrandName: string | null;
+  tenantTinNumber: string | null;
   periodMonth: string;
   periodStartDate: string | null;
   periodEndDate: string | null;
@@ -308,14 +345,19 @@ export interface PaymentEntryRecord {
   roomNumber: string;
   buildingName: string;
   tenantName: string;
+  tenantBrandName: string | null;
+  tenantTinNumber: string | null;
   chargeId: string | null;
   chargePeriodMonth: string | null;
   relatedEntryId: string | null;
   relatedEntryNumber: string | null;
   amountCents: number;
   paymentMethod: PaymentMethod;
+  bankName: string | null;
+  chequeNumber: string | null;
   referenceNumber: string | null;
   paidAt: string;
+  depositDate: string | null;
   reason: string | null;
   recordedByUsername: string | null;
   isReversed: boolean;

@@ -357,7 +357,7 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
     });
   });
 
-  it('requires searching/selecting an unpaid invoice and locks payment amount to the exact full invoice total in RecordPaymentDialog', async () => {
+  it('shows full breakdown + TIN, enforces full payment, switches Bank Transfer/Cheque fields, and submits settlement metadata in RecordPaymentDialog', async () => {
     const charges: RentChargeRecord[] = [
       {
         id: 'ch-paid',
@@ -366,6 +366,8 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
         roomNumber: '101',
         buildingName: 'Bole Tower A',
         tenantName: 'Paid Tenant',
+        tenantBrandName: null,
+        tenantTinNumber: '000111222',
         periodMonth: '2026-11',
         periodStartDate: '2026-11-01T12:00:00.000Z',
         periodEndDate: '2026-12-01T12:00:00.000Z',
@@ -392,6 +394,8 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
         roomNumber: '205',
         buildingName: 'Bole Tower A',
         tenantName: 'Dawit Bekele',
+        tenantBrandName: 'Dawit Trading PLC',
+        tenantTinNumber: '0044556677',
         periodMonth: '2026-12',
         periodStartDate: '2026-12-01T12:00:00.000Z',
         periodEndDate: '2027-01-01T12:00:00.000Z',
@@ -401,11 +405,11 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
         utilitiesTotalCents: 150_000,
         vatRateBps: 1500,
         vatCents: 150_000,
-        withholdingRateBps: 0,
-        withholdingCents: 0,
-        amountCents: 1_300_000,
+        withholdingRateBps: 200,
+        withholdingCents: 20_000,
+        amountCents: 1_280_000,
         paidCents: 0,
-        outstandingCents: 1_300_000,
+        outstandingCents: 1_280_000,
         status: 'OPEN',
         lineItems: [],
         notes: null,
@@ -437,23 +441,53 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
     expect(screen.queryByText(/Paid Tenant/i)).not.toBeInTheDocument();
 
     await user.type(invoiceInput, 'Dawit');
-    await user.click(await screen.findByText(/Dawit Bekele/i));
+    await user.click(await screen.findByText(/Dawit Bekele · Room 205/i));
 
-    const amountInput = screen.getByLabelText(/Amount \(ETB\)/i);
-    expect(amountInput).toHaveValue(13000);
-    expect(amountInput).toHaveAttribute('readonly');
+    // Left-column Financial Breakdown + Company / TIN summary
+    expect(screen.getByText('Dawit Trading PLC')).toBeInTheDocument();
+    expect(screen.getByText(/TIN: 0044556677/i)).toBeInTheDocument();
+    expect(screen.getByText('Base Rent')).toBeInTheDocument();
+    expect(screen.getByText('Utilities & Service Fees')).toBeInTheDocument();
+    expect(screen.getByText('VAT (15%)')).toBeInTheDocument();
+    expect(screen.getByText('Withholding (-2%)')).toBeInTheDocument();
     expect(screen.getByText(/Full invoice payment only/i)).toBeInTheDocument();
+
+    // Cash mode initially: Bank and Cheque fields are hidden
+    expect(screen.queryByLabelText(/^Bank$/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Cheque Number/i)).not.toBeInTheDocument();
+
+    // Switch to Check -> Cheque Number + Bank + Deposit Date appear
+    await user.click(screen.getByRole('button', { name: 'Check' }));
+    expect(screen.getByLabelText(/^Bank$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Cheque Number/i)).toBeInTheDocument();
+    expect(screen.getByText(/Date of Deposit/i)).toBeInTheDocument();
+
+    // Switch to Bank Transfer -> Cheque Number hides, Credit Reference stays
+    await user.click(screen.getByRole('button', { name: 'Bank Transfer' }));
+    expect(screen.queryByLabelText(/Cheque Number/i)).not.toBeInTheDocument();
+    const bankInput = screen.getByLabelText(/^Bank$/i);
+    await user.click(bankInput);
+    await user.type(bankInput, 'Abyssinia');
+    await user.click(await screen.findByRole('option', { name: 'Bank of Abyssinia' }));
+
+    await user.type(screen.getByLabelText(/Bank \/ Credit Reference #/i), 'FT-55001');
+    await user.type(screen.getByLabelText(/Remark \/ Notes/i), 'Paid at Bole branch');
 
     await user.click(screen.getByRole('button', { name: /Post Payment/i }));
 
     await waitFor(() => {
-      expect(recordSpy).toHaveBeenCalledWith({
-        leaseId: 'l-open',
-        chargeId: 'ch-open',
-        amount: 13000,
-        paymentMethod: 'CASH',
-        referenceNumber: undefined,
-      });
+      expect(recordSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          leaseId: 'l-open',
+          chargeId: 'ch-open',
+          amount: 12800,
+          paymentMethod: 'BANK_TRANSFER',
+          bankName: 'Bank of Abyssinia',
+          chequeNumber: undefined,
+          referenceNumber: 'FT-55001',
+          reason: 'Paid at Bole branch',
+        }),
+      );
     });
   });
 });
