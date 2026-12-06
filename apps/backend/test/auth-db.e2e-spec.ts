@@ -9,6 +9,7 @@ import { AppModule } from '../src/app.module.js';
 import { resetBackendConfigForTests } from '../src/config/env.js';
 import { runPrismaMigrateDeploy } from '../src/database/prisma/migration-runner.js';
 import { PrismaService } from '../src/database/prisma/prisma.service.js';
+import { applySqlitePragmas } from '../src/database/sqlite/sqlite-pragmas.js';
 
 describe('SQLite + Prisma + Local Auth (e2e)', () => {
   let app: INestApplication;
@@ -175,10 +176,17 @@ describe('SQLite + Prisma + Local Auth (e2e)', () => {
 
   it('creates a pre-migration backup when running deploy on an existing database', async () => {
     const backupsDir = path.join(tempRoot, 'backups');
-    const result = await runPrismaMigrateDeploy({
-      databaseUrl,
-      backupsDir,
-    });
+    await prisma.$disconnect();
+    let result: Awaited<ReturnType<typeof runPrismaMigrateDeploy>>;
+    try {
+      result = await runPrismaMigrateDeploy({
+        databaseUrl,
+        backupsDir,
+      });
+    } finally {
+      await prisma.$connect();
+      await applySqlitePragmas(prisma);
+    }
 
     expect(result.backupPath).not.toBeNull();
     expect(fs.existsSync(result.backupPath!)).toBe(true);

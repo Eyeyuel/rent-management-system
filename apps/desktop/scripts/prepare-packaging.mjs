@@ -68,11 +68,42 @@ function runPnpmDeploy(targetDir) {
   }
 }
 
+function copyMissingWorkspaceDeps(virtualNodeModulesDir, pkgEntryPath, topNodeModulesDir) {
+  if (!fs.existsSync(virtualNodeModulesDir)) {
+    return;
+  }
+
+  for (const depEntry of fs.readdirSync(virtualNodeModulesDir)) {
+    if (depEntry.startsWith('.') || depEntry === '@rent') {
+      continue;
+    }
+
+    const srcDepPath = path.join(virtualNodeModulesDir, depEntry);
+    const depNames = depEntry.startsWith('@')
+      ? fs.readdirSync(srcDepPath).map((scopedName) => `${depEntry}/${scopedName}`)
+      : [depEntry];
+
+    for (const depName of depNames) {
+      const destTop = path.join(topNodeModulesDir, depName);
+      const destLocal = path.join(pkgEntryPath, 'node_modules', depName);
+      if (fs.existsSync(destTop) || fs.existsSync(destLocal)) {
+        continue;
+      }
+
+      const realDep = fs.realpathSync(path.join(virtualNodeModulesDir, depName));
+      fs.mkdirSync(path.dirname(destLocal), { recursive: true });
+      fs.cpSync(realDep, destLocal, { recursive: true, dereference: true });
+    }
+  }
+}
+
 function materializeWorkspacePackages(nodeModulesDir) {
   const rentScopeDir = path.join(nodeModulesDir, '@rent');
   if (!fs.existsSync(rentScopeDir)) {
     return;
   }
+
+  const resolvedNodeModulesDir = path.resolve(nodeModulesDir);
 
   for (const pkgName of fs.readdirSync(rentScopeDir)) {
     const entryPath = path.join(rentScopeDir, pkgName);
@@ -83,6 +114,37 @@ function materializeWorkspacePackages(nodeModulesDir) {
     const realTarget = fs.realpathSync(entryPath);
     fs.rmSync(entryPath, { recursive: true, force: true });
     fs.cpSync(realTarget, entryPath, { recursive: true, dereference: true });
+
+    if (realTarget.startsWith(`${resolvedNodeModulesDir}${path.sep}`)) {
+      const virtualNodeModulesDir = path.resolve(realTarget, '../..');
+      copyMissingWorkspaceDeps(virtualNodeModulesDir, entryPath, nodeModulesDir);
+    }
+  }
+}
+
+function verifyWorkspacePackageDeps(nodeModulesDir) {
+  const rentScopeDir = path.join(nodeModulesDir, '@rent');
+  if (!fs.existsSync(rentScopeDir)) {
+    return;
+  }
+
+  for (const pkgName of fs.readdirSync(rentScopeDir)) {
+    const entryPath = path.join(rentScopeDir, pkgName);
+    const pkgJsonPath = path.join(entryPath, 'package.json');
+    if (!fs.existsSync(pkgJsonPath)) {
+      continue;
+    }
+    const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+    const deps = Object.keys(pkgJson.dependencies ?? {});
+    for (const depName of deps) {
+      const localDep = path.join(entryPath, 'node_modules', depName);
+      const topDep = path.join(nodeModulesDir, depName);
+      if (!fs.existsSync(localDep) && !fs.existsSync(topDep)) {
+        throw new Error(
+          `Missing runtime dependency "${depName}" for staged workspace package @rent/${pkgName}`,
+        );
+      }
+    }
   }
 }
 
@@ -148,7 +210,9 @@ function main() {
     fs.rmSync(path.join(stageBackendDir, trimEntry), { recursive: true, force: true });
   }
 
-  materializeWorkspacePackages(path.join(stageBackendDir, 'node_modules'));
+  const stageNodeModulesDir = path.join(stageBackendDir, 'node_modules');
+  materializeWorkspacePackages(stageNodeModulesDir);
+  verifyWorkspacePackageDeps(stageNodeModulesDir);
   injectGeneratedPrisma(stageBackendDir, generatedDotPrisma);
 
   fs.mkdirSync(stagePrismaDir, { recursive: true });
