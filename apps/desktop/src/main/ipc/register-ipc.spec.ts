@@ -20,13 +20,19 @@ describe('isWithinAllowedDirectories & isAllowedOpenPath', () => {
     expect(isWithinAllowedDirectories('/etc/passwd', allowed)).toBe(false);
   });
 
-  it('allows user-approved save dialog paths while still rejecting unapproved external paths', () => {
+  it('allows user-approved save dialog paths and approved directories while rejecting external paths', () => {
     const dirs = ensureUserDataDirectories('/tmp/rent-ipc-test');
     const allowed = [dirs.exports, dirs.documents, dirs.backups];
     const approved = new Set([path.resolve('/home/user/Desktop/statement.pdf')]);
+    const approvedDirs = new Set([path.resolve('/media/usb-backups')]);
 
     expect(isAllowedOpenPath('/home/user/Desktop/statement.pdf', allowed, approved)).toBe(true);
-    expect(isAllowedOpenPath('/home/user/Desktop/other.pdf', allowed, approved)).toBe(false);
+    expect(
+      isAllowedOpenPath('/media/usb-backups/rent-backup.db', allowed, approved, approvedDirs),
+    ).toBe(true);
+    expect(isAllowedOpenPath('/home/user/Desktop/other.pdf', allowed, approved, approvedDirs)).toBe(
+      false,
+    );
   });
 
   it('validates trusted IPC origins and blocks dangerous executable extensions', () => {

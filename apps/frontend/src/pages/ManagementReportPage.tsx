@@ -1,9 +1,7 @@
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
-import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import {
-  Box,
   Chip,
   Grid,
   MenuItem,
@@ -28,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import {
   DataTable,
   ErrorState,
+  ExportResultBanner,
   PageHeader,
   PrintLanguageMenuButton,
   useToast,
@@ -54,7 +53,11 @@ import {
 import { reportsService } from '../services/reports.service.ts';
 import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
-import { openLocalPathViaDesktop, printPdfViaDesktop } from '../utils/desktop-files.ts';
+import {
+  type ExportedFileNotice,
+  printPdfViaDesktop,
+  saveExportedDocumentViaDesktop,
+} from '../utils/desktop-files.ts';
 
 function addUtcDaysIso(baseIso: string, deltaDays: number): string {
   const dt = new Date(`${baseIso}T00:00:00.000Z`);
@@ -138,7 +141,7 @@ export function ManagementReportPage() {
   const [expectedFilter, setExpectedFilter] = useState<'all' | 'pending' | 'collected'>('all');
 
   const [busy, setBusy] = useState<'excel' | 'word' | 'pdf' | null>(null);
-  const [lastFile, setLastFile] = useState<{ fileName: string; filePath: string } | null>(null);
+  const [lastFile, setLastFile] = useState<ExportedFileNotice | null>(null);
 
   const [inspectLeaseId, setInspectLeaseId] = useState<string | null>(null);
   const [inspectChargeId, setInspectChargeId] = useState<string | null>(null);
@@ -185,8 +188,17 @@ export function ManagementReportPage() {
     setBusy('excel');
     try {
       const res = await reportsService.exportManagementExcel({ ...filterInput, kind }, lang);
-      setLastFile({ fileName: res.fileName, filePath: res.filePath });
-      showToast(t('reports:toasts.exportedExcel', { fileName: res.fileName }), 'success');
+      const saved = await saveExportedDocumentViaDesktop(res, 'excel', showToast, {
+        successMessage: t('reports:toasts.exportedExcel', { fileName: res.fileName }),
+      });
+      if (saved) {
+        setLastFile({
+          fileName: saved.fileName,
+          filePath: saved.filePath,
+          sizeBytes: saved.sizeBytes,
+          kind: 'excel',
+        });
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('reports:toasts.exportExcelError'), 'error');
     } finally {
@@ -198,11 +210,19 @@ export function ManagementReportPage() {
     setBusy('word');
     try {
       const res = await reportsService.exportManagementWord({ ...filterInput, kind }, lang);
-      setLastFile({ fileName: res.fileName, filePath: res.filePath });
-      showToast(
-        t('reports:management.exports.exportedWordToast', { fileName: res.fileName }),
-        'success',
-      );
+      const saved = await saveExportedDocumentViaDesktop(res, 'word', showToast, {
+        successMessage: t('reports:management.exports.exportedWordToast', {
+          fileName: res.fileName,
+        }),
+      });
+      if (saved) {
+        setLastFile({
+          fileName: saved.fileName,
+          filePath: saved.filePath,
+          sizeBytes: saved.sizeBytes,
+          kind: 'word',
+        });
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : t('reports:management.exports.exportWordErrorToast'),
@@ -219,7 +239,12 @@ export function ManagementReportPage() {
       const payload = await reportsService.exportManagementPdfHtml({ ...filterInput, kind }, lang);
       const saved = await printPdfViaDesktop(payload, showToast);
       if (saved) {
-        setLastFile({ fileName: payload.defaultFileName, filePath: saved.filePath });
+        setLastFile({
+          fileName: saved.fileName,
+          filePath: saved.filePath,
+          sizeBytes: saved.sizeBytes,
+          kind: 'pdf',
+        });
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('reports:toasts.exportPdfError'), 'error');
@@ -305,17 +330,7 @@ export function ManagementReportPage() {
         }
       />
 
-      {lastFile ? (
-        <Box>
-          <Chip
-            icon={<FolderOpenOutlinedIcon />}
-            color="success"
-            variant="outlined"
-            label={t('reports:management.exports.openLastExport', { fileName: lastFile.fileName })}
-            onClick={() => void openLocalPathViaDesktop(lastFile.filePath, showToast)}
-          />
-        </Box>
-      ) : null}
+      <ExportResultBanner file={lastFile} onDismiss={() => setLastFile(null)} />
 
       <Tabs
         value={kind}

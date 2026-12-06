@@ -1,8 +1,18 @@
 import type { AlertColor } from '@mui/material';
 import { createContext, useContext } from 'react';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+export interface ToastOptions {
+  actions?: ToastAction[];
+  durationMs?: number;
+}
+
 export interface ToastContextValue {
-  showToast: (message: string, severity?: AlertColor) => void;
+  showToast: (message: string, severity?: AlertColor, options?: ToastOptions) => void;
 }
 
 export const ToastContext = createContext<ToastContextValue | null>(null);

@@ -22,6 +22,11 @@ describe('apiRequest', () => {
       selectOpenPath: vi.fn(),
       selectDirectory: vi.fn(),
       openPath: vi.fn(),
+      showItemInFolder: vi.fn(),
+      saveExportedFile: vi.fn(),
+      getExportPreferences: vi.fn(),
+      updateExportPreferences: vi.fn(),
+      openExportFolder: vi.fn(),
       exportPdfFromHtml: vi.fn(),
     };
     useAppStore.getState().setSessionToken('user-session-jwt');
@@ -55,6 +60,11 @@ describe('apiRequest', () => {
       selectOpenPath: vi.fn(),
       selectDirectory: vi.fn(),
       openPath: vi.fn(),
+      showItemInFolder: vi.fn(),
+      saveExportedFile: vi.fn(),
+      getExportPreferences: vi.fn(),
+      updateExportPreferences: vi.fn(),
+      openExportFolder: vi.fn(),
       exportPdfFromHtml: vi.fn(),
     };
 

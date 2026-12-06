@@ -258,22 +258,68 @@ describe('Phase 8 Domain UI Modules', () => {
     });
     useAppStore.getState().setActiveBuildingId('b1');
 
-    render(
-      <AppProviders
-        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
-        <AppShell>
-          <SettingsPage />
-        </AppShell>
-      </AppProviders>,
-    );
+    const getExportPrefsSpy = vi.fn().mockResolvedValue({
+      defaultExportDir: '/home/admin/Documents',
+      systemDefaultDir: '/home/admin/Documents',
+      isCustomDir: false,
+      askBeforeSaving: true,
+    });
+    const updateExportPrefsSpy = vi.fn().mockResolvedValue({
+      defaultExportDir: '/home/admin/Documents',
+      systemDefaultDir: '/home/admin/Documents',
+      isCustomDir: false,
+      askBeforeSaving: false,
+    });
+    window.desktopApi = {
+      getBackendConfig: vi
+        .fn()
+        .mockResolvedValue({ apiBaseUrl: 'http://127.0.0.1:3000', apiToken: '' }),
+      selectSavePath: vi.fn().mockResolvedValue(null),
+      selectOpenPath: vi.fn().mockResolvedValue(null),
+      selectDirectory: vi.fn().mockResolvedValue(null),
+      openPath: vi.fn().mockResolvedValue(''),
+      showItemInFolder: vi.fn().mockResolvedValue(undefined),
+      saveExportedFile: vi.fn().mockResolvedValue(null),
+      getExportPreferences: getExportPrefsSpy,
+      updateExportPreferences: updateExportPrefsSpy,
+      openExportFolder: vi.fn().mockResolvedValue(''),
+      exportPdfFromHtml: vi.fn().mockResolvedValue(null),
+    };
 
-    expect(screen.getByRole('tab', { name: /Backups & Restore/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Audit History/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Appearance/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /System Status/i })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: /Users & Roles/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: /Notifications Boundary/i })).not.toBeInTheDocument();
+    try {
+      const user = userEvent.setup();
+      render(
+        <AppProviders
+          queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <AppShell>
+            <SettingsPage />
+          </AppShell>
+        </AppProviders>,
+      );
+
+      expect(screen.getByRole('tab', { name: /Backups & Restore/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Audit History/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Appearance/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /System Status/i })).toBeInTheDocument();
+      expect(screen.queryByRole('tab', { name: /Users & Roles/i })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('tab', { name: /Notifications Boundary/i }),
+      ).not.toBeInTheDocument();
+
+      expect(await screen.findByText('Export & Download Location')).toBeInTheDocument();
+      expect(screen.getByText('/home/admin/Documents')).toBeInTheDocument();
+      const askSwitch = screen.getByRole('switch', {
+        name: /Ask where to save each file before downloading/i,
+      });
+      expect(askSwitch).toBeChecked();
+      await user.click(askSwitch);
+      await waitFor(() => {
+        expect(updateExportPrefsSpy).toHaveBeenCalledWith({ askBeforeSaving: false });
+      });
+    } finally {
+      delete window.desktopApi;
+    }
   });
 
   it('renders ReportsPage scope filters, KPI strip, Utility & Meters, and scoped Excel export', async () => {
@@ -478,6 +524,7 @@ describe('Phase 8 Domain UI Modules', () => {
         }),
       );
     });
+    expect(await screen.findByText('utility-usage.xlsx')).toBeInTheDocument();
 
     // Switch to Tenant Roster -> Lease Renewal History sub-view
     await user.click(screen.getByRole('tab', { name: /Tenant Roster/i }));

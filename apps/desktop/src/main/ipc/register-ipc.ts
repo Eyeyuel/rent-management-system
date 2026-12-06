@@ -1,8 +1,18 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import type { UpdateExportPreferencesInput } from '@rent/shared-types';
 import { type BrowserWindow, type IpcMainInvokeEvent, dialog, ipcMain, shell } from 'electron';
 import type { BackendManager } from '../backend/backend-manager.js';
 import type { UserDataDirectories } from '../lifecycle/user-data.js';
+import {
+  loadExportPreferences,
+  rememberLastExportDir,
+  resolveAutoSaveDir,
+  resolveSaveDialogDir,
+  updateExportPreferences,
+} from './export-preferences.js';
 import { exportHtmlToPdfFile } from './pdf-printer.js';
+import { saveStagedExportFile } from './save-exported-file.js';
 
 interface SaveDialogInput {
   title?: string;
@@ -54,13 +64,19 @@ function assertTrustedSender(
   }
 }
 
+function normalizePathForComparison(targetPath: string): string {
+  const resolved = path.resolve(targetPath);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
 export function isWithinAllowedDirectories(targetPath: string, allowedRoots: string[]): boolean {
-  const resolvedTarget = path.resolve(targetPath);
+  const normalizedTarget = normalizePathForComparison(targetPath);
   return allowedRoots.some((root) => {
-    const resolvedRoot = path.resolve(root);
-    return (
-      resolvedTarget === resolvedRoot || resolvedTarget.startsWith(`${resolvedRoot}${path.sep}`)
-    );
+    const normalizedRoot = normalizePathForComparison(root);
+    const rootPrefix = normalizedRoot.endsWith(path.sep)
+      ? normalizedRoot
+      : `${normalizedRoot}${path.sep}`;
+    return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(rootPrefix);
   });
 }
 
@@ -68,11 +84,15 @@ export function isAllowedOpenPath(
   targetPath: string,
   allowedRoots: string[],
   approvedPaths: ReadonlySet<string>,
+  approvedDirs: ReadonlySet<string> = new Set(),
 ): boolean {
-  const resolvedTarget = path.resolve(targetPath);
-  return (
-    isWithinAllowedDirectories(resolvedTarget, allowedRoots) || approvedPaths.has(resolvedTarget)
-  );
+  const normalizedTarget = normalizePathForComparison(targetPath);
+  for (const approved of approvedPaths) {
+    if (normalizePathForComparison(approved) === normalizedTarget) {
+      return true;
+    }
+  }
+  return isWithinAllowedDirectories(targetPath, [...allowedRoots, ...approvedDirs]);
 }
 
 function sanitizeFilters(
@@ -107,6 +127,13 @@ export function registerIpcHandlers(deps: {
     devServerUrl = process.env.VITE_DEV_SERVER_URL,
   } = deps;
   const approvedDialogPaths = new Set<string>();
+  const approvedDialogDirs = new Set<string>();
+
+  const initialExportPrefs = loadExportPreferences(userDataDirs.root, userDataDirs.exports);
+  if (initialExportPrefs.isCustomDir) {
+    approvedDialogDirs.add(path.resolve(initialExportPrefs.defaultExportDir));
+  }
+  approvedDialogDirs.add(path.resolve(initialExportPrefs.systemDefaultDir));
 
   ipcMain.handle('desktop:get-config', (event) => {
     assertTrustedSender(event, isPackaged, devServerUrl);
@@ -168,7 +195,9 @@ export function registerIpcHandlers(deps: {
       ? await dialog.showOpenDialog(win, dialogOptions)
       : await dialog.showOpenDialog(dialogOptions);
     if (!result.canceled && result.filePaths[0]) {
-      approvedDialogPaths.add(path.resolve(result.filePaths[0]));
+      const resolvedDir = path.resolve(result.filePaths[0]);
+      approvedDialogPaths.add(resolvedDir);
+      approvedDialogDirs.add(resolvedDir);
       return result.filePaths[0];
     }
     return null;
@@ -183,32 +212,138 @@ export function registerIpcHandlers(deps: {
       throw new Error('Opening executable files is blocked for security');
     }
     const allowedRoots = [userDataDirs.exports, userDataDirs.documents, userDataDirs.backups];
-    if (!isAllowedOpenPath(rawTargetPath, allowedRoots, approvedDialogPaths)) {
+    if (!isAllowedOpenPath(rawTargetPath, allowedRoots, approvedDialogPaths, approvedDialogDirs)) {
       throw new Error('Path is outside allowed user data directories');
     }
     return shell.openPath(path.resolve(rawTargetPath));
+  });
+
+  ipcMain.handle('desktop:show-in-folder', (event, rawTargetPath: unknown) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
+    if (typeof rawTargetPath !== 'string' || !rawTargetPath.trim()) {
+      throw new Error('Invalid path');
+    }
+    if (isBlockedExecutablePath(rawTargetPath)) {
+      throw new Error('Revealing executable files is blocked for security');
+    }
+    const allowedRoots = [userDataDirs.exports, userDataDirs.documents, userDataDirs.backups];
+    if (!isAllowedOpenPath(rawTargetPath, allowedRoots, approvedDialogPaths, approvedDialogDirs)) {
+      throw new Error('Path is outside allowed user data directories');
+    }
+    shell.showItemInFolder(path.resolve(rawTargetPath));
+  });
+
+  ipcMain.handle('desktop:save-exported-file', async (event, rawOptions: unknown) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
+    const options =
+      typeof rawOptions === 'object' && rawOptions !== null
+        ? (rawOptions as {
+            sourcePath?: unknown;
+            defaultFileName?: unknown;
+            kind?: unknown;
+            title?: unknown;
+            promptSave?: unknown;
+          })
+        : {};
+    if (typeof options.sourcePath !== 'string' || !options.sourcePath.trim()) {
+      throw new Error('Invalid staged export source path');
+    }
+    if (options.kind !== 'excel' && options.kind !== 'word') {
+      throw new Error('Invalid export file kind');
+    }
+    const defaultFileName =
+      typeof options.defaultFileName === 'string' && options.defaultFileName.trim()
+        ? options.defaultFileName
+        : options.kind === 'excel'
+          ? 'report.xlsx'
+          : 'document.docx';
+
+    const saved = await saveStagedExportFile({
+      sourcePath: options.sourcePath,
+      defaultFileName,
+      kind: options.kind,
+      title: typeof options.title === 'string' ? options.title : undefined,
+      promptSave: typeof options.promptSave === 'boolean' ? options.promptSave : undefined,
+      userDataRoot: userDataDirs.root,
+      exportsDir: userDataDirs.exports,
+      getMainWindow,
+      isWithinExports: (target) => isWithinAllowedDirectories(target, [userDataDirs.exports]),
+      isBlockedExecutable: isBlockedExecutablePath,
+    });
+    if (saved) {
+      approvedDialogPaths.add(path.resolve(saved.filePath));
+    }
+    return saved;
+  });
+
+  ipcMain.handle('desktop:get-export-preferences', (event) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
+    return loadExportPreferences(userDataDirs.root, userDataDirs.exports);
+  });
+
+  ipcMain.handle('desktop:update-export-preferences', (event, rawPatch: unknown) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
+    const patchObj =
+      typeof rawPatch === 'object' && rawPatch !== null
+        ? (rawPatch as Record<string, unknown>)
+        : {};
+    const patch: UpdateExportPreferencesInput = {};
+    if ('defaultExportDir' in patchObj) {
+      if (patchObj.defaultExportDir === null || typeof patchObj.defaultExportDir === 'string') {
+        patch.defaultExportDir = patchObj.defaultExportDir;
+      }
+    }
+    if (typeof patchObj.askBeforeSaving === 'boolean') {
+      patch.askBeforeSaving = patchObj.askBeforeSaving;
+    }
+
+    const updated = updateExportPreferences(userDataDirs.root, userDataDirs.exports, patch);
+    approvedDialogDirs.add(path.resolve(updated.defaultExportDir));
+    return updated;
+  });
+
+  ipcMain.handle('desktop:open-export-folder', (event) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
+    const prefs = loadExportPreferences(userDataDirs.root, userDataDirs.exports);
+    fs.mkdirSync(prefs.defaultExportDir, { recursive: true });
+    approvedDialogDirs.add(path.resolve(prefs.defaultExportDir));
+    return shell.openPath(prefs.defaultExportDir);
   });
 
   ipcMain.handle('desktop:export-pdf-from-html', async (event, rawOptions: unknown) => {
     assertTrustedSender(event, isPackaged, devServerUrl);
     const options =
       typeof rawOptions === 'object' && rawOptions !== null
-        ? (rawOptions as { html?: unknown; fileName?: unknown; promptSave?: unknown })
+        ? (rawOptions as {
+            html?: unknown;
+            fileName?: unknown;
+            promptSave?: unknown;
+            title?: unknown;
+          })
         : {};
     if (typeof options.html !== 'string' || !options.html.trim()) {
       throw new Error('Invalid HTML payload');
     }
     const fileName = typeof options.fileName === 'string' ? options.fileName : 'report.pdf';
-    const promptSave = Boolean(options.promptSave);
+    const prefs = loadExportPreferences(userDataDirs.root, userDataDirs.exports);
+    const promptSave =
+      typeof options.promptSave === 'boolean' ? options.promptSave : prefs.askBeforeSaving;
+    const defaultDir = promptSave
+      ? resolveSaveDialogDir(userDataDirs.root, userDataDirs.exports)
+      : resolveAutoSaveDir(userDataDirs.root, userDataDirs.exports);
 
     const exported = await exportHtmlToPdfFile({
       html: options.html,
       fileName,
       exportsDir: userDataDirs.exports,
+      defaultDir,
       promptSave,
+      title: typeof options.title === 'string' ? options.title : undefined,
+      dedupeWhenAutoSaving: !promptSave,
       getMainWindow,
     });
     if (exported) {
+      rememberLastExportDir(userDataDirs.root, exported.filePath);
       approvedDialogPaths.add(path.resolve(exported.filePath));
     }
     return exported;

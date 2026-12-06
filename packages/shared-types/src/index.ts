@@ -750,6 +750,32 @@ export interface PdfTemplatePayload {
   defaultFileName: string;
 }
 
+export interface SavedDesktopFileResult {
+  filePath: string;
+  fileName: string;
+  sizeBytes: number;
+}
+
+export interface DesktopExportPreferences {
+  defaultExportDir: string;
+  systemDefaultDir: string;
+  isCustomDir: boolean;
+  askBeforeSaving: boolean;
+}
+
+export interface SaveExportedFileOptions {
+  sourcePath: string;
+  defaultFileName: string;
+  kind: 'excel' | 'word';
+  title?: string;
+  promptSave?: boolean;
+}
+
+export interface UpdateExportPreferencesInput {
+  defaultExportDir?: string | null;
+  askBeforeSaving?: boolean;
+}
+
 export interface DesktopApi {
   getBackendConfig: () => Promise<DesktopBackendConfig>;
   selectSavePath: (options: {
@@ -763,11 +789,19 @@ export interface DesktopApi {
   }) => Promise<string | null>;
   selectDirectory: (options?: { title?: string }) => Promise<string | null>;
   openPath: (targetPath: string) => Promise<string>;
+  showItemInFolder: (targetPath: string) => Promise<void>;
+  saveExportedFile: (options: SaveExportedFileOptions) => Promise<SavedDesktopFileResult | null>;
+  getExportPreferences: () => Promise<DesktopExportPreferences>;
+  updateExportPreferences: (
+    patch: UpdateExportPreferencesInput,
+  ) => Promise<DesktopExportPreferences>;
+  openExportFolder: () => Promise<string>;
   exportPdfFromHtml: (options: {
     html: string;
     fileName: string;
     promptSave?: boolean;
-  }) => Promise<{ filePath: string; sizeBytes: number } | null>;
+    title?: string;
+  }) => Promise<SavedDesktopFileResult | null>;
 }
 
 export interface BuildingMonthlyTrendPoint {

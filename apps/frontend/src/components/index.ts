@@ -6,6 +6,7 @@ export { DataTable, type DataTableColumn } from './DataTable.tsx';
 export { DualCalendarDateField } from './form/DualCalendarDateField.tsx';
 export { EmptyState } from './EmptyState.tsx';
 export { ErrorState } from './ErrorState.tsx';
+export { ExportResultBanner } from './ExportResultBanner.tsx';
 export { FormAutocompleteField } from './form/FormAutocompleteField.tsx';
 export { FormDialog } from './form/FormDialog.tsx';
 export { FormSelectField, type SelectOption } from './form/FormSelectField.tsx';

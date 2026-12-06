@@ -1,5 +1,6 @@
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
+import LaunchOutlinedIcon from '@mui/icons-material/LaunchOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import { Alert, Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
@@ -8,7 +9,12 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../../components/index.ts';
 import { reportsService } from '../../services/reports.service.ts';
-import { openLocalPathViaDesktop } from '../../utils/desktop-files.ts';
+import {
+  openLocalPathViaDesktop,
+  printPdfViaDesktop,
+  saveExportedDocumentViaDesktop,
+  showInFolderViaDesktop,
+} from '../../utils/desktop-files.ts';
 
 interface ExportResultSummary {
   kind: 'excel' | 'word' | 'pdf';
@@ -46,15 +52,20 @@ export function DocumentPocCard() {
       async () => {
         const generated = await reportsService.exportSampleExcel();
         const inspection = await reportsService.inspectSampleExcel(generated.filePath);
+        const saved = await saveExportedDocumentViaDesktop(generated, 'excel', showToast, {
+          successMessage: t('generatedExcelToast', { fileName: generated.fileName }),
+        });
+        if (!saved) {
+          return;
+        }
         setLastExport({
           kind: 'excel',
-          fileName: generated.fileName,
-          filePath: generated.filePath,
-          sizeBytes: generated.sizeBytes,
+          fileName: saved.fileName,
+          filePath: saved.filePath,
+          sizeBytes: saved.sizeBytes,
           mimeType: inspection.mimeType,
           inspection,
         });
-        showToast(t('generatedExcelToast', { fileName: generated.fileName }), 'success');
       },
       t('excelExportFailed'),
     );
@@ -65,14 +76,19 @@ export function DocumentPocCard() {
       'word',
       async () => {
         const generated = await reportsService.exportSampleWord();
+        const saved = await saveExportedDocumentViaDesktop(generated, 'word', showToast, {
+          successMessage: t('generatedWordToast', { fileName: generated.fileName }),
+        });
+        if (!saved) {
+          return;
+        }
         setLastExport({
           kind: 'word',
-          fileName: generated.fileName,
-          filePath: generated.filePath,
-          sizeBytes: generated.sizeBytes,
+          fileName: saved.fileName,
+          filePath: saved.filePath,
+          sizeBytes: saved.sizeBytes,
           mimeType: generated.mimeType,
         });
-        showToast(t('generatedWordToast', { fileName: generated.fileName }), 'success');
       },
       t('wordExportFailed'),
     );
@@ -83,27 +99,17 @@ export function DocumentPocCard() {
       'pdf',
       async () => {
         const payload = await reportsService.getSamplePdfHtml();
-        if (!window.desktopApi?.exportPdfFromHtml) {
-          showToast(t('pdfDesktopRequiredToast'), 'info');
-          return;
-        }
-        const saved = await window.desktopApi.exportPdfFromHtml({
-          html: payload.html,
-          fileName: payload.defaultFileName,
-          promptSave: true,
-        });
+        const saved = await printPdfViaDesktop(payload, showToast);
         if (!saved) {
-          showToast(t('pdfCancelledToast'), 'info');
           return;
         }
         setLastExport({
           kind: 'pdf',
-          fileName: payload.defaultFileName,
+          fileName: saved.fileName,
           filePath: saved.filePath,
           sizeBytes: saved.sizeBytes,
           mimeType: 'application/pdf',
         });
-        showToast(t('generatedPdfToast'), 'success');
       },
       t('pdfExportFailed'),
     );
@@ -155,13 +161,23 @@ export function DocumentPocCard() {
             </Button>
             <Button
               variant="outlined"
-              startIcon={<FolderOpenOutlinedIcon />}
+              startIcon={<LaunchOutlinedIcon />}
               onClick={() =>
                 void (lastExport && openLocalPathViaDesktop(lastExport.filePath, showToast))
               }
               disabled={!lastExport || busyExport !== null}
             >
               {t('openLastFile')}
+            </Button>
+            <Button
+              variant="outlined"
+              startIcon={<FolderOpenOutlinedIcon />}
+              onClick={() =>
+                void (lastExport && showInFolderViaDesktop(lastExport.filePath, showToast))
+              }
+              disabled={!lastExport || busyExport !== null}
+            >
+              {t('showInFolder')}
             </Button>
           </Stack>
 

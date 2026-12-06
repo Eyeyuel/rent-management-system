@@ -51,6 +51,26 @@ export const settingsEn = {
       'An automatic safety snapshot of your current database will be saved first. Changes made after this backup will be overwritten.',
     restoreConfirmLabel: 'Restore Database',
   },
+  exportPrefs: {
+    title: 'Export & Download Location',
+    subtitle:
+      'Choose the default folder for Excel, Word, and PDF exports, and whether the app asks where to save each file.',
+    defaultFolderLabel: 'Default Export Folder',
+    systemDefaultBadge: 'Documents (Default)',
+    customFolderBadge: 'Custom Folder',
+    chooseFolderTitle: 'Select Default Export Folder',
+    chooseFolder: 'Choose Folder...',
+    openFolder: 'Open Folder',
+    resetToDefault: 'Reset to Documents',
+    askBeforeSavingLabel: 'Ask where to save each file before downloading',
+    askBeforeSavingOnHint:
+      'When enabled, every Excel, Word, and PDF export opens a Save As dialog starting in your default folder (or last-used folder).',
+    askBeforeSavingOffHint:
+      'When disabled, every export saves directly into your Default Export Folder with a unique filename.',
+    updatedToast: 'Export save settings updated',
+    desktopRequired: 'Export folder settings require the Electron desktop shell.',
+    updateError: 'Unable to update export save settings',
+  },
   users: {
     activatedVerb: 'activated',
     disabledVerb: 'disabled',

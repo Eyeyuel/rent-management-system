@@ -63,12 +63,49 @@ describe('pdf-printer', () => {
 
     expect(result).toEqual({
       filePath: path.join(exportsDir, 'test-statement.pdf'),
+      fileName: 'test-statement.pdf',
       sizeBytes: Buffer.from('%PDF-1.4\n%MockPDF').length,
     });
     expect(mockLoadUrl).toHaveBeenCalledTimes(1);
     expect(mockPrintToPdf).toHaveBeenCalledTimes(1);
     expect(mockDestroy).toHaveBeenCalledTimes(1);
     expect(fs.readFileSync(result!.filePath, 'utf8')).toContain('%PDF-1.4');
+  });
+
+  it('starts Save As dialog in defaultDir and appends .pdf extension if omitted', async () => {
+    const exportsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rent-pdf-exp-'));
+    const docsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rent-pdf-docs-'));
+    tempDirs.push(exportsDir, docsDir);
+
+    mockLoadUrl.mockResolvedValue(undefined);
+    mockPrintToPdf.mockResolvedValue(Buffer.from('%PDF-1.4\n%Custom'));
+    mockShowSaveDialog.mockResolvedValue({
+      canceled: false,
+      filePath: path.join(docsDir, 'custom-statement'),
+    });
+
+    const result = await exportHtmlToPdfFile({
+      html: '<html><body>Custom</body></html>',
+      fileName: 'statement.pdf',
+      exportsDir,
+      defaultDir: docsDir,
+      promptSave: true,
+      title: 'Save PDF Document',
+      getMainWindow: () => null,
+    });
+
+    expect(mockShowSaveDialog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Save PDF Document',
+        defaultPath: path.join(docsDir, 'statement.pdf'),
+      }),
+    );
+    expect(result).toEqual({
+      filePath: path.join(docsDir, 'custom-statement.pdf'),
+      fileName: 'custom-statement.pdf',
+      sizeBytes: Buffer.from('%PDF-1.4\n%Custom').length,
+    });
+    expect(fs.existsSync(path.join(docsDir, 'custom-statement.pdf'))).toBe(true);
   });
 
   it('returns null without printing when the save dialog is cancelled', async () => {

@@ -1,8 +1,6 @@
-import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import {
-  Alert,
   Button,
   Chip,
   Paper,
@@ -17,7 +15,13 @@ import type { ReportFilterInput, ReportKind } from '@rent/shared-validation';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTable, ErrorState, PageHeader, useToast } from '../components/index.ts';
+import {
+  DataTable,
+  ErrorState,
+  ExportResultBanner,
+  PageHeader,
+  useToast,
+} from '../components/index.ts';
 import { ReportsFilterBar } from '../features/reports/ReportsFilterBar.tsx';
 import { ReportsSummaryStrip } from '../features/reports/ReportsSummaryStrip.tsx';
 import {
@@ -37,7 +41,11 @@ import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { queryKeys } from '../services/query-keys.ts';
 import { reportsService } from '../services/reports.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
-import { openLocalPathViaDesktop, printPdfViaDesktop } from '../utils/desktop-files.ts';
+import {
+  type ExportedFileNotice,
+  printPdfViaDesktop,
+  saveExportedDocumentViaDesktop,
+} from '../utils/desktop-files.ts';
 
 export function ReportsPage() {
   const { t } = useTranslation(['reports', 'common', 'buildings']);
@@ -71,7 +79,7 @@ export function ReportsPage() {
   const [expenseView, setExpenseView] = useState<'ledger' | 'categories'>('ledger');
   const [rosterView, setRosterView] = useState<'roster' | 'renewals'>('roster');
   const [busy, setBusy] = useState<'excel' | 'pdf' | null>(null);
-  const [lastFile, setLastFile] = useState<{ fileName: string; filePath: string } | null>(null);
+  const [lastFile, setLastFile] = useState<ExportedFileNotice | null>(null);
 
   const overviewQuery = useQuery({
     queryKey: queryKeys.reportsOverview(filters),
@@ -86,8 +94,17 @@ export function ReportsPage() {
         ...filters,
         kind,
       });
-      setLastFile({ fileName: res.fileName, filePath: res.filePath });
-      showToast(t('reports:toasts.exportedExcel', { fileName: res.fileName }), 'success');
+      const saved = await saveExportedDocumentViaDesktop(res, 'excel', showToast, {
+        successMessage: t('reports:toasts.exportedExcel', { fileName: res.fileName }),
+      });
+      if (saved) {
+        setLastFile({
+          fileName: saved.fileName,
+          filePath: saved.filePath,
+          sizeBytes: saved.sizeBytes,
+          kind: 'excel',
+        });
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('reports:toasts.exportExcelError'), 'error');
     } finally {
@@ -104,7 +121,12 @@ export function ReportsPage() {
       });
       const saved = await printPdfViaDesktop(payload, showToast);
       if (saved) {
-        setLastFile({ fileName: payload.defaultFileName, filePath: saved.filePath });
+        setLastFile({
+          fileName: saved.fileName,
+          filePath: saved.filePath,
+          sizeBytes: saved.sizeBytes,
+          kind: 'pdf',
+        });
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('reports:toasts.exportPdfError'), 'error');
@@ -117,8 +139,17 @@ export function ReportsPage() {
     async (leaseId: string) => {
       try {
         const res = await reportsService.exportOverdueNoticeWord(leaseId);
-        setLastFile({ fileName: res.fileName, filePath: res.filePath });
-        showToast(t('reports:toasts.generatedWordNotice', { fileName: res.fileName }), 'success');
+        const saved = await saveExportedDocumentViaDesktop(res, 'word', showToast, {
+          successMessage: t('reports:toasts.generatedWordNotice', { fileName: res.fileName }),
+        });
+        if (saved) {
+          setLastFile({
+            fileName: saved.fileName,
+            filePath: saved.filePath,
+            sizeBytes: saved.sizeBytes,
+            kind: 'word',
+          });
+        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('reports:toasts.exportWordNoticeError'),
@@ -133,11 +164,17 @@ export function ReportsPage() {
     async (leaseId: string) => {
       try {
         const res = await reportsService.exportLeaseAgreementWord(leaseId);
-        setLastFile({ fileName: res.fileName, filePath: res.filePath });
-        showToast(
-          t('reports:toasts.generatedWordAgreement', { fileName: res.fileName }),
-          'success',
-        );
+        const saved = await saveExportedDocumentViaDesktop(res, 'word', showToast, {
+          successMessage: t('reports:toasts.generatedWordAgreement', { fileName: res.fileName }),
+        });
+        if (saved) {
+          setLastFile({
+            fileName: saved.fileName,
+            filePath: saved.filePath,
+            sizeBytes: saved.sizeBytes,
+            kind: 'word',
+          });
+        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('reports:toasts.exportWordAgreementError'),
@@ -236,27 +273,11 @@ export function ReportsPage() {
             >
               {t('reports:printPdf')}
             </Button>
-            {lastFile ? (
-              <Button
-                variant="outlined"
-                startIcon={<FolderOpenOutlinedIcon />}
-                onClick={() => void openLocalPathViaDesktop(lastFile.filePath, showToast)}
-              >
-                {t('reports:openLastFile')}
-              </Button>
-            ) : null}
           </>
         }
       />
 
-      {lastFile ? (
-        <Alert severity="success" variant="outlined">
-          {t('reports:lastGeneratedAlert', {
-            fileName: lastFile.fileName,
-            filePath: lastFile.filePath,
-          })}
-        </Alert>
-      ) : null}
+      <ExportResultBanner file={lastFile} onDismiss={() => setLastFile(null)} />
 
       <ReportsFilterBar
         filters={filters}

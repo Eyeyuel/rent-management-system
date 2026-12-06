@@ -104,10 +104,17 @@ describe('Frontend Foundation', () => {
     });
 
     const mockExportPdf = vi.fn().mockResolvedValue({
-      filePath: '/tmp/exports/sample-statement.pdf',
+      filePath: '/tmp/documents/sample-statement.pdf',
+      fileName: 'sample-statement.pdf',
       sizeBytes: 2048,
     });
+    const mockSaveExportedFile = vi.fn().mockResolvedValue({
+      filePath: '/tmp/documents/sample.xlsx',
+      fileName: 'sample.xlsx',
+      sizeBytes: 4096,
+    });
     const mockOpenPath = vi.fn().mockResolvedValue('');
+    const mockShowInFolder = vi.fn().mockResolvedValue(undefined);
     window.desktopApi = {
       getBackendConfig: vi
         .fn()
@@ -116,6 +123,11 @@ describe('Frontend Foundation', () => {
       selectOpenPath: vi.fn().mockResolvedValue(null),
       selectDirectory: vi.fn().mockResolvedValue(null),
       openPath: mockOpenPath,
+      showItemInFolder: mockShowInFolder,
+      saveExportedFile: mockSaveExportedFile,
+      getExportPreferences: vi.fn(),
+      updateExportPreferences: vi.fn(),
+      openExportFolder: vi.fn(),
       exportPdfFromHtml: mockExportPdf,
     };
 
@@ -131,6 +143,14 @@ describe('Frontend Foundation', () => {
 
       await user.click(screen.getByRole('button', { name: /Export Sample Excel/i }));
       await waitFor(() => {
+        expect(mockSaveExportedFile).toHaveBeenCalledWith({
+          sourcePath: '/tmp/exports/sample.xlsx',
+          defaultFileName: 'sample.xlsx',
+          kind: 'excel',
+          title: 'Save Excel Workbook',
+        });
+      });
+      await waitFor(() => {
         expect(screen.getByText(/Saved: sample.xlsx/i)).toBeInTheDocument();
       });
       expect(
@@ -142,12 +162,15 @@ describe('Frontend Foundation', () => {
         expect(mockExportPdf).toHaveBeenCalledWith({
           html: '<html><body>Sample PDF</body></html>',
           fileName: 'sample-statement.pdf',
-          promptSave: true,
+          title: 'Save PDF Document',
         });
       });
 
       await user.click(screen.getByRole('button', { name: /Open Last File/i }));
-      expect(mockOpenPath).toHaveBeenCalledWith('/tmp/exports/sample-statement.pdf');
+      expect(mockOpenPath).toHaveBeenCalledWith('/tmp/documents/sample-statement.pdf');
+
+      await user.click(screen.getAllByRole('button', { name: /Show in Folder/i })[0]!);
+      expect(mockShowInFolder).toHaveBeenCalledWith('/tmp/documents/sample-statement.pdf');
     } finally {
       delete window.desktopApi;
     }

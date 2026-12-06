@@ -233,6 +233,7 @@ describe('ManagementReportPage (/report)', () => {
     cleanup();
     vi.restoreAllMocks();
     useAppStore.getState().clearAuthSession();
+    delete window.desktopApi;
   });
 
   it('renders all 3 management report tabs and triggers EN/AM/TI Excel, Word, and PDF exports', async () => {
@@ -262,6 +263,27 @@ describe('ManagementReportPage (/report)', () => {
       defaultFileName: 'expected.pdf',
     });
 
+    const saveExportedSpy = vi.fn().mockResolvedValue({
+      filePath: '/home/admin/Documents/uncollected.xlsx',
+      fileName: 'uncollected.xlsx',
+      sizeBytes: 2048,
+    });
+    window.desktopApi = {
+      getBackendConfig: vi
+        .fn()
+        .mockResolvedValue({ apiBaseUrl: 'http://127.0.0.1:3000', apiToken: '' }),
+      selectSavePath: vi.fn().mockResolvedValue(null),
+      selectOpenPath: vi.fn().mockResolvedValue(null),
+      selectDirectory: vi.fn().mockResolvedValue(null),
+      openPath: vi.fn().mockResolvedValue(''),
+      showItemInFolder: vi.fn().mockResolvedValue(undefined),
+      saveExportedFile: saveExportedSpy,
+      getExportPreferences: vi.fn(),
+      updateExportPreferences: vi.fn(),
+      openExportFolder: vi.fn(),
+      exportPdfFromHtml: vi.fn().mockResolvedValue(null),
+    };
+
     const user = userEvent.setup();
     render(
       <AppProviders
@@ -283,7 +305,14 @@ describe('ManagementReportPage (/report)', () => {
         expect.objectContaining({ kind: 'uncollected-accrual' }),
         'en',
       );
+      expect(saveExportedSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourcePath: '/tmp/uncollected.xlsx',
+          kind: 'excel',
+        }),
+      );
     });
+    expect(await screen.findByText(/Saved in: \/home\/admin\/Documents/i)).toBeInTheDocument();
 
     // Tab 2: Rent Collected + Deposited Bank Summary
     await user.click(screen.getByRole('tab', { name: /Rent Collected/i }));

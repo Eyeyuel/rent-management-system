@@ -53,7 +53,7 @@ import { reportsService } from '../services/reports.service.ts';
 import { tenantsLeasesService } from '../services/tenants-leases.service.ts';
 import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
-import { openLocalPathViaDesktop } from '../utils/desktop-files.ts';
+import { saveExportedDocumentViaDesktop } from '../utils/desktop-files.ts';
 
 export function TenantsLeasesPage() {
   const { t } = useTranslation(['tenants', 'common']);
@@ -142,8 +142,9 @@ export function TenantsLeasesPage() {
     async (lease: LeaseRecord) => {
       try {
         const doc = await reportsService.exportLeaseAgreementWord(lease.id);
-        showToast(t('tenants:toasts.savedWordAgreement', { fileName: doc.fileName }), 'success');
-        await openLocalPathViaDesktop(doc.filePath, showToast);
+        await saveExportedDocumentViaDesktop(doc, 'word', showToast, {
+          successMessage: t('tenants:toasts.savedWordAgreement', { fileName: doc.fileName }),
+        });
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('tenants:toasts.exportAgreementError'),

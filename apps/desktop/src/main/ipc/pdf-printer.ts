@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { SavedDesktopFileResult } from '@rent/shared-types';
 import { BrowserWindow, dialog } from 'electron';
+import { ensureExtension, resolveUniqueFilePath } from './export-preferences.js';
 
 export function sanitizePdfFileName(fileName: string): string {
   const base = path.basename(fileName.trim() || 'document.pdf');
@@ -12,17 +14,26 @@ export async function exportHtmlToPdfFile(options: {
   html: string;
   fileName: string;
   exportsDir: string;
+  defaultDir?: string;
   promptSave?: boolean;
+  title?: string;
+  dedupeWhenAutoSaving?: boolean;
   getMainWindow: () => BrowserWindow | null;
-}): Promise<{ filePath: string; sizeBytes: number } | null> {
+}): Promise<SavedDesktopFileResult | null> {
   const safeName = sanitizePdfFileName(options.fileName);
-  const defaultOutputPath = path.join(options.exportsDir, safeName);
+  const baseDir = options.defaultDir?.trim()
+    ? path.resolve(options.defaultDir)
+    : options.exportsDir;
+  const defaultOutputPath = path.join(baseDir, safeName);
 
-  let targetPath = defaultOutputPath;
+  let targetPath = options.dedupeWhenAutoSaving
+    ? resolveUniqueFilePath(baseDir, safeName)
+    : defaultOutputPath;
+
   if (options.promptSave) {
     const win = options.getMainWindow();
     const dialogOptions = {
-      title: 'Save PDF Document',
+      title: options.title?.trim() || 'Save PDF Document',
       defaultPath: defaultOutputPath,
       filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
     };
@@ -32,7 +43,7 @@ export async function exportHtmlToPdfFile(options: {
     if (result.canceled || !result.filePath) {
       return null;
     }
-    targetPath = result.filePath;
+    targetPath = ensureExtension(result.filePath, '.pdf');
   }
 
   const pdfWindow = new BrowserWindow({
@@ -59,6 +70,7 @@ export async function exportHtmlToPdfFile(options: {
     fs.writeFileSync(targetPath, pdfBuffer);
     return {
       filePath: targetPath,
+      fileName: path.basename(targetPath),
       sizeBytes: pdfBuffer.length,
     };
   } finally {

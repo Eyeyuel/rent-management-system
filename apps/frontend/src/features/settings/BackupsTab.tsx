@@ -19,10 +19,11 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmDeleteDialog, LoadingState, useToast } from '../../components/index.ts';
 import { backupsService } from '../../services/backups-notifications.service.ts';
 import { queryKeys } from '../../services/query-keys.ts';
-import { openLocalPathViaDesktop } from '../../utils/desktop-files.ts';
+import { showInFolderViaDesktop } from '../../utils/desktop-files.ts';
+import { ExportPreferencesCard } from './ExportPreferencesCard.tsx';
 
 export function BackupsTab() {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation(['settings', 'health']);
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -53,8 +54,21 @@ export function BackupsTab() {
 
       const result = await backupsService.createBackup(targetDir);
       showToast(
-        t('backups.createdToast', { fileName: result.fileName, sizeBytes: result.sizeBytes }),
+        t('settings:backups.createdToast', {
+          fileName: result.fileName,
+          sizeBytes: result.sizeBytes,
+        }),
         'success',
+        window.desktopApi?.showItemInFolder
+          ? {
+              actions: [
+                {
+                  label: t('health:showInFolder'),
+                  onClick: () => void showInFolderViaDesktop(result.filePath, showToast),
+                },
+              ],
+            }
+          : undefined,
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.backups }),
@@ -102,6 +116,8 @@ export function BackupsTab() {
 
   return (
     <Stack spacing={2.5}>
+      <ExportPreferencesCard />
+
       <Card variant="outlined">
         <CardContent>
           <Stack spacing={2}>
@@ -158,7 +174,7 @@ export function BackupsTab() {
                     <Stack direction="row" spacing={1}>
                       <Button
                         size="small"
-                        onClick={() => void openLocalPathViaDesktop(entry.filePath, showToast)}
+                        onClick={() => void showInFolderViaDesktop(entry.filePath, showToast)}
                       >
                         {t('backups.locate')}
                       </Button>

@@ -111,6 +111,7 @@ test.describe('Packaged Electron Desktop Smoke & Upgrade Verification', () => {
     const settingsNav = window.getByRole('link', { name: /Backups & Settings/i });
     await expect(settingsNav).toBeVisible();
     await settingsNav.click();
+    await expect(window.getByText('Export & Download Location')).toBeVisible();
     await window.getByRole('tab', { name: /System Status/i }).click();
 
     await expect(window.getByRole('heading', { level: 1, name: 'System Status' })).toBeVisible();
@@ -127,6 +128,33 @@ test.describe('Packaged Electron Desktop Smoke & Upgrade Verification', () => {
     const dbFile = path.join(userDataRoot, 'database', 'app.db');
     expect(fs.existsSync(dbFile)).toBe(true);
 
+    const savedExportsDir = path.join(userDataRoot, 'saved-exports');
+
+    await electronApp.evaluate(({ dialog }, destDir) => {
+      const g = globalThis as unknown as { __saveDialogDefaultPaths?: string[] };
+      g.__saveDialogDefaultPaths = [];
+      const sep = process.platform === 'win32' ? '\\' : '/';
+      (
+        dialog as unknown as {
+          showSaveDialog: (
+            winOrOpts: { defaultPath?: string },
+            maybeOpts?: { defaultPath?: string },
+          ) => Promise<{ canceled: boolean; filePath: string }>;
+        }
+      ).showSaveDialog = async (winOrOpts, maybeOpts) => {
+        const opts = maybeOpts ?? winOrOpts ?? {};
+        const defaultPath = typeof opts.defaultPath === 'string' ? opts.defaultPath : '';
+        if (defaultPath) {
+          g.__saveDialogDefaultPaths?.push(defaultPath);
+        }
+        const fileName = defaultPath.split(/[\\/]/).pop() || 'export.bin';
+        return {
+          canceled: false,
+          filePath: `${destDir}${sep}${fileName}`,
+        };
+      };
+    }, savedExportsDir);
+
     await window.getByRole('button', { name: /Export Sample Excel/i }).click();
     await expect(window.getByText(/Saved: sample-report-.*\.xlsx/i)).toBeVisible();
     await expect(
@@ -136,9 +164,20 @@ test.describe('Packaged Electron Desktop Smoke & Upgrade Verification', () => {
     await window.getByRole('button', { name: /Export Sample Word/i }).click();
     await expect(window.getByText(/Saved: sample-notice-.*\.docx/i)).toBeVisible();
 
-    const exportsFiles = fs.readdirSync(path.join(userDataRoot, 'exports'));
-    expect(exportsFiles.some((name) => name.endsWith('.xlsx'))).toBe(true);
-    expect(exportsFiles.some((name) => name.endsWith('.docx'))).toBe(true);
+    const saveDialogPaths = await electronApp.evaluate(() => {
+      const g = globalThis as unknown as { __saveDialogDefaultPaths?: string[] };
+      return g.__saveDialogDefaultPaths ?? [];
+    });
+    expect(saveDialogPaths.some((p) => p.endsWith('.xlsx'))).toBe(true);
+    expect(saveDialogPaths.some((p) => p.endsWith('.docx'))).toBe(true);
+
+    const savedFiles = fs.readdirSync(savedExportsDir);
+    expect(savedFiles.some((name) => name.endsWith('.xlsx'))).toBe(true);
+    expect(savedFiles.some((name) => name.endsWith('.docx'))).toBe(true);
+
+    const stagedFiles = fs.readdirSync(path.join(userDataRoot, 'exports'));
+    expect(stagedFiles.some((name) => name.endsWith('.xlsx'))).toBe(false);
+    expect(stagedFiles.some((name) => name.endsWith('.docx'))).toBe(false);
 
     await electronApp.close();
 
