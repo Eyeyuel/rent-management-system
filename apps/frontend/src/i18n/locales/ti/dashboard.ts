@@ -93,6 +93,7 @@ export const dashboardTi: DeepWidenString<typeof dashboardEn> = {
       dueInDays: 'ኣብ {{days}} መዓልቲ',
       invoiceReady: 'ደረሰኝ ተዳልዩ',
       cycleBadge: '{{months}} ወርሒ',
+      detailsAction: 'ዝርዝር',
       collectAction: 'ክፍሊት ተቐበል',
       openFinanceLink: 'ፋይናንስን ክፍሊትን ክፈት',
     },

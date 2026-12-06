@@ -19,10 +19,10 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import type { AppLanguage } from '@rent/shared-types';
+import type { AppLanguage, PaymentEntryRecord, RentChargeRecord } from '@rent/shared-types';
 import { formatDualCalendarDate, fromCents } from '@rent/shared-utils';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ErrorState, LoadingState, PageHeader, StatusChip } from '../components/index.ts';
@@ -30,20 +30,53 @@ import { RoomFormDialog } from '../features/buildings/RoomFormDialog.tsx';
 import { DashboardKpiCard } from '../features/dashboard/DashboardKpiCard.tsx';
 import { RevenueChartsSection } from '../features/dashboard/RevenueChartsSection.tsx';
 import { RoomOccupancyMixCard } from '../features/dashboard/RoomOccupancyMixCard.tsx';
+import { ChargeDetailsHost } from '../features/finance/ChargeDetailsHost.tsx';
+import { RecordPaymentDialog } from '../features/finance/RecordPaymentDialog.tsx';
+import {
+  type PaymentDialogPreset,
+  buildChargePaymentPreset,
+} from '../features/finance/payment-preset.ts';
+import { LeaseDetailsHost } from '../features/tenants/LeaseDetailsHost.tsx';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
-import { invalidatePropertyGraph, queryKeys } from '../services/query-keys.ts';
+import {
+  invalidateFinanceGraph,
+  invalidateLeasingGraph,
+  invalidatePropertyGraph,
+  queryKeys,
+} from '../services/query-keys.ts';
+import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
 
 export function OverviewDashboardPage() {
-  const { t, i18n } = useTranslation(['dashboard', 'finance', 'common', 'nav']);
+  const { t, i18n } = useTranslation(['dashboard', 'finance', 'tenants', 'common', 'nav']);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const formatMoney = useFormatMoney();
   const activeBuildingId = useAppStore((state) => state.activeBuildingId);
+  const userRole = useAppStore((state) => state.currentUser?.role);
+  const canManage = hasRole(userRole, ['ADMIN', 'ACCOUNTANT']);
   const dualLocale: AppLanguage =
     i18n.language === 'am' || i18n.language === 'ti' ? i18n.language : 'en';
   const [roomDialogOpen, setRoomDialogOpen] = useState(false);
+  const [inspectChargeId, setInspectChargeId] = useState<string | null>(null);
+  const [inspectLeaseId, setInspectLeaseId] = useState<string | null>(null);
+  const [returnChargeId, setReturnChargeId] = useState<string | null>(null);
+  const [confirmedPayment, setConfirmedPayment] = useState<PaymentEntryRecord | null>(null);
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [paymentCharges, setPaymentCharges] = useState<RentChargeRecord[]>([]);
+  const [paymentPreset, setPaymentPreset] = useState<PaymentDialogPreset | null>(null);
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([invalidateFinanceGraph(queryClient), invalidateLeasingGraph(queryClient)]);
+  }, [queryClient]);
+
+  const openPaymentForCharge = useCallback((charge: RentChargeRecord) => {
+    setConfirmedPayment(null);
+    setPaymentCharges([charge]);
+    setPaymentPreset(buildChargePaymentPreset(charge));
+    setPaymentDialogOpen(true);
+  }, []);
 
   const buildingsQuery = useQuery({
     queryKey: queryKeys.buildings,
@@ -220,11 +253,11 @@ export function OverviewDashboardPage() {
                   }
                   variant="outlined"
                   label={`${r.tenantName} (${r.roomNumber}) · ${dayText} (${dueLabel}) · ${formatMoney(r.outstandingCents)}`}
-                  onClick={() =>
-                    void navigate('/payments', {
-                      state: { openPaymentForReminder: r },
-                    })
-                  }
+                  onClick={() => {
+                    setReturnChargeId(null);
+                    setConfirmedPayment(null);
+                    setInspectChargeId(r.chargeId);
+                  }}
                 />
               );
             })}
@@ -411,6 +444,69 @@ export function OverviewDashboardPage() {
         onClose={() => setRoomDialogOpen(false)}
         onSaved={async () => {
           await invalidatePropertyGraph(queryClient);
+        }}
+      />
+
+      <ChargeDetailsHost
+        chargeId={inspectChargeId}
+        canEdit={canManage}
+        confirmedPayment={confirmedPayment}
+        onClose={() => {
+          setInspectChargeId(null);
+          setReturnChargeId(null);
+          setConfirmedPayment(null);
+        }}
+        onChanged={refreshAll}
+        onViewLease={(leaseId) => {
+          setReturnChargeId(inspectChargeId);
+          setInspectChargeId(null);
+          setInspectLeaseId(leaseId);
+        }}
+        onPayCharge={(charge) => {
+          openPaymentForCharge(charge);
+        }}
+      />
+
+      <LeaseDetailsHost
+        leaseId={inspectLeaseId}
+        canManage={canManage}
+        onClose={() => {
+          setInspectLeaseId(null);
+          setReturnChargeId(null);
+          setConfirmedPayment(null);
+        }}
+        onBack={
+          returnChargeId
+            ? () => {
+                setInspectLeaseId(null);
+                setInspectChargeId(returnChargeId);
+                setReturnChargeId(null);
+              }
+            : undefined
+        }
+        backLabel={returnChargeId ? t('tenants:drawer.backToInvoice') : undefined}
+        onChanged={refreshAll}
+        onPayCharge={(charge) => {
+          openPaymentForCharge(charge);
+        }}
+      />
+
+      <RecordPaymentDialog
+        open={paymentDialogOpen}
+        charges={paymentCharges}
+        initialPreset={paymentPreset}
+        onClose={() => {
+          setPaymentDialogOpen(false);
+          setPaymentPreset(null);
+        }}
+        onSaved={async (createdPayment) => {
+          if (createdPayment?.chargeId) {
+            setConfirmedPayment(createdPayment);
+            setInspectLeaseId(null);
+            setReturnChargeId(null);
+            setInspectChargeId(createdPayment.chargeId);
+          }
+          await refreshAll();
         }}
       />
     </Stack>

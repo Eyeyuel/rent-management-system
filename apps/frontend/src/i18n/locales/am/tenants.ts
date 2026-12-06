@@ -226,6 +226,7 @@ export const tenantsAm: DeepWidenString<typeof tenantsEn> = {
     noUtilities: 'ለዚህ ውል የተያያዘ መገልገያ የለም።',
   },
   drawer: {
+    backToInvoice: 'ወደ ደረሰኝ ተመለስ',
     loadingTitle: 'የውል ዝርዝር በመጫን ላይ...',
     loadError: 'የውል ዝርዝር መጫን አልተቻለም።',
     title: 'ውል {{leaseNumber}} — ዝርዝር እና ታሪክ',

@@ -96,6 +96,7 @@ export const dashboardEn = {
       dueInDays: 'In {{days}} days',
       invoiceReady: 'Invoice ready',
       cycleBadge: '{{months}} mo',
+      detailsAction: 'Details',
       collectAction: 'Collect',
       openFinanceLink: 'Open Billing & Finance',
     },

@@ -2,6 +2,7 @@ import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
 import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined';
 import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   Badge,
   Box,
@@ -16,16 +17,34 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import type { AppLanguage, UpcomingPaymentReminderRecord } from '@rent/shared-types';
+import type {
+  AppLanguage,
+  PaymentEntryRecord,
+  RentChargeRecord,
+  UpcomingPaymentReminderRecord,
+} from '@rent/shared-types';
 import { formatDualCalendarDate } from '@rent/shared-utils';
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 import { financeService } from '../../services/finance.service.ts';
-import { queryKeys } from '../../services/query-keys.ts';
+import {
+  invalidateFinanceGraph,
+  invalidateLeasingGraph,
+  queryKeys,
+} from '../../services/query-keys.ts';
+import { hasRole } from '../../services/users-audit.service.ts';
 import { useAppStore } from '../../stores/app-store.ts';
+import { LeaseDetailsHost } from '../tenants/LeaseDetailsHost.tsx';
+import { ChargeDetailsHost } from './ChargeDetailsHost.tsx';
+import { RecordPaymentDialog } from './RecordPaymentDialog.tsx';
+import {
+  type PaymentDialogPreset,
+  buildChargePaymentPreset,
+  buildReminderPaymentPreset,
+} from './payment-preset.ts';
 
 function getUrgencyColor(urgency: UpcomingPaymentReminderRecord['urgency']) {
   if (urgency === 'DUE_TODAY') return 'error' as const;
@@ -34,13 +53,24 @@ function getUrgencyColor(urgency: UpcomingPaymentReminderRecord['urgency']) {
 }
 
 export function PaymentRemindersBell() {
-  const { t, i18n } = useTranslation(['dashboard', 'finance', 'common']);
+  const { t, i18n } = useTranslation(['dashboard', 'finance', 'tenants', 'common']);
   const dualLocale: AppLanguage =
     i18n.language === 'am' || i18n.language === 'ti' ? i18n.language : 'en';
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const formatMoney = useFormatMoney();
   const activeBuildingId = useAppStore((s) => s.activeBuildingId);
+  const userRole = useAppStore((s) => s.currentUser?.role);
+  const canManage = hasRole(userRole, ['ADMIN', 'ACCOUNTANT']);
+
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+  const [inspectChargeId, setInspectChargeId] = useState<string | null>(null);
+  const [inspectLeaseId, setInspectLeaseId] = useState<string | null>(null);
+  const [returnChargeId, setReturnChargeId] = useState<string | null>(null);
+  const [confirmedPayment, setConfirmedPayment] = useState<PaymentEntryRecord | null>(null);
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [paymentCharges, setPaymentCharges] = useState<RentChargeRecord[]>([]);
+  const [paymentPreset, setPaymentPreset] = useState<PaymentDialogPreset | null>(null);
 
   const remindersQuery = useQuery({
     queryKey: queryKeys.upcomingReminders(activeBuildingId, 10),
@@ -58,13 +88,39 @@ export function PaymentRemindersBell() {
       ? 'warning'
       : 'info';
 
-  const handleOpenReminderAction = (reminder: UpcomingPaymentReminderRecord) => {
+  const refreshAll = useCallback(async () => {
+    await Promise.all([invalidateFinanceGraph(queryClient), invalidateLeasingGraph(queryClient)]);
+  }, [queryClient]);
+
+  const openPaymentForCharge = useCallback((charge: RentChargeRecord) => {
+    setConfirmedPayment(null);
+    setPaymentCharges([charge]);
+    setPaymentPreset(buildChargePaymentPreset(charge));
+    setPaymentDialogOpen(true);
+  }, []);
+
+  const handleOpenDetails = (reminder: UpcomingPaymentReminderRecord) => {
     setAnchorEl(null);
-    void navigate('/payments', {
-      state: {
-        openPaymentForReminder: reminder,
-      },
-    });
+    setInspectLeaseId(null);
+    setReturnChargeId(null);
+    setConfirmedPayment(null);
+    setInspectChargeId(reminder.chargeId);
+  };
+
+  const handleCollectDirectly = async (reminder: UpcomingPaymentReminderRecord) => {
+    setAnchorEl(null);
+    setInspectChargeId(null);
+    setInspectLeaseId(null);
+    setReturnChargeId(null);
+    setConfirmedPayment(null);
+    try {
+      const fullCharge = await financeService.getCharge(reminder.chargeId);
+      openPaymentForCharge(fullCharge);
+    } catch {
+      setPaymentCharges([]);
+      setPaymentPreset(buildReminderPaymentPreset(reminder));
+      setPaymentDialogOpen(true);
+    }
   };
 
   return (
@@ -95,8 +151,8 @@ export function PaymentRemindersBell() {
         slotProps={{
           paper: {
             sx: {
-              width: { xs: 340, sm: 420 },
-              maxHeight: 500,
+              width: { xs: 350, sm: 440 },
+              maxHeight: 520,
               display: 'flex',
               flexDirection: 'column',
             },
@@ -173,7 +229,8 @@ export function PaymentRemindersBell() {
                           noWrap
                         >
                           {r.buildingName} ·{' '}
-                          {t('finance:generate.roomLabel', { roomNumber: r.roomNumber })}
+                          {t('finance:generate.roomLabel', { roomNumber: r.roomNumber })} ·{' '}
+                          {r.leaseNumber}
                         </Typography>
                       </Box>
                       <Chip
@@ -195,7 +252,7 @@ export function PaymentRemindersBell() {
 
                     <Stack
                       direction="row"
-                      spacing={1.5}
+                      spacing={1}
                       sx={{ justifyContent: 'space-between', alignItems: 'center', mt: 1 }}
                     >
                       <Box sx={{ minWidth: 0 }}>
@@ -214,24 +271,41 @@ export function PaymentRemindersBell() {
                             : ''}
                         </Typography>
                       </Box>
-                      <Button
-                        size="small"
-                        variant="contained"
-                        color="primary"
-                        disableElevation
-                        onClick={() => handleOpenReminderAction(r)}
-                        sx={{
-                          flexShrink: 0,
-                          px: 1.5,
-                          py: 0.4,
-                          minWidth: 0,
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {t('dashboard:overview.notifications.collectAction')}
-                      </Button>
+                      <Stack direction="row" spacing={0.75} sx={{ flexShrink: 0 }}>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          startIcon={<VisibilityOutlinedIcon sx={{ fontSize: 15 }} />}
+                          onClick={() => handleOpenDetails(r)}
+                          sx={{
+                            px: 1.25,
+                            py: 0.4,
+                            minWidth: 0,
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {t('dashboard:overview.notifications.detailsAction')}
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          color="primary"
+                          disableElevation
+                          onClick={() => void handleCollectDirectly(r)}
+                          sx={{
+                            px: 1.5,
+                            py: 0.4,
+                            minWidth: 0,
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {t('dashboard:overview.notifications.collectAction')}
+                        </Button>
+                      </Stack>
                     </Stack>
                   </ListItem>
                 </Box>
@@ -254,6 +328,69 @@ export function PaymentRemindersBell() {
           </Button>
         </Box>
       </Popover>
+
+      <ChargeDetailsHost
+        chargeId={inspectChargeId}
+        canEdit={canManage}
+        confirmedPayment={confirmedPayment}
+        onClose={() => {
+          setInspectChargeId(null);
+          setReturnChargeId(null);
+          setConfirmedPayment(null);
+        }}
+        onChanged={refreshAll}
+        onViewLease={(leaseId) => {
+          setReturnChargeId(inspectChargeId);
+          setInspectChargeId(null);
+          setInspectLeaseId(leaseId);
+        }}
+        onPayCharge={(charge) => {
+          openPaymentForCharge(charge);
+        }}
+      />
+
+      <LeaseDetailsHost
+        leaseId={inspectLeaseId}
+        canManage={canManage}
+        onClose={() => {
+          setInspectLeaseId(null);
+          setReturnChargeId(null);
+          setConfirmedPayment(null);
+        }}
+        onBack={
+          returnChargeId
+            ? () => {
+                setInspectLeaseId(null);
+                setInspectChargeId(returnChargeId);
+                setReturnChargeId(null);
+              }
+            : undefined
+        }
+        backLabel={returnChargeId ? t('tenants:drawer.backToInvoice') : undefined}
+        onChanged={refreshAll}
+        onPayCharge={(charge) => {
+          openPaymentForCharge(charge);
+        }}
+      />
+
+      <RecordPaymentDialog
+        open={paymentDialogOpen}
+        charges={paymentCharges}
+        initialPreset={paymentPreset}
+        onClose={() => {
+          setPaymentDialogOpen(false);
+          setPaymentPreset(null);
+        }}
+        onSaved={async (createdPayment) => {
+          if (createdPayment?.chargeId) {
+            setConfirmedPayment(createdPayment);
+            setInspectLeaseId(null);
+            setReturnChargeId(null);
+            setInspectChargeId(createdPayment.chargeId);
+          }
+          await refreshAll();
+        }}
+      />
     </>
   );
 }

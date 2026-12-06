@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type {
   BuildingRecord,
   LeaseRecord,
+  PaymentEntryRecord,
   RentChargeRecord,
   RoomRecord,
   TenantRecord,
@@ -15,6 +16,7 @@ import { AppProviders } from '../../app/AppProviders.tsx';
 import { buildingsService } from '../../services/buildings.service.ts';
 import { financeService } from '../../services/finance.service.ts';
 import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
+import { useAppStore } from '../../stores/app-store.ts';
 import { UtilityTemplateDialog } from '../buildings/UtilityTemplateDialog.tsx';
 import { LeaseFormDialog } from '../tenants/LeaseFormDialog.tsx';
 import { PaymentRemindersBell } from './PaymentRemindersBell.tsx';
@@ -24,6 +26,7 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    useAppStore.getState().clearAuthSession();
   });
 
   it('previews multi-month lease invoice schedule (3-mo cycle + VAT + PER_SQM utilities) and submits move-in paid option in LeaseFormDialog', async () => {
@@ -221,6 +224,165 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
     ];
 
     const listSpy = vi.spyOn(financeService, 'listUpcomingReminders').mockResolvedValue(reminders);
+    const fullCharge: RentChargeRecord = {
+      id: 'ch-1',
+      leaseId: 'l-1',
+      leaseNumber: 'LSE-2026-101',
+      roomNumber: '305',
+      buildingName: 'Bole Tower A',
+      tenantName: 'Selamawit Tekle',
+      tenantBrandName: 'Selam Trading PLC',
+      tenantTinNumber: '00998877',
+      periodMonth: '2026-12',
+      periodStartDate: '2026-12-04T12:00:00.000Z',
+      periodEndDate: '2027-03-04T12:00:00.000Z',
+      cycleMonths: 3,
+      dueDate: '2026-12-04T12:00:00.000Z',
+      baseRentCents: 2_600_000,
+      utilitiesTotalCents: 150_000,
+      vatRateBps: 1500,
+      vatCents: 390_000,
+      withholdingRateBps: 0,
+      withholdingCents: 0,
+      amountCents: 3_140_000,
+      paidCents: 0,
+      outstandingCents: 3_140_000,
+      status: 'OPEN',
+      lineItems: [
+        {
+          id: 'li-1',
+          chargeId: 'ch-1',
+          leaseUtilityConfigId: null,
+          lineType: 'BASE_RENT',
+          label: '3-Month Office Rent',
+          quantity: 3,
+          previousReading: null,
+          currentReading: null,
+          unitRateCents: 866_667,
+          amountCents: 2_600_000,
+          notes: '3 months',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+        {
+          id: 'li-2',
+          chargeId: 'ch-1',
+          leaseUtilityConfigId: 'u-1',
+          lineType: 'UTILITY',
+          label: 'Shared Water',
+          quantity: null,
+          previousReading: null,
+          currentReading: null,
+          unitRateCents: null,
+          amountCents: 150_000,
+          notes: null,
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+      notes: null,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+    let currentCharge: RentChargeRecord = fullCharge;
+    const getChargeSpy = vi
+      .spyOn(financeService, 'getCharge')
+      .mockImplementation(async () => currentCharge);
+    const getInvoiceHtmlSpy = vi.spyOn(financeService, 'getInvoiceHtml').mockResolvedValue({
+      html: '<html><body>Invoice</body></html>',
+      defaultFileName: 'invoice-LSE-2026-101.pdf',
+    });
+    const getReceiptHtmlSpy = vi.spyOn(financeService, 'getReceiptHtml').mockResolvedValue({
+      html: '<html><body>Receipt</body></html>',
+      defaultFileName: 'receipt-RCPT-2026-0001.pdf',
+    });
+    const createdReceipt: PaymentEntryRecord = {
+      id: 'pay-1',
+      entryNumber: 'RCPT-2026-0001',
+      entryType: 'PAYMENT',
+      leaseId: 'l-1',
+      leaseNumber: 'LSE-2026-101',
+      roomNumber: '305',
+      buildingName: 'Bole Tower A',
+      tenantName: 'Selamawit Tekle',
+      tenantBrandName: 'Selam Trading PLC',
+      tenantTinNumber: '00998877',
+      chargeId: 'ch-1',
+      chargePeriodMonth: '2026-12',
+      relatedEntryId: null,
+      relatedEntryNumber: null,
+      amountCents: fullCharge.amountCents,
+      paymentMethod: 'CASH',
+      bankName: null,
+      chequeNumber: null,
+      referenceNumber: null,
+      paidAt: '2026-12-04T12:00:00.000Z',
+      depositDate: null,
+      reason: null,
+      recordedByUsername: 'admin',
+      isReversed: false,
+      createdAt: '2026-12-04T12:00:00.000Z',
+    };
+    const recordPaymentSpy = vi
+      .spyOn(financeService, 'recordPayment')
+      .mockImplementation(async () => {
+        currentCharge = {
+          ...fullCharge,
+          paidCents: fullCharge.amountCents,
+          outstandingCents: 0,
+          status: 'PAID',
+        };
+        return createdReceipt;
+      });
+    vi.spyOn(financeService, 'listCharges').mockResolvedValue({
+      items: [fullCharge],
+      total: 1,
+      page: 1,
+      pageSize: 100,
+    });
+    const getLeaseSpy = vi.spyOn(tenantsLeasesService, 'getLease').mockResolvedValue({
+      id: 'l-1',
+      leaseNumber: 'LSE-2026-101',
+      roomId: 'r-1',
+      roomNumber: '305',
+      roomSizeSqm: 50,
+      buildingId: 'b-1',
+      buildingName: 'Bole Tower A',
+      tenantId: 't-1',
+      tenantName: 'Selamawit Tekle',
+      tenantPhone: '+251911223344',
+      startDate: '2026-12-04T00:00:00.000Z',
+      endDate: '2027-12-04T00:00:00.000Z',
+      initialEndDate: '2027-12-04T00:00:00.000Z',
+      monthlyRentCents: 1_000_000,
+      initialMonthlyRentCents: 1_000_000,
+      depositCents: 1_000_000,
+      billingDay: 4,
+      paymentFrequencyMonths: 3,
+      vatEnabled: true,
+      withholdingRateBps: 0,
+      utilities: [],
+      renewals: [],
+      status: 'ACTIVE',
+      notes: null,
+      terminatedAt: null,
+      terminationReason: null,
+      totalChargedCents: 3_140_000,
+      totalPaidCents: 0,
+      balanceCents: 3_140_000,
+      scheduledChargeCount: 0,
+      scheduledFutureCents: 0,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    useAppStore.getState().setAuthSession('tok', {
+      id: 'u-admin',
+      username: 'admin',
+      fullName: 'Admin',
+      role: 'ADMIN',
+      isActive: true,
+    });
+
     const user = userEvent.setup();
 
     function LocationProbe() {
@@ -256,17 +418,98 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
     expect(screen.getByText('In 3 days')).toBeInTheDocument();
     expect(screen.getByText(/3 mo/i)).toBeInTheDocument();
 
+    const detailsBtns = screen.getAllByRole('button', { name: /^Details$/i });
     const collectBtns = screen.getAllByRole('button', { name: /^Collect$/i });
+    expect(detailsBtns).toHaveLength(2);
     expect(collectBtns).toHaveLength(2);
 
-    await user.click(collectBtns[0]!);
+    // 1. Clicking Details opens ChargeDetailsDrawer in-place without leaving the current route
+    await user.click(detailsBtns[0]!);
+    expect(await screen.findByText(/Invoice Details — 2026-12/i)).toBeInTheDocument();
+    expect(getChargeSpy).toHaveBeenCalledWith('ch-1');
+    expect(screen.getByText('Shared Water')).toBeInTheDocument();
+    expect(screen.getByText(/Add Utility \/ Service Fee Line/i)).toBeInTheDocument();
+    expect(screen.getByTestId('location-probe').getAttribute('data-pathname')).toBe('/');
+
+    // 2. Clicking View Lease inside Invoice Details transitions in-place to LeaseDetailsDrawer with Back to Invoice
+    await user.click(await screen.findByRole('button', { name: /View Lease/i }));
+    expect(await screen.findByText(/Lease LSE-2026-101 — Details & History/i)).toBeInTheDocument();
+    expect(getLeaseSpy).toHaveBeenCalledWith('l-1');
+
+    // 2b. Clicking Back to Invoice returns directly to ChargeDetailsDrawer instead of closing the drawer stack
+    await user.click(await screen.findByRole('button', { name: /Back to Invoice/i }));
+    expect(await screen.findByText(/Invoice Details — 2026-12/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Lease LSE-2026-101 — Details & History/i)).not.toBeInTheDocument();
+
+    // 2c. Clicking Collect Payment keeps Invoice Details open underneath RecordPaymentDialog even after Cancel
+    await user.click(await screen.findByRole('button', { name: /Collect Payment/i }));
+    expect(await screen.findByRole('dialog', { name: /Record Rent Payment/i })).toBeInTheDocument();
+    expect(screen.getByText(/Invoice Details — 2026-12/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Cancel/i }));
     await waitFor(() => {
-      const probe = screen.getByTestId('location-probe');
-      expect(probe.getAttribute('data-pathname')).toBe('/payments');
-      expect(probe.textContent).toContain('"chargeId":"ch-1"');
+      expect(
+        screen.queryByRole('dialog', { name: /Record Rent Payment/i }),
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(/Invoice Details — 2026-12/i)).toBeInTheDocument();
+
+    // Close Invoice drawer via X before testing Collect directly from Bell
+    await user.click(screen.getByRole('button', { name: /Close panel/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Invoice Details — 2026-12/i)).not.toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /Upcoming payment notifications/i }));
+    // 3. Clicking Collect from Bell opens RecordPaymentDialog, and submitting opens Paid Invoice Details with confirmation & Print Receipt
+    await user.click(
+      await screen.findByRole('button', { name: /Upcoming payment notifications/i }),
+    );
+    const collectBtnsAfter = await screen.findAllByRole('button', { name: /^Collect$/i });
+    await user.click(collectBtnsAfter[0]!);
+
+    expect(await screen.findByRole('dialog', { name: /Record Rent Payment/i })).toBeInTheDocument();
+    expect(screen.getByText('Selam Trading PLC')).toBeInTheDocument();
+    expect(screen.getByText(/TIN: 00998877/i)).toBeInTheDocument();
+    expect(screen.getByText('VAT (15%)')).toBeInTheDocument();
+    expect(screen.getByTestId('location-probe').getAttribute('data-pathname')).toBe('/');
+
+    await user.click(screen.getByRole('button', { name: /Post Payment/i }));
+    await waitFor(() => {
+      expect(recordPaymentSpy).toHaveBeenCalledTimes(1);
+      expect(
+        screen.queryByRole('dialog', { name: /Record Rent Payment/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    expect(await screen.findByText(/Payment Confirmed — RCPT-2026-0001/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^Paid$/i)).toBeInTheDocument();
+
+    // 3b. Print Receipt PDF opens 3-language menu and overrides PDF language cleanly
+    await user.click(await screen.findByRole('button', { name: /Print Receipt PDF/i }));
+    expect(await screen.findByText(/Choose PDF Language/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: /አማርኛ/i }));
+    await waitFor(() => {
+      expect(getReceiptHtmlSpy).toHaveBeenCalledWith('pay-1', 'am');
+    });
+
+    // 3c. Print Invoice PDF opens 3-language menu and passes Tigrinya when chosen
+    await user.click(await screen.findByRole('button', { name: /Print Invoice PDF/i }));
+    expect(await screen.findByText(/Choose PDF Language/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: /ትግርኛ/i }));
+    await waitFor(() => {
+      expect(getInvoiceHtmlSpy).toHaveBeenCalledWith('ch-1', 'ti');
+    });
+
+    await user.click(screen.getByRole('button', { name: /Close panel/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Payment Confirmed — RCPT-2026-0001/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    // 4. "Open Billing & Finance" still navigates to /payments
+    await user.click(
+      await screen.findByRole('button', { name: /Upcoming payment notifications/i }),
+    );
     await user.click(await screen.findByRole('button', { name: /Open Billing & Finance/i }));
     await waitFor(() => {
       expect(screen.getByTestId('location-probe').getAttribute('data-pathname')).toBe('/payments');

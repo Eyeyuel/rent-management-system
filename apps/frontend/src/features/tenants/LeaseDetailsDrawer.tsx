@@ -31,6 +31,8 @@ interface LeaseDetailsDrawerProps {
   errorMessage?: string | null;
   canManage: boolean;
   onClose: () => void;
+  onBack?: () => void;
+  backLabel?: string;
   onRetry?: () => void;
   onRenew: (lease: LeaseRecord) => void;
   onEditBilling: (lease: LeaseRecord) => void;
@@ -45,6 +47,8 @@ export function LeaseDetailsDrawer({
   errorMessage = null,
   canManage,
   onClose,
+  onBack,
+  backLabel,
   onRetry,
   onRenew,
   onEditBilling,
@@ -103,6 +107,8 @@ export function LeaseDetailsDrawer({
         width={520}
         title={errorMessage ? t('tenants:drawer.loadError') : t('tenants:drawer.loadingTitle')}
         onClose={onClose}
+        onBack={onBack}
+        backLabel={backLabel}
       >
         {loading ? (
           <Stack spacing={2}>
@@ -146,6 +152,8 @@ export function LeaseDetailsDrawer({
       width={520}
       title={t('tenants:drawer.title', { leaseNumber: lease.leaseNumber })}
       onClose={onClose}
+      onBack={onBack}
+      backLabel={backLabel}
     >
       <Stack spacing={2.5}>
         <Stack

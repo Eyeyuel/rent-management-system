@@ -623,6 +623,21 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     expect(paidChargeAfter?.status).toBe('PAID');
     expect(paidChargeAfter?.tenantTinNumber).toBe('TIN-778899');
 
+    const singleChargeRes = await request(server)
+      .get(`/finance/charges/${charge.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    expect((singleChargeRes.body as RentChargeRecord).id).toBe(charge.id);
+    expect((singleChargeRes.body as RentChargeRecord).tenantTinNumber).toBe('TIN-778899');
+    expect((singleChargeRes.body as RentChargeRecord).lineItems.length).toBeGreaterThanOrEqual(1);
+
+    await request(server)
+      .get('/finance/charges/non-existent-charge-id')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(404);
+
     // Receipt HTML includes settlement bank, deposit date, TIN, and remark
     const receiptRes = await request(server)
       .get(`/finance/payments/${payment.id}/receipt-html`)
@@ -636,6 +651,15 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     expect(receiptHtml).toContain('2026-10-03');
     expect(receiptHtml).toContain('TIN-778899');
     expect(receiptHtml).toContain('Paid via CBE Bole branch');
+
+    const receiptAmRes = await request(server)
+      .get(`/finance/payments/${payment.id}/receipt-html?lang=am`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    const receiptAmHtml = (receiptAmRes.body as PdfTemplatePayload).html;
+    expect(receiptAmHtml).toContain('የኪራይ አስተዳደር ስርዓት');
+    expect(receiptAmHtml).toContain('የባንክ ዝውውር');
 
     // Staff forbidden from reversing posted payment
     await request(server)
@@ -1500,11 +1524,31 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .expect(200);
     const invoicePayload = invoiceRes.body as PdfTemplatePayload;
     expect(invoicePayload.defaultFileName).toContain('2027-01');
+    expect(invoicePayload.html).toContain('RENT PAYMENT NOTICE');
+    expect(invoicePayload.html).toContain('Dear ');
+    expect(invoicePayload.html).toContain('5 to 10 days');
+    expect(invoicePayload.html).toContain('Sub-Total');
+    expect(invoicePayload.html).toContain('Authorized Signature');
     expect(invoicePayload.html).toContain('Fiber Internet');
     expect(invoicePayload.html).toContain('Water Supply');
     expect(invoicePayload.html).toContain('Electricity');
     expect(invoicePayload.html).toContain('50 m² ×');
     expect(invoicePayload.html).toContain('3 mo');
     expect(invoicePayload.html).toContain('VAT');
+
+    const [invoiceAmRes, invoiceTiRes] = await Promise.all([
+      request(server)
+        .get(`/finance/charges/${updatedFutureCharge.id}/invoice-html?lang=am`)
+        .set(API_HEADERS.appToken, appToken)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200),
+      request(server)
+        .get(`/finance/charges/${updatedFutureCharge.id}/invoice-html?lang=ti`)
+        .set(API_HEADERS.appToken, appToken)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200),
+    ]);
+    expect((invoiceAmRes.body as PdfTemplatePayload).html).toContain('የኪራይ ክፍያ ማሳሰቢያ');
+    expect((invoiceTiRes.body as PdfTemplatePayload).html).toContain('መዘኻኸሪ ክፍሊት ክራይ');
   }, 30_000);
 });

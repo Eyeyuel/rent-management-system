@@ -176,4 +176,31 @@ describe('createAppTheme & Appearance Switching', () => {
     const selectInput = screen.getByRole('combobox');
     expect(getComputedStyle(selectInput).paddingRight).toBe('32px');
   });
+
+  it('defines crisp success contained button contrast across all presets in both Light and Dark modes', () => {
+    for (const preset of THEME_PRESET_LIST) {
+      for (const mode of ['light', 'dark'] as const) {
+        const theme = createAppTheme(mode, preset.id);
+        expect(theme.palette.success.contrastText).toBe(mode === 'light' ? '#FFFFFF' : '#052E16');
+
+        useAppStore.getState().setThemePreset(preset.id);
+        useAppStore.getState().setThemePreference(mode);
+
+        const { unmount } = render(
+          <AppProviders
+            queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+          >
+            <Button variant="contained" color="success">
+              Print Receipt PDF
+            </Button>
+          </AppProviders>,
+        );
+
+        const btn = screen.getByRole('button', { name: 'Print Receipt PDF' });
+        const computed = getComputedStyle(btn);
+        expect(computed.color).not.toBe(computed.backgroundColor);
+        unmount();
+      }
+    }
+  });
 });

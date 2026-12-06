@@ -152,6 +152,8 @@ export const financeEn = {
     roomLabel: 'Room {{roomNumber}}',
   },
   invoiceDrawer: {
+    loadingTitle: 'Loading Invoice Details...',
+    loadError: 'Unable to load invoice details.',
     title: 'Invoice Details — {{periodMonth}}',
     subtitle: '{{leaseNumber}} • {{tenantName}} (Room {{roomNumber}})',
     dueDateLabel: 'Due {{date}}',
@@ -166,7 +168,12 @@ export const financeEn = {
     removeLineConfirmTitle: 'Delete Charge Line',
     removeLineConfirmDesc:
       'This removes "{{label}}" ({{amount}}) from this invoice and recalculates the total.',
+    payInvoiceButton: 'Collect Payment',
     printInvoiceButton: 'Print Invoice PDF',
+    printReceiptButton: 'Print Receipt PDF',
+    paymentConfirmedTitle: 'Payment Confirmed — {{entryNumber}}',
+    paymentConfirmedDesc:
+      '{{amount}} collected via {{method}}. Invoice status and balance are up to date.',
     viewLeaseButton: 'View Lease',
     breakdownTitle: 'Tax & Total Summary',
     baseRent: 'Base Monthly Rent',

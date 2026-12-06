@@ -13,6 +13,7 @@ export { FormTextField } from './form/FormTextField.tsx';
 export { LanguageSwitcher } from './LanguageSwitcher.tsx';
 export { LoadingState } from './LoadingState.tsx';
 export { PageHeader } from './PageHeader.tsx';
+export { PrintLanguageMenuButton } from './PrintLanguageMenuButton.tsx';
 export { StatCard } from './StatCard.tsx';
 export { StatusChip } from './StatusChip.tsx';
 export { useToast } from './toast-context.ts';

@@ -47,6 +47,9 @@ function buildModePalette(paletteTokens: ModeColorTokens, mode: PaletteMode) {
       main: paletteTokens.success,
       ...(paletteTokens.successLight ? { light: paletteTokens.successLight } : {}),
       ...(paletteTokens.successDark ? { dark: paletteTokens.successDark } : {}),
+      ...(paletteTokens.successContrastText
+        ? { contrastText: paletteTokens.successContrastText }
+        : {}),
     },
     warning: {
       main: paletteTokens.warning,

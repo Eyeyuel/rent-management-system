@@ -1,4 +1,5 @@
 import type {
+  AppLanguage,
   ExpenseRecord,
   FinanceOverview,
   PaginatedResult,
@@ -42,6 +43,10 @@ export const financeService = {
     return apiRequest<PaginatedResult<RentChargeRecord>>(`/finance/charges${qs ? `?${qs}` : ''}`);
   },
 
+  getCharge(id: string): Promise<RentChargeRecord> {
+    return apiRequest<RentChargeRecord>(`/finance/charges/${id}`);
+  },
+
   addChargeLineItem(chargeId: string, input: CreateChargeLineItemInput): Promise<RentChargeRecord> {
     return apiRequest<RentChargeRecord>(`/finance/charges/${chargeId}/line-items`, {
       method: 'POST',
@@ -63,8 +68,9 @@ export const financeService = {
     );
   },
 
-  getInvoiceHtml(chargeId: string): Promise<PdfTemplatePayload> {
-    return apiRequest<PdfTemplatePayload>(`/finance/charges/${chargeId}/invoice-html`);
+  getInvoiceHtml(chargeId: string, lang?: AppLanguage): Promise<PdfTemplatePayload> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<PdfTemplatePayload>(`/finance/charges/${chargeId}/invoice-html${qs}`);
   },
 
   listPayments(
@@ -109,8 +115,9 @@ export const financeService = {
     });
   },
 
-  getReceiptHtml(id: string): Promise<PdfTemplatePayload> {
-    return apiRequest<PdfTemplatePayload>(`/finance/payments/${id}/receipt-html`);
+  getReceiptHtml(id: string, lang?: AppLanguage): Promise<PdfTemplatePayload> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<PdfTemplatePayload>(`/finance/payments/${id}/receipt-html${qs}`);
   },
 
   listExpenses(

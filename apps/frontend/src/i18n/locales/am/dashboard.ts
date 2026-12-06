@@ -94,6 +94,7 @@ export const dashboardAm: DeepWidenString<typeof dashboardEn> = {
       dueInDays: 'በ{{days}} ቀን ውስጥ',
       invoiceReady: 'ደረሰኝ ተዘጋጅቷል',
       cycleBadge: '{{months}} ወር',
+      detailsAction: 'ዝርዝር',
       collectAction: 'ክፍያ ተቀበል',
       openFinanceLink: 'ፋይናንስ እና ክፍያን ክፈት',
     },

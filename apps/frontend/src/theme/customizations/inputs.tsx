@@ -151,6 +151,47 @@ export function getInputsCustomizations(preset: ThemePresetDefinition): Componen
               },
             },
             {
+              props: { color: 'success', variant: 'contained' },
+              style: {
+                '&:not(.Mui-disabled)': {
+                  color: '#FFFFFF',
+                  backgroundColor: '#15803D',
+                  backgroundImage: 'none',
+                  border: '1px solid #166534',
+                },
+                '&:hover:not(.Mui-disabled)': {
+                  color: '#FFFFFF',
+                  backgroundColor: '#166534',
+                  backgroundImage: 'none',
+                  boxShadow: 'none',
+                },
+                '&:active:not(.Mui-disabled)': {
+                  color: '#FFFFFF',
+                  backgroundColor: '#14532D',
+                  backgroundImage: 'none',
+                },
+                ...theme.applyStyles('dark', {
+                  '&:not(.Mui-disabled)': {
+                    color: '#052E16',
+                    backgroundColor: '#22C55E',
+                    backgroundImage: 'none',
+                    border: '1px solid #16A34A',
+                  },
+                  '&:hover:not(.Mui-disabled)': {
+                    color: '#052E16',
+                    backgroundColor: '#4ADE80',
+                    backgroundImage: 'none',
+                    boxShadow: 'none',
+                  },
+                  '&:active:not(.Mui-disabled)': {
+                    color: '#052E16',
+                    backgroundColor: '#16A34A',
+                    backgroundImage: 'none',
+                  },
+                }),
+              },
+            },
+            {
               props: { variant: 'outlined' },
               style: {
                 '&:not(.Mui-disabled)': {

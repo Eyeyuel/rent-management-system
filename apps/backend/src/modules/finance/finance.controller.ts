@@ -63,6 +63,11 @@ export class FinanceController {
     return this.financeService.listCharges(query);
   }
 
+  @Get('charges/:id')
+  getChargeById(@Param('id') id: string): Promise<RentChargeRecord> {
+    return this.financeService.getChargeById(id);
+  }
+
   @Post('charges/:id/line-items')
   @Roles('ADMIN', 'ACCOUNTANT')
   addChargeLineItem(

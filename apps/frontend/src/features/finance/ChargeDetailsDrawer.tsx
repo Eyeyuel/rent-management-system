@@ -1,8 +1,9 @@
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
-import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import {
+  Alert,
   Box,
   Button,
   Chip,
@@ -11,6 +12,7 @@ import {
   IconButton,
   MenuItem,
   Paper,
+  Skeleton,
   Stack,
   Table,
   TableBody,
@@ -20,21 +22,38 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import type { AppLanguage, ChargeLineType, RentChargeRecord } from '@rent/shared-types';
+import type {
+  AppLanguage,
+  ChargeLineType,
+  PaymentEntryRecord,
+  RentChargeRecord,
+} from '@rent/shared-types';
 import { formatDisplayDate, formatDualCalendarDate } from '@rent/shared-utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppDrawer, ConfirmDeleteDialog, StatusChip, useToast } from '../../components/index.ts';
+import {
+  AppDrawer,
+  ConfirmDeleteDialog,
+  PrintLanguageMenuButton,
+  StatusChip,
+  useToast,
+} from '../../components/index.ts';
 import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 import { financeService } from '../../services/finance.service.ts';
 import { printPdfViaDesktop } from '../../utils/desktop-files.ts';
 
 interface ChargeDetailsDrawerProps {
+  open?: boolean;
   charge: RentChargeRecord | null;
+  loading?: boolean;
+  errorMessage?: string | null;
   canEdit: boolean;
+  confirmedPayment?: PaymentEntryRecord | null;
   onClose: () => void;
+  onRetry?: () => void;
   onChanged: () => Promise<void>;
   onViewLease?: (leaseId: string) => void;
+  onPayCharge?: (charge: RentChargeRecord) => void;
 }
 
 function formatRate(bps: number): string {
@@ -43,11 +62,17 @@ function formatRate(bps: number): string {
 }
 
 export function ChargeDetailsDrawer({
+  open,
   charge,
+  loading = false,
+  errorMessage = null,
   canEdit,
+  confirmedPayment = null,
   onClose,
+  onRetry,
   onChanged,
   onViewLease,
+  onPayCharge,
 }: ChargeDetailsDrawerProps) {
   const { t, i18n } = useTranslation(['finance', 'buildings', 'common']);
   const dualLocale: AppLanguage =
@@ -66,9 +91,54 @@ export function ChargeDetailsDrawer({
     amountCents: number;
   } | null>(null);
 
-  if (!charge) return null;
+  const isOpen = open ?? Boolean(charge);
+
+  if (!isOpen) {
+    return (
+      <AppDrawer open={false} title="" onClose={onClose}>
+        {null}
+      </AppDrawer>
+    );
+  }
+
+  if (!charge) {
+    return (
+      <AppDrawer
+        open
+        width={540}
+        title={
+          errorMessage
+            ? t('finance:invoiceDrawer.loadError')
+            : t('finance:invoiceDrawer.loadingTitle')
+        }
+        onClose={onClose}
+      >
+        {loading ? (
+          <Stack spacing={2}>
+            <Skeleton variant="rounded" height={64} />
+            <Skeleton variant="rounded" height={140} />
+            <Skeleton variant="rounded" height={160} />
+          </Stack>
+        ) : (
+          <Alert
+            severity="error"
+            action={
+              onRetry ? (
+                <Button color="inherit" size="small" onClick={onRetry}>
+                  {t('common:actions.retry')}
+                </Button>
+              ) : undefined
+            }
+          >
+            {errorMessage || t('finance:invoiceDrawer.loadError')}
+          </Alert>
+        )}
+      </AppDrawer>
+    );
+  }
 
   const isMutable = canEdit && charge.status !== 'VOID';
+  const canPay = Boolean(onPayCharge && charge.status === 'OPEN' && charge.outstandingCents > 0);
 
   const handleAddLine = async () => {
     const amountNum = Number(newAmount);
@@ -106,9 +176,9 @@ export function ChargeDetailsDrawer({
     }
   };
 
-  const handlePrintInvoice = async () => {
+  const handlePrintInvoice = async (lang: AppLanguage) => {
     try {
-      const payload = await financeService.getInvoiceHtml(charge.id);
+      const payload = await financeService.getInvoiceHtml(charge.id, lang);
       await printPdfViaDesktop(payload, showToast);
     } catch (err) {
       showToast(
@@ -117,6 +187,21 @@ export function ChargeDetailsDrawer({
       );
     }
   };
+
+  const handlePrintReceipt = async (paymentId: string, lang: AppLanguage) => {
+    try {
+      const payload = await financeService.getReceiptHtml(paymentId, lang);
+      await printPdfViaDesktop(payload, showToast);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : t('finance:toasts.unableToRenderReceipt'),
+        'error',
+      );
+    }
+  };
+
+  const activeConfirmation =
+    confirmedPayment && confirmedPayment.chargeId === charge.id ? confirmedPayment : null;
 
   return (
     <AppDrawer
@@ -134,6 +219,25 @@ export function ChargeDetailsDrawer({
               roomNumber: charge.roomNumber,
             })}
           </Typography>
+          {(charge.tenantBrandName && charge.tenantBrandName !== charge.tenantName) ||
+          charge.tenantTinNumber ? (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: 'block', mt: 0.25 }}
+            >
+              {[
+                charge.tenantBrandName && charge.tenantBrandName !== charge.tenantName
+                  ? charge.tenantBrandName
+                  : null,
+                charge.tenantTinNumber
+                  ? `${t('finance:form.tinLabel')}: ${charge.tenantTinNumber}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Typography>
+          ) : null}
           <Stack
             direction="row"
             spacing={1}
@@ -175,15 +279,56 @@ export function ChargeDetailsDrawer({
           ) : null}
         </Box>
 
+        {activeConfirmation ? (
+          <Alert severity="success" variant="outlined">
+            <Stack spacing={1}>
+              <Box>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                  {t('finance:invoiceDrawer.paymentConfirmedTitle', {
+                    entryNumber: activeConfirmation.entryNumber,
+                  })}
+                </Typography>
+                <Typography variant="body2">
+                  {t('finance:invoiceDrawer.paymentConfirmedDesc', {
+                    amount: formatMoney(activeConfirmation.amountCents),
+                    method: t(`common:status.${activeConfirmation.paymentMethod}`, {
+                      defaultValue: activeConfirmation.paymentMethod,
+                    }),
+                  })}
+                </Typography>
+              </Box>
+              <Box>
+                <PrintLanguageMenuButton
+                  mode="button"
+                  size="small"
+                  variant="contained"
+                  color="success"
+                  label={t('finance:invoiceDrawer.printReceiptButton')}
+                  onSelectLanguage={(lang) => void handlePrintReceipt(activeConfirmation.id, lang)}
+                />
+              </Box>
+            </Stack>
+          </Alert>
+        ) : null}
+
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
-          <Button
+          {canPay && onPayCharge ? (
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<ReceiptLongOutlinedIcon />}
+              onClick={() => onPayCharge(charge)}
+            >
+              {t('finance:invoiceDrawer.payInvoiceButton')}
+            </Button>
+          ) : null}
+          <PrintLanguageMenuButton
+            mode="button"
             size="small"
-            variant="contained"
-            startIcon={<PrintOutlinedIcon />}
-            onClick={() => void handlePrintInvoice()}
-          >
-            {t('finance:invoiceDrawer.printInvoiceButton')}
-          </Button>
+            variant={canPay ? 'outlined' : 'contained'}
+            label={t('finance:invoiceDrawer.printInvoiceButton')}
+            onSelectLanguage={(lang) => void handlePrintInvoice(lang)}
+          />
           {onViewLease ? (
             <Button
               size="small"

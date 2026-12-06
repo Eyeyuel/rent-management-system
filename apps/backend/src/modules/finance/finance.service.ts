@@ -372,6 +372,10 @@ export class FinanceService {
     };
   }
 
+  async getChargeById(chargeId: string): Promise<RentChargeRecord> {
+    return this.getFormattedCharge(chargeId);
+  }
+
   async addChargeLineItem(
     chargeId: string,
     input: CreateChargeLineItemInput,
@@ -952,15 +956,51 @@ export class FinanceService {
 
     return {
       html,
-      defaultFileName: `receipt-${entry.entryNumber}.pdf`,
+      defaultFileName: `receipt-${entry.entryNumber}-${locale}.pdf`,
     };
   }
 
   async getInvoiceHtml(chargeId: string, locale: AppLanguage = 'en'): Promise<PdfTemplatePayload> {
-    const charge = await this.getFormattedCharge(chargeId);
+    const [charge, metaRow] = await Promise.all([
+      this.getFormattedCharge(chargeId),
+      this.prisma.rentCharge.findUnique({
+        where: { id: chargeId },
+        select: {
+          lease: {
+            select: {
+              room: {
+                select: {
+                  building: { select: { address: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+    const buildingAddress = metaRow?.lease.room.building.address ?? '';
     const dict = getBackendTranslations(locale);
     const intlLocale = getIntlLocale(locale);
     const statusLabel = dict.invoice.chargeStatuses[charge.status] ?? charge.status;
+    const isPaid = charge.status === 'PAID';
+
+    const formatDualShort = (iso: string): string => {
+      const dual = formatDualCalendarDate(iso, locale);
+      return dual.ec ? `${dual.gc} (${dual.ec})` : iso.slice(0, 10);
+    };
+
+    const issueDateText = formatDualShort(new Date().toISOString());
+    const dueDateText = formatDualShort(charge.dueDate);
+    const periodFromIso = charge.periodStartDate?.slice(0, 10) ?? null;
+    const periodToIso = charge.periodEndDate?.slice(0, 10) ?? null;
+    const periodRangeText =
+      periodFromIso && periodToIso
+        ? dict.invoice.periodFromTo(periodFromIso, periodToIso)
+        : charge.periodMonth;
+    const periodBadgeText =
+      periodFromIso && periodToIso
+        ? `${periodFromIso} → ${periodToIso}${charge.cycleMonths > 1 ? ` (${charge.cycleMonths} mo)` : ''}`
+        : charge.periodMonth;
 
     const lines =
       charge.lineItems.length > 0
@@ -983,8 +1023,9 @@ export class FinanceService {
             },
           ];
 
+    let vatAssigned = false;
     const rowsHtml = lines
-      .map((line) => {
+      .map((line, idx) => {
         const typeLabel = dict.invoice.lineTypes[line.lineType] ?? line.lineType;
         const meterInfo =
           line.quantity !== null && line.unitRateCents !== null
@@ -997,25 +1038,34 @@ export class FinanceService {
                     ? ` @ ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`
                     : ''
                 }`
-              : '—';
+              : line.lineType === 'BASE_RENT'
+                ? `${charge.cycleMonths} mo`
+                : '—';
+
+        const isBaseRentRow = line.lineType === 'BASE_RENT';
+        const rowVatCents = isBaseRentRow && !vatAssigned ? charge.vatCents : 0;
+        if (isBaseRentRow && !vatAssigned) {
+          vatAssigned = true;
+        }
+        const rowTotalCents = line.amountCents + rowVatCents;
+        const subText = isBaseRentRow ? periodRangeText : typeLabel;
+
         return `<tr>
-          <td>${escapeHtml(line.label)}</td>
-          <td>${escapeHtml(typeLabel)}</td>
+          <td class="num-col">${idx + 1}</td>
+          <td>
+            <div class="line-title">${escapeHtml(line.label)}</div>
+            <div class="line-sub">${escapeHtml(subText)}</div>
+          </td>
           <td>${escapeHtml(meterInfo)}</td>
           <td class="num">${escapeHtml(formatCents(line.amountCents, 'ETB', intlLocale))}</td>
+          <td class="num">${escapeHtml(formatCents(rowVatCents, 'ETB', intlLocale))}</td>
+          <td class="num row-total">${escapeHtml(formatCents(rowTotalCents, 'ETB', intlLocale))}</td>
         </tr>`;
       })
       .join('\n');
 
-    const vatRowHtml =
-      charge.vatRateBps > 0
-        ? `<tr>
-            <td colspan="3" class="summary-label">${escapeHtml(
-              dict.invoice.vatLabel(formatBpsPercent(charge.vatRateBps)),
-            )}</td>
-            <td class="num">+ ${escapeHtml(formatCents(charge.vatCents, 'ETB', intlLocale))}</td>
-          </tr>`
-        : '';
+    const subTotalSumCents = lines.reduce((sum, l) => sum + l.amountCents, 0);
+    const grossTotalCents = subTotalSumCents + charge.vatCents;
 
     const withholdingRowHtml =
       charge.withholdingRateBps > 0
@@ -1023,11 +1073,39 @@ export class FinanceService {
             <td colspan="3" class="summary-label">${escapeHtml(
               dict.invoice.withholdingLabel(formatBpsPercent(charge.withholdingRateBps)),
             )}</td>
+            <td class="num">—</td>
+            <td class="num">—</td>
             <td class="num">- ${escapeHtml(
               formatCents(charge.withholdingCents, 'ETB', intlLocale),
             )}</td>
+          </tr>
+          <tr class="total-row">
+            <td colspan="5" class="summary-label">${escapeHtml(dict.invoice.totalPayable)}</td>
+            <td class="num">${escapeHtml(formatCents(charge.amountCents, 'ETB', intlLocale))}</td>
           </tr>`
         : '';
+
+    const recipientNameDisplay =
+      charge.tenantBrandName && charge.tenantBrandName !== charge.tenantName
+        ? `${charge.tenantName} — ${charge.tenantBrandName}`
+        : charge.tenantName;
+
+    const letterSubject = isPaid
+      ? dict.invoice.subjectPaid(charge.roomNumber, periodRangeText)
+      : dict.invoice.subjectOpen(charge.roomNumber, periodRangeText);
+
+    const letterBody = isPaid
+      ? dict.invoice.noticeBodyPaid({
+          buildingName: charge.buildingName,
+          roomNumber: charge.roomNumber,
+          periodRange: periodRangeText,
+        })
+      : dict.invoice.noticeBodyOpen({
+          buildingName: charge.buildingName,
+          roomNumber: charge.roomNumber,
+          periodRange: periodRangeText,
+          dueDate: dueDateText,
+        });
 
     const html = `<!DOCTYPE html>
 <html lang="${escapeHtml(locale)}">
@@ -1035,84 +1113,118 @@ export class FinanceService {
   <meta charset="UTF-8" />
   <title>${escapeHtml(dict.invoice.pageTitle(charge.leaseNumber, charge.periodMonth))}</title>
   <style>
-    @page { size: A4 portrait; margin: 16mm; }
-    body { font-family: ${ETHIOPIC_FONT_STACK}; color: ${BRAND_THEME_COLORS.textHex}; font-size: 12px; margin: 0; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid ${BRAND_THEME_COLORS.primaryHex}; padding-bottom: 12px; margin-bottom: 18px; }
-    h1 { margin: 0 0 4px 0; font-size: 20px; color: ${BRAND_THEME_COLORS.primaryHex}; }
-    .subtitle { color: ${BRAND_THEME_COLORS.mutedTextHex}; font-size: 12px; }
-    .badge { padding: 4px 10px; border-radius: 4px; font-weight: 700; font-size: 12px; border: 1px solid ${BRAND_THEME_COLORS.primaryHex}; color: ${BRAND_THEME_COLORS.primaryHex}; }
-    .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; margin-bottom: 18px; padding: 12px; background: #f8fafc; border-radius: 6px; border: 1px solid ${BRAND_THEME_COLORS.borderLightHex}; }
-    .meta-item { font-size: 12px; }
-    .meta-label { font-weight: 600; color: ${BRAND_THEME_COLORS.mutedTextHex}; margin-right: 6px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    th { text-align: left; padding: 8px; border-bottom: 2px solid ${BRAND_THEME_COLORS.borderHex}; color: ${BRAND_THEME_COLORS.mutedTextHex}; font-size: 11px; text-transform: uppercase; }
-    th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
-    td { padding: 8px; border-bottom: 1px solid ${BRAND_THEME_COLORS.borderLightHex}; }
-    .summary-label { text-align: right; color: ${BRAND_THEME_COLORS.mutedTextHex}; font-weight: 600; }
-    .total-row td { font-size: 15px; font-weight: 700; color: ${BRAND_THEME_COLORS.primaryHex}; border-top: 2px solid ${BRAND_THEME_COLORS.primaryHex}; border-bottom: none; padding-top: 10px; }
-    .balance-row td { font-size: 14px; font-weight: 700; color: ${BRAND_THEME_COLORS.secondaryHex}; border-bottom: none; }
-    .footer { margin-top: 28px; font-size: 10px; color: ${BRAND_THEME_COLORS.subtleTextHex}; display: flex; justify-content: space-between; border-top: 1px solid ${BRAND_THEME_COLORS.borderLightHex}; padding-top: 10px; }
+    @page { size: A4 portrait; margin: 16mm 18mm; }
+    * { box-sizing: border-box; }
+    body { font-family: ${ETHIOPIC_FONT_STACK}; color: ${BRAND_THEME_COLORS.textHex}; font-size: 11.5px; line-height: 1.5; margin: 0; }
+    .letterhead { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid ${BRAND_THEME_COLORS.primaryHex}; padding-bottom: 12px; margin-bottom: 16px; }
+    .org-name { margin: 0 0 2px 0; font-size: 18px; font-weight: 700; color: ${BRAND_THEME_COLORS.primaryHex}; }
+    .org-address { color: ${BRAND_THEME_COLORS.mutedTextHex}; font-size: 10.5px; }
+    .doc-kind { margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: ${BRAND_THEME_COLORS.secondaryHex}; }
+    .doc-meta { text-align: right; font-size: 10.5px; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
+    .doc-meta div { margin-bottom: 2px; }
+    .doc-meta strong { color: ${BRAND_THEME_COLORS.textHex}; }
+    .badge { display: inline-block; margin-top: 4px; padding: 3px 8px; border-radius: 4px; font-weight: 700; font-size: 10.5px; border: 1px solid ${BRAND_THEME_COLORS.primaryHex}; color: ${BRAND_THEME_COLORS.primaryHex}; }
+    .addressee { margin-bottom: 14px; }
+    .to-name { font-size: 13px; font-weight: 700; text-decoration: underline; color: ${BRAND_THEME_COLORS.textHex}; }
+    .to-sub { font-size: 10.5px; color: ${BRAND_THEME_COLORS.mutedTextHex}; margin-top: 2px; }
+    .subject-line { margin: 10px 0 12px 0; padding: 7px 10px; background: #f8fafc; border-left: 3px solid ${BRAND_THEME_COLORS.primaryHex}; font-weight: 700; font-size: 11.5px; }
+    .salutation { font-weight: 600; margin-bottom: 8px; }
+    .notice-body { margin: 0 0 10px 0; text-align: justify; }
+    .details-lead { margin: 0 0 8px 0; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; margin-top: 4px; margin-bottom: 16px; }
+    th { background: ${BRAND_THEME_COLORS.primaryHex}; color: ${BRAND_THEME_COLORS.whiteHex}; text-align: left; padding: 7px 8px; font-size: 10px; text-transform: uppercase; border: 1px solid ${BRAND_THEME_COLORS.primaryHex}; }
+    th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td { padding: 7px 8px; border: 1px solid ${BRAND_THEME_COLORS.borderHex}; vertical-align: top; }
+    .num-col { width: 32px; text-align: center; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
+    .line-title { font-weight: 600; }
+    .line-sub { font-size: 10px; color: ${BRAND_THEME_COLORS.mutedTextHex}; margin-top: 1px; }
+    .row-total { font-weight: 600; }
+    .summary-label { text-align: right; color: ${BRAND_THEME_COLORS.mutedTextHex}; font-weight: 600; background: #f8fafc; }
+    tfoot tr.subtotal-summary td { background: #f1f5f9; font-weight: 700; border-top: 2px solid ${BRAND_THEME_COLORS.primaryHex}; }
+    .total-row td { font-size: 12.5px; font-weight: 700; color: ${BRAND_THEME_COLORS.primaryHex}; background: #f8fafc; }
+    .balance-row td { font-size: 12px; font-weight: 700; color: ${BRAND_THEME_COLORS.secondaryHex}; }
+    .closing { margin-top: 14px; }
+    .closing p { margin: 0 0 10px 0; }
+    .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 26px; }
+    .sig-box { border-top: 1px solid ${BRAND_THEME_COLORS.mutedTextHex}; padding-top: 5px; font-size: 10px; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
+    .footer { margin-top: 22px; font-size: 9.5px; color: ${BRAND_THEME_COLORS.subtleTextHex}; display: flex; justify-content: space-between; border-top: 1px solid ${BRAND_THEME_COLORS.borderLightHex}; padding-top: 8px; }
   </style>
 </head>
 <body>
-  <div class="header">
+  <div class="letterhead">
     <div>
-      <h1>${escapeHtml(dict.appName)}</h1>
-      <div class="subtitle">${escapeHtml(dict.invoice.subtitle)}</div>
+      <h1 class="org-name">${escapeHtml(charge.buildingName)}</h1>
+      ${buildingAddress ? `<div class="org-address">${escapeHtml(buildingAddress)}</div>` : ''}
+      <div class="doc-kind">${escapeHtml(isPaid ? dict.invoice.paidLetterTitle : dict.invoice.letterTitle)}</div>
     </div>
-    <div class="badge">${escapeHtml(
-      charge.periodStartDate && charge.periodEndDate
-        ? `${charge.periodStartDate.slice(0, 10)} → ${charge.periodEndDate.slice(0, 10)} (${charge.cycleMonths} mo)`
-        : charge.periodMonth,
-    )} · ${escapeHtml(statusLabel)}</div>
+    <div class="doc-meta">
+      <div><strong>${escapeHtml(dict.invoice.dateLabel)}:</strong> ${escapeHtml(issueDateText)}</div>
+      <div><strong>${escapeHtml(dict.invoice.refLabel)}:</strong> ${escapeHtml(charge.leaseNumber)}</div>
+      <div><strong>${escapeHtml(dict.invoice.dueDate)}:</strong> ${escapeHtml(dueDateText)}</div>
+      <div class="badge">${escapeHtml(periodBadgeText)} · ${escapeHtml(statusLabel)}</div>
+    </div>
   </div>
 
-  <div class="meta-grid">
-    <div class="meta-item"><span class="meta-label">${escapeHtml(dict.receipt.tenant)}:</span>${escapeHtml(charge.tenantName)}${charge.tenantTinNumber ? ` (${escapeHtml(dict.receipt.tin)}: ${escapeHtml(charge.tenantTinNumber)})` : ''}</div>
-    <div class="meta-item"><span class="meta-label">${escapeHtml(dict.receipt.leaseRef)}:</span>${escapeHtml(charge.leaseNumber)}</div>
-    <div class="meta-item"><span class="meta-label">${escapeHtml(dict.receipt.propertyRoom)}:</span>${escapeHtml(charge.buildingName)} — ${escapeHtml(dict.roomPrefix)} ${escapeHtml(charge.roomNumber)}</div>
-    <div class="meta-item"><span class="meta-label">${escapeHtml(dict.invoice.dueDate)}:</span>${escapeHtml(charge.dueDate.slice(0, 10))}${charge.cycleMonths > 1 ? ` (${charge.cycleMonths} mo)` : ''}</div>
+  <div class="addressee">
+    <div class="to-name">${escapeHtml(dict.invoice.toLabel)}: ${escapeHtml(recipientNameDisplay)}</div>
+    <div class="to-sub">
+      ${escapeHtml(charge.buildingName)} — ${escapeHtml(dict.roomPrefix)} ${escapeHtml(charge.roomNumber)}${
+        charge.tenantTinNumber
+          ? ` · ${escapeHtml(dict.receipt.tin)}: ${escapeHtml(charge.tenantTinNumber)}`
+          : ''
+      }
+    </div>
   </div>
+
+  <div class="subject-line">${escapeHtml(dict.invoice.subjectLabel)}: ${escapeHtml(letterSubject)}</div>
+
+  <div class="salutation">${escapeHtml(dict.invoice.salutation(charge.tenantName))}</div>
+  <p class="notice-body">${escapeHtml(letterBody)}</p>
+  <p class="details-lead">${escapeHtml(dict.invoice.detailsLead)}</p>
 
   <table>
     <thead>
       <tr>
-        <th>${escapeHtml(dict.invoice.lineDescription)}</th>
-        <th>${escapeHtml(dict.invoice.lineCategory)}</th>
-        <th>${escapeHtml(dict.invoice.lineMeter)}</th>
-        <th class="num">${escapeHtml(dict.invoice.lineAmount)}</th>
+        <th class="num-col">${escapeHtml(dict.invoice.colNo)}</th>
+        <th>${escapeHtml(dict.invoice.colPaymentType)}</th>
+        <th>${escapeHtml(dict.invoice.colQuantity)}</th>
+        <th class="num">${escapeHtml(dict.invoice.colSubTotal)}</th>
+        <th class="num">${escapeHtml(dict.invoice.colVat)}</th>
+        <th class="num">${escapeHtml(dict.invoice.colTotal)}</th>
       </tr>
     </thead>
     <tbody>
       ${rowsHtml}
-      <tr>
-        <td colspan="3" class="summary-label">${escapeHtml(dict.invoice.baseRent)}</td>
-        <td class="num">${escapeHtml(formatCents(charge.baseRentCents, 'ETB', intlLocale))}</td>
+    </tbody>
+    <tfoot>
+      <tr class="subtotal-summary">
+        <td colspan="3" class="summary-label">${escapeHtml(
+          charge.withholdingRateBps > 0 ? dict.invoice.grossTotal : dict.totalLabel,
+        )}</td>
+        <td class="num">${escapeHtml(formatCents(subTotalSumCents, 'ETB', intlLocale))}</td>
+        <td class="num">${escapeHtml(formatCents(charge.vatCents, 'ETB', intlLocale))}</td>
+        <td class="num">${escapeHtml(formatCents(grossTotalCents, 'ETB', intlLocale))}</td>
       </tr>
-      ${vatRowHtml}
       ${withholdingRowHtml}
-      ${
-        charge.utilitiesTotalCents > 0
-          ? `<tr>
-              <td colspan="3" class="summary-label">${escapeHtml(dict.invoice.utilitiesTotal)}</td>
-              <td class="num">+ ${escapeHtml(formatCents(charge.utilitiesTotalCents, 'ETB', intlLocale))}</td>
-            </tr>`
-          : ''
-      }
-      <tr class="total-row">
-        <td colspan="3" class="summary-label">${escapeHtml(dict.invoice.totalPayable)}</td>
-        <td class="num">${escapeHtml(formatCents(charge.amountCents, 'ETB', intlLocale))}</td>
-      </tr>
       <tr>
-        <td colspan="3" class="summary-label">${escapeHtml(dict.invoice.paidToDate)}</td>
+        <td colspan="5" class="summary-label">${escapeHtml(dict.invoice.paidToDate)}</td>
         <td class="num">${escapeHtml(formatCents(charge.paidCents, 'ETB', intlLocale))}</td>
       </tr>
       <tr class="balance-row">
-        <td colspan="3" class="summary-label">${escapeHtml(dict.invoice.outstandingBalance)}</td>
+        <td colspan="5" class="summary-label">${escapeHtml(dict.invoice.outstandingBalance)}</td>
         <td class="num">${escapeHtml(formatCents(charge.outstandingCents, 'ETB', intlLocale))}</td>
       </tr>
-    </tbody>
+    </tfoot>
   </table>
+
+  <div class="closing">
+    <p>${escapeHtml(dict.invoice.closingNote)}</p>
+    <p><strong>${escapeHtml(dict.invoice.sincerely)}</strong><br />${escapeHtml(dict.invoice.managementOffice(charge.buildingName))}</p>
+    <div class="signatures">
+      <div class="sig-box">${escapeHtml(dict.invoice.signatureLabel)}</div>
+      <div class="sig-box">${escapeHtml(dict.invoice.receivedByLabel)}</div>
+    </div>
+  </div>
 
   <div class="footer">
     <span>${escapeHtml(dict.invoice.pageTitle(charge.leaseNumber, charge.periodMonth))}</span>
@@ -1123,7 +1235,7 @@ export class FinanceService {
 
     return {
       html,
-      defaultFileName: `invoice-${charge.leaseNumber}-${charge.periodMonth}.pdf`,
+      defaultFileName: `invoice-${charge.leaseNumber}-${charge.periodMonth}-${locale}.pdf`,
     };
   }
 

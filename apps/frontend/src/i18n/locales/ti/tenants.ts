@@ -226,6 +226,7 @@ export const tenantsTi: DeepWidenString<typeof tenantsEn> = {
     noUtilities: 'ነዚ ውዕል ዝተኣሳሰረ መገልገሊ የለን።',
   },
   drawer: {
+    backToInvoice: 'ናብ ደረሰኝ ተመለስ',
     loadingTitle: 'ዝርዝር ውዕል ይጽዕን ኣሎ...',
     loadError: 'ዝርዝር ውዕል ምጽዓን ኣይተኻእለን።',
     title: 'ውዕል {{leaseNumber}} — ዝርዝርን ታሪኽን',

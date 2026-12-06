@@ -7,7 +7,12 @@ export const RequestLocale = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): AppLanguage => {
     const request = ctx.switchToHttp().getRequest<{
       headers?: Record<string, string | string[] | undefined>;
+      query?: Record<string, unknown>;
     }>();
-    return parseAppLanguage(request.headers?.[API_HEADERS.locale]);
+    const queryLang =
+      typeof request.query?.lang === 'string' && request.query.lang.trim()
+        ? request.query.lang
+        : undefined;
+    return parseAppLanguage(queryLang ?? request.headers?.[API_HEADERS.locale]);
   },
 );

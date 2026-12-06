@@ -16,6 +16,8 @@ export interface LeaseDetailsHostProps {
   cachedLeases?: LeaseRecord[];
   canManage: boolean;
   onClose: () => void;
+  onBack?: () => void;
+  backLabel?: string;
   onChanged: () => Promise<void>;
   onPayCharge?: (charge: RentChargeRecord) => void;
 }
@@ -25,6 +27,8 @@ export function LeaseDetailsHost({
   cachedLeases,
   canManage,
   onClose,
+  onBack,
+  backLabel,
   onChanged,
   onPayCharge,
 }: LeaseDetailsHostProps) {
@@ -75,6 +79,8 @@ export function LeaseDetailsHost({
         onRetry={() => void fallbackQuery.refetch()}
         canManage={canManage}
         onClose={onClose}
+        onBack={onBack}
+        backLabel={backLabel}
         onRenew={(target) => setRenewTarget(target)}
         onEditBilling={(target) => setBillingTarget(target)}
         onExportWord={(target) => void handleExportWord(target)}

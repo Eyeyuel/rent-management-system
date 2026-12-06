@@ -87,6 +87,40 @@ export interface BackendDocumentDictionary {
   invoice: {
     pageTitle: (leaseNumber: string, periodMonth: string) => string;
     subtitle: string;
+    letterTitle: string;
+    paidLetterTitle: string;
+    dateLabel: string;
+    refLabel: string;
+    toLabel: string;
+    subjectLabel: string;
+    subjectOpen: (roomNumber: string, periodRange: string) => string;
+    subjectPaid: (roomNumber: string, periodRange: string) => string;
+    salutation: (tenantName: string) => string;
+    noticeBodyOpen: (params: {
+      buildingName: string;
+      roomNumber: string;
+      periodRange: string;
+      dueDate: string;
+    }) => string;
+    noticeBodyPaid: (params: {
+      buildingName: string;
+      roomNumber: string;
+      periodRange: string;
+    }) => string;
+    detailsLead: string;
+    colNo: string;
+    colPaymentType: string;
+    colQuantity: string;
+    colSubTotal: string;
+    colVat: string;
+    colTotal: string;
+    grossTotal: string;
+    periodFromTo: (from: string, to: string) => string;
+    closingNote: string;
+    sincerely: string;
+    managementOffice: (buildingName: string) => string;
+    signatureLabel: string;
+    receivedByLabel: string;
     dueDate: string;
     status: string;
     lineDescription: string;
@@ -493,6 +527,35 @@ const EN_DICT: BackendDocumentDictionary = {
   invoice: {
     pageTitle: (leaseNumber, periodMonth) => `Rent Invoice ${leaseNumber} (${periodMonth})`,
     subtitle: 'Itemized Monthly Rent & Utility Statement',
+    letterTitle: 'RENT PAYMENT NOTICE',
+    paidLetterTitle: 'RENT & UTILITY STATEMENT (PAID)',
+    dateLabel: 'Date',
+    refLabel: 'Ref / Lease No.',
+    toLabel: 'To',
+    subjectLabel: 'Subject',
+    subjectOpen: (roomNumber, periodRange) =>
+      `Rent & Utility Payment Notice — Space ${roomNumber} (${periodRange})`,
+    subjectPaid: (roomNumber, periodRange) =>
+      `Paid Rent & Utility Statement — Space ${roomNumber} (${periodRange})`,
+    salutation: (tenantName) => `Dear ${tenantName},`,
+    noticeBodyOpen: ({ buildingName, roomNumber, periodRange, dueDate }) =>
+      `This letter is to notify you that rent and associated charges are due for the space currently under your lease at ${buildingName}, Space/Room ${roomNumber}, covering ${periodRange} (due on ${dueDate}). Please arrange payment 5 to 10 days prior to the deadline, as stipulated in our lease contract.`,
+    noticeBodyPaid: ({ buildingName, roomNumber, periodRange }) =>
+      `This statement confirms that all rent and associated utility charges for your leased space at ${buildingName}, Space/Room ${roomNumber}, covering ${periodRange}, have been paid in full.`,
+    detailsLead: 'The details are as follows:',
+    colNo: 'No.',
+    colPaymentType: 'Payment Type',
+    colQuantity: 'Quantity / Basis',
+    colSubTotal: 'Sub-Total',
+    colVat: 'VAT',
+    colTotal: 'Total',
+    grossTotal: 'Gross Total (Incl. VAT)',
+    periodFromTo: (from, to) => `from ${from} to ${to}`,
+    closingNote: 'Thank you for your prompt attention and continued cooperation.',
+    sincerely: 'Sincerely,',
+    managementOffice: (buildingName) => `${buildingName} Property Management`,
+    signatureLabel: 'Authorized Signature & Stamp',
+    receivedByLabel: 'Received By (Tenant Signature & Date)',
     dueDate: 'Due Date',
     status: 'Charge Status',
     lineDescription: 'Description',
@@ -913,6 +976,35 @@ const AM_DICT: BackendDocumentDictionary = {
   invoice: {
     pageTitle: (leaseNumber, periodMonth) => `የኪራይ ደረሰኝ ${leaseNumber} (${periodMonth})`,
     subtitle: 'ዝርዝር የወርሃዊ ኪራይ እና የአገልግሎት ክፍያ መግለጫ',
+    letterTitle: 'የኪራይ ክፍያ ማሳሰቢያ',
+    paidLetterTitle: 'የኪራይ እና አገልግሎት ክፍያ መግለጫ (ተከፍሏል)',
+    dateLabel: 'ቀን',
+    refLabel: 'ማጣቀሻ / የውል ቁጥር',
+    toLabel: 'ለ',
+    subjectLabel: 'ጉዳዩ',
+    subjectOpen: (roomNumber, periodRange) =>
+      `የኪራይ እና የአገልግሎት ክፍያ ማሳሰቢያ — ክፍል ${roomNumber} (${periodRange})`,
+    subjectPaid: (roomNumber, periodRange) =>
+      `የተከፈለ ኪራይ እና አገልግሎት መግለጫ — ክፍል ${roomNumber} (${periodRange})`,
+    salutation: (tenantName) => `ውድ ${tenantName}፣`,
+    noticeBodyOpen: ({ buildingName, roomNumber, periodRange, dueDate }) =>
+      `ይህ ደብዳቤ በ${buildingName} ክፍል ${roomNumber} በውልዎ ስር ላለው ቦታ (${periodRange}) የኪራይ እና ተያያዥ አገልግሎቶች ክፍያ መድረሱን ለማሳወቅ የተጻፈ ነው። በኪራይ ውላችን መሠረት ክፍያውን ከመክፈያ ቀኑ (${dueDate}) ከ5 እስከ 10 ቀናት አስቀድመው እንዲፈጽሙ በትህትና እናሳስባለን።`,
+    noticeBodyPaid: ({ buildingName, roomNumber, periodRange }) =>
+      `በ${buildingName} ክፍል ${roomNumber} (${periodRange}) የነበረው የኪራይ እና የአገልግሎት ክፍያ ሙሉ በሙሉ መከፈሉን በዚህ መግለጫ እናረጋግጣለን።`,
+    detailsLead: 'ዝርዝሩ እንደሚከተለው ነው፡',
+    colNo: 'ተ.ቁ',
+    colPaymentType: 'የክፍያ አይነት',
+    colQuantity: 'ብዛት / መሠረት',
+    colSubTotal: 'ንዑስ ድምር',
+    colVat: 'ተ.እ.ታ',
+    colTotal: 'ጠቅላላ',
+    grossTotal: 'ጠቅላላ ድምር (ተ.እ.ታ ጨምሮ)',
+    periodFromTo: (from, to) => `ከ${from} እስከ ${to}`,
+    closingNote: 'ለፈጣን ትብብርዎ እና መልካም አጋርነትዎ እናመሰግናለን።',
+    sincerely: 'ከሰላምታ ጋር፣',
+    managementOffice: (buildingName) => `የ${buildingName} ንብረት አስተዳደር`,
+    signatureLabel: 'የተፈቀደ ፊርማ እና ማህተም',
+    receivedByLabel: 'የተቀባይ (የተከራይ) ፊርማ እና ቀን',
     dueDate: 'የመክፈያ ቀን',
     status: 'የክፍያ ሁኔታ',
     lineDescription: 'መግለጫ',
@@ -1314,6 +1406,35 @@ const TI_DICT: BackendDocumentDictionary = {
   invoice: {
     pageTitle: (leaseNumber, periodMonth) => `ደረሰኝ ክራይ ${leaseNumber} (${periodMonth})`,
     subtitle: 'ዝርዝር ወርሓዊ ክራይን ክፍሊት ኣገልግሎትን',
+    letterTitle: 'መዘኻኸሪ ክፍሊት ክራይ',
+    paidLetterTitle: 'መግለጺ ክፍሊት ክራይን ኣገልግሎትን (ተኸፊሉ)',
+    dateLabel: 'ዕለት',
+    refLabel: 'መወከሲ / ቁጽሪ ውዕል',
+    toLabel: 'ን',
+    subjectLabel: 'ጉዳዩ',
+    subjectOpen: (roomNumber, periodRange) =>
+      `መዘኻኸሪ ክፍሊት ክራይን ኣገልግሎትን — ክፍሊ ${roomNumber} (${periodRange})`,
+    subjectPaid: (roomNumber, periodRange) =>
+      `ዝተኸፈለ መግለጺ ክራይን ኣገልግሎትን — ክፍሊ ${roomNumber} (${periodRange})`,
+    salutation: (tenantName) => `ዝኸበርኩም ${tenantName}፣`,
+    noticeBodyOpen: ({ buildingName, roomNumber, periodRange, dueDate }) =>
+      `እዚ ደብዳቤ ኣብ ${buildingName} ክፍሊ ${roomNumber} ብውዕልኩም ንዝርከብ ቦታ (${periodRange}) ክፍሊት ክራይን ኣገልግሎትን ከምዝበጽሐ ንምሕባር እዩ። ብመሰረት ውዕልና ነቲ ክፍሊት ቅድሚ መወዳእታ ዕለት ክፍሊት (${dueDate}) ካብ 5 ክሳብ 10 መዓልታት ኣቐዲምኩም ክትፍጽሙ ብትሕትና ነዘኻኽር።`,
+    noticeBodyPaid: ({ buildingName, roomNumber, periodRange }) =>
+      `ኣብ ${buildingName} ክፍሊ ${roomNumber} (${periodRange}) ዝነበረ ክፍሊት ክራይን ኣገልግሎትን ምሉእ ብምሉእ ከምዝተኸፈለ በዚ መግለጺ ነረጋግጽ።`,
+    detailsLead: 'ዝርዝሩ ከምዚ ዝስዕብ እዩ፡',
+    colNo: 'ተ.ቁ',
+    colPaymentType: 'ዓይነት ክፍሊት',
+    colQuantity: 'ብዝሒ / መሰረት',
+    colSubTotal: 'ንኡስ ድምር',
+    colVat: 'ተ.እ.ታ',
+    colTotal: 'ጠቕላላ',
+    grossTotal: 'ጠቕላላ ድምር (ተ.እ.ታ ሓዊሱ)',
+    periodFromTo: (from, to) => `ካብ ${from} ክሳብ ${to}`,
+    closingNote: 'ንቕልጡፍ ምትሕብባርኩምን ቀጻሊ ሽርክነትኩምን ነመስግን።',
+    sincerely: 'ብሰላምታ፣',
+    managementOffice: (buildingName) => `ምምሕዳር ንብረት ${buildingName}`,
+    signatureLabel: 'ዝተፈቐደ ፊርማን ማሕተምን',
+    receivedByLabel: 'ተቐባሊ (ፊርማ ተኻራይን ዕለትን)',
     dueDate: 'መኽፈሊ ዕለት',
     status: 'ኩነታት ክፍሊት',
     lineDescription: 'መግለጺ',

@@ -16,6 +16,7 @@ import {
   type AppLanguage,
   ETHIOPIAN_BANKS,
   PAYMENT_METHODS,
+  type PaymentEntryRecord,
   type PaymentMethod,
   type RentChargeRecord,
 } from '@rent/shared-types';
@@ -37,32 +38,11 @@ import { useZodForm } from '../../hooks/useZodForm.ts';
 import { translateValidationMessage } from '../../i18n/translate-validation.ts';
 import { financeService } from '../../services/finance.service.ts';
 import { BankIcon } from './BankIcon.tsx';
+import type { PaymentDialogPreset } from './payment-preset.ts';
+
+export type { PaymentDialogPreset };
 
 type PaymentFormInput = z.input<typeof recordPaymentSchema>;
-
-export interface PaymentDialogPreset {
-  leaseId: string;
-  chargeId: string;
-  leaseNumber?: string;
-  tenantName?: string;
-  tenantBrandName?: string | null;
-  tenantTinNumber?: string | null;
-  roomNumber?: string;
-  buildingName?: string;
-  periodMonth?: string;
-  periodStartDate?: string | null;
-  periodEndDate?: string | null;
-  cycleMonths?: number;
-  dueDate?: string;
-  baseRentCents?: number;
-  utilitiesTotalCents?: number;
-  vatRateBps?: number;
-  vatCents?: number;
-  withholdingRateBps?: number;
-  withholdingCents?: number;
-  outstandingCents?: number;
-  amount?: number | string;
-}
 
 interface UnpaidInvoiceOption {
   chargeId: string;
@@ -92,7 +72,7 @@ interface RecordPaymentDialogProps {
   charges: RentChargeRecord[];
   initialPreset: PaymentDialogPreset | null;
   onClose: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (createdPayment: PaymentEntryRecord) => Promise<void> | void;
 }
 
 function formatRatePercent(bps: number): string {
@@ -379,7 +359,7 @@ export function RecordPaymentDialog({
     const supportsBank = isBankOrCheque || method === 'MOBILE_MONEY';
 
     try {
-      await financeService.recordPayment({
+      const createdPayment = await financeService.recordPayment({
         leaseId: values.leaseId,
         chargeId: values.chargeId,
         amount: values.amount,
@@ -393,7 +373,7 @@ export function RecordPaymentDialog({
       });
       showToast(t('finance:toasts.paymentSaved'), 'success');
       onClose();
-      await onSaved();
+      await onSaved(createdPayment);
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('finance:toasts.paymentError'), 'error');
     }

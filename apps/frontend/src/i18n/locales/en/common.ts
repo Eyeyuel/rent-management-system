@@ -6,6 +6,8 @@ export const commonEn = {
     close: 'Close',
     closeDialog: 'Close dialog',
     closePanel: 'Close panel',
+    back: 'Back',
+    choosePdfLanguage: 'Choose PDF Language',
     showPassword: 'Show password',
     hidePassword: 'Hide password',
     confirm: 'Confirm',

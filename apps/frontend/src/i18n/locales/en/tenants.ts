@@ -229,6 +229,7 @@ export const tenantsEn = {
     noUtilities: 'No utilities attached to this lease yet.',
   },
   drawer: {
+    backToInvoice: 'Back to Invoice',
     loadingTitle: 'Loading Lease Details...',
     loadError: 'Unable to load lease details.',
     title: 'Lease {{leaseNumber}} — Details & History',

@@ -1,7 +1,6 @@
 import AddIcon from '@mui/icons-material/Add';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
-import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import UndoIcon from '@mui/icons-material/Undo';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
@@ -36,10 +35,11 @@ import {
   type DataTableColumn,
   ErrorState,
   PageHeader,
+  PrintLanguageMenuButton,
   StatusChip,
   useToast,
 } from '../components/index.ts';
-import { ChargeDetailsDrawer } from '../features/finance/ChargeDetailsDrawer.tsx';
+import { ChargeDetailsHost } from '../features/finance/ChargeDetailsHost.tsx';
 import { BankIcon } from '../features/finance/BankIcon.tsx';
 import { FinanceKpiStrip } from '../features/finance/FinanceKpiStrip.tsx';
 import { PostAdjustmentDialog } from '../features/finance/PostAdjustmentDialog.tsx';
@@ -48,6 +48,10 @@ import {
   type PaymentDialogPreset,
   RecordPaymentDialog,
 } from '../features/finance/RecordPaymentDialog.tsx';
+import {
+  buildChargePaymentPreset,
+  buildReminderPaymentPreset,
+} from '../features/finance/payment-preset.ts';
 import { LeaseDetailsHost } from '../features/tenants/LeaseDetailsHost.tsx';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
@@ -82,49 +86,6 @@ export function FinancePage() {
 
   const initialNavState = (location.state as FinanceLocationState | null) ?? null;
 
-  const buildReminderPreset = (r: UpcomingPaymentReminderRecord): PaymentDialogPreset => ({
-    leaseId: r.leaseId,
-    chargeId: r.chargeId,
-    leaseNumber: r.leaseNumber,
-    tenantName: r.tenantName,
-    roomNumber: r.roomNumber,
-    buildingName: r.buildingName,
-    periodMonth: r.periodMonth,
-    periodStartDate: r.periodStartDate,
-    periodEndDate: r.periodEndDate,
-    cycleMonths: r.cycleMonths,
-    dueDate: r.dueDate,
-    outstandingCents: r.outstandingCents,
-    amount: r.outstandingCents / 100,
-  });
-
-  const buildChargePaymentPreset = useCallback(
-    (ch: RentChargeRecord): PaymentDialogPreset => ({
-      leaseId: ch.leaseId,
-      chargeId: ch.id,
-      leaseNumber: ch.leaseNumber,
-      tenantName: ch.tenantName,
-      tenantBrandName: ch.tenantBrandName,
-      tenantTinNumber: ch.tenantTinNumber,
-      roomNumber: ch.roomNumber,
-      buildingName: ch.buildingName,
-      periodMonth: ch.periodMonth,
-      periodStartDate: ch.periodStartDate,
-      periodEndDate: ch.periodEndDate,
-      cycleMonths: ch.cycleMonths,
-      dueDate: ch.dueDate,
-      baseRentCents: ch.baseRentCents,
-      utilitiesTotalCents: ch.utilitiesTotalCents,
-      vatRateBps: ch.vatRateBps,
-      vatCents: ch.vatCents,
-      withholdingRateBps: ch.withholdingRateBps,
-      withholdingCents: ch.withholdingCents,
-      outstandingCents: ch.outstandingCents,
-      amount: ch.outstandingCents / 100,
-    }),
-    [],
-  );
-
   const [handledLocationKey, setHandledLocationKey] = useState(location.key);
   const [tab, setTab] = useState<'charges' | 'ledger' | 'expenses'>('charges');
   const [chargeFilter, setChargeFilter] = useState<ChargeFilterKind>('all');
@@ -153,12 +114,14 @@ export function FinancePage() {
   });
   const [selectedChargeId, setSelectedChargeId] = useState<string | null>(null);
   const [selectedLeaseId, setSelectedLeaseId] = useState<string | null>(null);
+  const [returnChargeId, setReturnChargeId] = useState<string | null>(null);
+  const [confirmedPayment, setConfirmedPayment] = useState<PaymentEntryRecord | null>(null);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(() =>
     Boolean(initialNavState?.openPaymentForReminder?.chargeId),
   );
   const [paymentPreset, setPaymentPreset] = useState<PaymentDialogPreset | null>(() =>
     initialNavState?.openPaymentForReminder?.chargeId
-      ? buildReminderPreset(initialNavState.openPaymentForReminder)
+      ? buildReminderPaymentPreset(initialNavState.openPaymentForReminder)
       : null,
   );
   const [adjustmentDialogOpen, setAdjustmentDialogOpen] = useState(false);
@@ -170,7 +133,7 @@ export function FinancePage() {
     setHandledLocationKey(location.key);
     const nextState = (location.state as FinanceLocationState | null) ?? null;
     if (nextState?.openPaymentForReminder?.chargeId) {
-      setPaymentPreset(buildReminderPreset(nextState.openPaymentForReminder));
+      setPaymentPreset(buildReminderPaymentPreset(nextState.openPaymentForReminder));
       setPaymentDialogOpen(true);
     }
   }
@@ -258,9 +221,9 @@ export function FinancePage() {
   );
 
   const handlePrintInvoice = useCallback(
-    async (ch: RentChargeRecord) => {
+    async (ch: RentChargeRecord, lang: AppLanguage) => {
       try {
-        const payload = await financeService.getInvoiceHtml(ch.id);
+        const payload = await financeService.getInvoiceHtml(ch.id, lang);
         await printPdfViaDesktop(payload, showToast);
       } catch (err) {
         showToast(
@@ -273,9 +236,9 @@ export function FinancePage() {
   );
 
   const handlePrintReceipt = useCallback(
-    async (entry: PaymentEntryRecord) => {
+    async (entry: PaymentEntryRecord, lang: AppLanguage) => {
       try {
-        const payload = await financeService.getReceiptHtml(entry.id);
+        const payload = await financeService.getReceiptHtml(entry.id, lang);
         await printPdfViaDesktop(payload, showToast);
       } catch (err) {
         showToast(
@@ -406,15 +369,22 @@ export function FinancePage() {
           return (
             <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
               <Tooltip title={t('finance:tooltips.viewInvoice')}>
-                <IconButton size="small" onClick={() => setSelectedChargeId(ch.id)}>
+                <IconButton
+                  size="small"
+                  onClick={() => {
+                    setReturnChargeId(null);
+                    setConfirmedPayment(null);
+                    setSelectedChargeId(ch.id);
+                  }}
+                >
                   <VisibilityOutlinedIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
-              <Tooltip title={t('finance:tooltips.printInvoice')}>
-                <IconButton size="small" onClick={() => void handlePrintInvoice(ch)}>
-                  <PrintOutlinedIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
+              <PrintLanguageMenuButton
+                mode="icon"
+                tooltip={t('finance:tooltips.printInvoice')}
+                onSelectLanguage={(lang) => void handlePrintInvoice(ch, lang)}
+              />
               {ch.status !== 'PAID' && ch.status !== 'VOID' ? (
                 <Button
                   size="small"
@@ -433,7 +403,6 @@ export function FinancePage() {
       },
     ],
     [
-      buildChargePaymentPreset,
       dualLocale,
       endOfTodayMs,
       formatMoney,
@@ -521,11 +490,11 @@ export function FinancePage() {
           const entry = info.row.original;
           return (
             <Stack direction="row" spacing={0.5}>
-              <Tooltip title={t('finance:tooltips.printReceipt')}>
-                <IconButton size="small" onClick={() => void handlePrintReceipt(entry)}>
-                  <PrintOutlinedIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
+              <PrintLanguageMenuButton
+                mode="icon"
+                tooltip={t('finance:tooltips.printReceipt')}
+                onSelectLanguage={(lang) => void handlePrintReceipt(entry, lang)}
+              />
               {canAdjust && entry.entryType === 'PAYMENT' && !entry.isReversed ? (
                 <Tooltip title={t('finance:tooltips.postReversal')}>
                   <IconButton size="small" color="error" onClick={() => setReverseTarget(entry)}>
@@ -623,9 +592,6 @@ export function FinancePage() {
   const leases = leasesQuery.data?.items ?? [];
   const buildings = buildingsQuery.data ?? [];
   const charges = chargesQuery.data?.items ?? [];
-  const selectedCharge = selectedChargeId
-    ? (charges.find((c) => c.id === selectedChargeId) ?? null)
-    : null;
   const upcomingReminders = upcomingRemindersQuery.data ?? [];
   const hasUnpaidCharges = charges.some((c) => c.status === 'OPEN' && c.outstandingCents > 0);
 
@@ -731,8 +697,9 @@ export function FinancePage() {
                   variant="outlined"
                   label={`${r.tenantName} · ${t('finance:generate.roomLabel', { roomNumber: r.roomNumber })} · ${dayText} (${dueLabel}) · ${formatMoney(r.outstandingCents)}`}
                   onClick={() => {
-                    setPaymentPreset(buildReminderPreset(r));
-                    setPaymentDialogOpen(true);
+                    setReturnChargeId(null);
+                    setConfirmedPayment(null);
+                    setSelectedChargeId(r.chargeId);
                   }}
                 />
               );
@@ -813,17 +780,35 @@ export function FinancePage() {
           setPaymentDialogOpen(false);
           setPaymentPreset(null);
         }}
-        onSaved={refreshFinance}
+        onSaved={async (createdPayment) => {
+          if (selectedChargeId && createdPayment?.chargeId) {
+            setConfirmedPayment(createdPayment);
+            setSelectedChargeId(createdPayment.chargeId);
+          }
+          await refreshFinance();
+        }}
       />
 
-      <ChargeDetailsDrawer
-        charge={selectedCharge}
+      <ChargeDetailsHost
+        chargeId={selectedChargeId}
+        cachedCharges={charges}
         canEdit={canAdjust}
-        onClose={() => setSelectedChargeId(null)}
-        onChanged={refreshFinance}
+        confirmedPayment={confirmedPayment}
+        onClose={() => {
+          setSelectedChargeId(null);
+          setReturnChargeId(null);
+          setConfirmedPayment(null);
+        }}
+        onChanged={refreshLeaseAndFinance}
         onViewLease={(leaseId) => {
+          setReturnChargeId(selectedChargeId);
           setSelectedChargeId(null);
           setSelectedLeaseId(leaseId);
+        }}
+        onPayCharge={(ch) => {
+          setConfirmedPayment(null);
+          setPaymentPreset(buildChargePaymentPreset(ch));
+          setPaymentDialogOpen(true);
         }}
       />
 
@@ -831,9 +816,24 @@ export function FinancePage() {
         leaseId={selectedLeaseId}
         cachedLeases={leases}
         canManage={canAdjust}
-        onClose={() => setSelectedLeaseId(null)}
+        onClose={() => {
+          setSelectedLeaseId(null);
+          setReturnChargeId(null);
+          setConfirmedPayment(null);
+        }}
+        onBack={
+          returnChargeId
+            ? () => {
+                setSelectedLeaseId(null);
+                setSelectedChargeId(returnChargeId);
+                setReturnChargeId(null);
+              }
+            : undefined
+        }
+        backLabel={returnChargeId ? t('tenants:drawer.backToInvoice') : undefined}
         onChanged={refreshLeaseAndFinance}
         onPayCharge={(ch) => {
+          setConfirmedPayment(null);
           setPaymentPreset(buildChargePaymentPreset(ch));
           setPaymentDialogOpen(true);
         }}
