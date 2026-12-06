@@ -37,6 +37,9 @@ jobs:
       - name: Generate Prisma client
         run: pnpm prisma:generate
 
+      - name: Build shared workspace packages
+        run: pnpm --filter "./packages/*" build
+
       - name: Check formatting
         run: pnpm format:check
 

@@ -691,7 +691,7 @@ describe('Document Generation Reports (e2e)', () => {
     await wb.xlsx.readFile(excelDoc.filePath);
     const ws = wb.getWorksheet('Accrual Plaza');
     expect(ws).toBeDefined();
-    expect(String(ws!.getCell('K4').value)).toBe('Next Invoices');
+    expect(ws!.getCell('K4').text).toBe('Next Invoices');
     let hasSumFormula = false;
     ws!.eachRow((row) => {
       row.eachCell((cell) => {
