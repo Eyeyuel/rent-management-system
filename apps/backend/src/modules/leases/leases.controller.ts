@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -16,6 +17,7 @@ import {
   renewLeaseSchema,
   terminateLeaseSchema,
   updateLeaseBillingSchema,
+  updateLeaseLitigationSchema,
 } from '@rent/shared-validation';
 import { createZodDto } from 'nestjs-zod';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -27,6 +29,7 @@ class CreateLeaseDto extends createZodDto(createLeaseSchema) {}
 class RenewLeaseDto extends createZodDto(renewLeaseSchema) {}
 class TerminateLeaseDto extends createZodDto(terminateLeaseSchema) {}
 class UpdateLeaseBillingDto extends createZodDto(updateLeaseBillingSchema) {}
+class UpdateLeaseLitigationDto extends createZodDto(updateLeaseLitigationSchema) {}
 
 @Controller('leases')
 export class LeasesController {
@@ -59,6 +62,16 @@ export class LeasesController {
     @CurrentUser() user: AuthUserSummary,
   ): Promise<LeaseRecord> {
     return this.leasesService.updateLeaseBilling(id, body, user.id);
+  }
+
+  @Patch(':id/litigation')
+  @Roles('ADMIN', 'ACCOUNTANT')
+  updateLeaseLitigation(
+    @Param('id') id: string,
+    @Body() body: UpdateLeaseLitigationDto,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<LeaseRecord> {
+    return this.leasesService.updateLeaseLitigation(id, body, user.id);
   }
 
   @Post(':id/renew')

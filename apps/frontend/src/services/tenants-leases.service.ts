@@ -11,6 +11,7 @@ import type {
   RenewLeaseInput,
   TerminateLeaseInput,
   UpdateLeaseBillingInput,
+  UpdateLeaseLitigationInput,
   UpdateTenantInput,
   UploadTenantDocumentInput,
 } from '@rent/shared-validation';
@@ -121,6 +122,13 @@ export const tenantsLeasesService = {
   updateLeaseBilling(id: string, input: UpdateLeaseBillingInput): Promise<LeaseRecord> {
     return apiRequest<LeaseRecord>(`/leases/${id}/billing`, {
       method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateLeaseLitigation(id: string, input: UpdateLeaseLitigationInput): Promise<LeaseRecord> {
+    return apiRequest<LeaseRecord>(`/leases/${id}/litigation`, {
+      method: 'PATCH',
       body: JSON.stringify(input),
     });
   },

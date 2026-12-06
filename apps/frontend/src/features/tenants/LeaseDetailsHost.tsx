@@ -9,7 +9,9 @@ import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
 import { openLocalPathViaDesktop } from '../../utils/desktop-files.ts';
 import { LeaseBillingDialog } from './LeaseBillingDialog.tsx';
 import { LeaseDetailsDrawer } from './LeaseDetailsDrawer.tsx';
+import { LeaseLitigationDialog } from './LeaseLitigationDialog.tsx';
 import { LeaseRenewDialog } from './LeaseRenewDialog.tsx';
+import { RecordDepositDialog } from './RecordDepositDialog.tsx';
 
 export interface LeaseDetailsHostProps {
   leaseId: string | null;
@@ -36,6 +38,8 @@ export function LeaseDetailsHost({
   const { showToast } = useToast();
   const [billingTarget, setBillingTarget] = useState<LeaseRecord | null>(null);
   const [renewTarget, setRenewTarget] = useState<LeaseRecord | null>(null);
+  const [litigationTarget, setLitigationTarget] = useState<LeaseRecord | null>(null);
+  const [depositTarget, setDepositTarget] = useState<LeaseRecord | null>(null);
 
   const cachedLease = leaseId ? (cachedLeases?.find((l) => l.id === leaseId) ?? null) : null;
 
@@ -83,6 +87,8 @@ export function LeaseDetailsHost({
         backLabel={backLabel}
         onRenew={(target) => setRenewTarget(target)}
         onEditBilling={(target) => setBillingTarget(target)}
+        onManageLitigation={(target) => setLitigationTarget(target)}
+        onRecordDeposit={(target) => setDepositTarget(target)}
         onExportWord={(target) => void handleExportWord(target)}
         onPayCharge={onPayCharge}
       />
@@ -97,6 +103,18 @@ export function LeaseDetailsHost({
         lease={renewTarget}
         onClose={() => setRenewTarget(null)}
         onRenewed={onChanged}
+      />
+
+      <LeaseLitigationDialog
+        lease={litigationTarget}
+        onClose={() => setLitigationTarget(null)}
+        onSaved={onChanged}
+      />
+
+      <RecordDepositDialog
+        lease={depositTarget}
+        onClose={() => setDepositTarget(null)}
+        onSaved={onChanged}
       />
     </>
   );

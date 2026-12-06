@@ -314,7 +314,18 @@ export class ReportDataService {
             },
             orderBy: [{ periodMonth: 'asc' }, { dueDate: 'asc' }],
           },
-          payments: { select: { amountCents: true } },
+          payments: {
+            where: {
+              NOT: [
+                { entryType: 'DEPOSIT' as const },
+                {
+                  entryType: 'REVERSAL' as const,
+                  relatedEntry: { is: { entryType: 'DEPOSIT' as const } },
+                },
+              ],
+            },
+            select: { amountCents: true },
+          },
         },
         orderBy: [
           { room: { building: { code: 'asc' } } },
@@ -325,6 +336,13 @@ export class ReportDataService {
       }),
       this.prisma.paymentEntry.findMany({
         where: {
+          NOT: [
+            { entryType: 'DEPOSIT' as const },
+            {
+              entryType: 'REVERSAL' as const,
+              relatedEntry: { is: { entryType: 'DEPOSIT' as const } },
+            },
+          ],
           paidAt: { gte: fromStart, lte: toEnd },
           lease: leaseWhere,
         },
@@ -929,7 +947,18 @@ export class ReportDataService {
           include: { payments: { select: { amountCents: true } } },
           orderBy: { dueDate: 'asc' },
         },
-        payments: { select: { amountCents: true } },
+        payments: {
+          where: {
+            NOT: [
+              { entryType: 'DEPOSIT' as const },
+              {
+                entryType: 'REVERSAL' as const,
+                relatedEntry: { is: { entryType: 'DEPOSIT' as const } },
+              },
+            ],
+          },
+          select: { amountCents: true },
+        },
       },
     });
     if (!lease) {

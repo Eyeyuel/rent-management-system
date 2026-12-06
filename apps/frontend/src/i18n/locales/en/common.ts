@@ -8,6 +8,7 @@ export const commonEn = {
     closePanel: 'Close panel',
     back: 'Back',
     choosePdfLanguage: 'Choose PDF Language',
+    chooseExportLanguage: 'Choose Export Language',
     showPassword: 'Show password',
     hidePassword: 'Hide password',
     confirm: 'Confirm',

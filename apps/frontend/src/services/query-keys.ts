@@ -1,5 +1,9 @@
 import type { RoomStatus } from '@rent/shared-types';
-import type { ReportFilterInput } from '@rent/shared-validation';
+import type {
+  DetailedAccrualFilterInput,
+  ManagementReportFilterInput,
+  ReportFilterInput,
+} from '@rent/shared-validation';
 import type { QueryClient } from '@tanstack/react-query';
 
 export const queryKeys = {
@@ -37,6 +41,31 @@ export const queryKeys = {
       filters.utilityName ?? '',
       filters.leaseStatus ?? '',
     ] as const,
+  managementReports: (filters: ManagementReportFilterInput) =>
+    [
+      'reports',
+      'management',
+      filters.buildingId ?? '',
+      filters.asOfDate ?? '',
+      filters.fromDate ?? '',
+      filters.toDate ?? '',
+      filters.expectedMonth ?? '',
+      filters.bankName ?? '',
+    ] as const,
+  detailedAccrual: (filters: DetailedAccrualFilterInput) =>
+    [
+      'reports',
+      'detailed-accrual',
+      filters.asOfDate ?? '',
+      filters.buildingId ?? '',
+      filters.floor !== undefined ? String(filters.floor) : '',
+      filters.litigationScope ?? 'all',
+      filters.minDaysOverdue !== undefined ? String(filters.minDaysOverdue) : '0',
+      String(Boolean(filters.includeServiceChargeInAccrual)),
+      String(filters.capAccrualAtUnpaidTotal ?? true),
+      filters.calendarMode ?? 'ec',
+      filters.sortBy ?? 'daysOverdueDesc',
+    ] as const,
   backups: ['backups'] as const,
   users: ['users'] as const,
   auditLogs: ['audit-logs'] as const,
@@ -60,6 +89,8 @@ export async function invalidateLeasingGraph(queryClient: QueryClient): Promise<
     queryClient.invalidateQueries({ queryKey: ['lease-by-id'] }),
     queryClient.invalidateQueries({ queryKey: ['finance-charge-by-id'] }),
     queryClient.invalidateQueries({ queryKey: ['upcoming-reminders'] }),
+    queryClient.invalidateQueries({ queryKey: ['reports', 'management'] }),
+    queryClient.invalidateQueries({ queryKey: ['reports', 'detailed-accrual'] }),
     invalidatePropertyGraph(queryClient),
   ]);
 }
@@ -77,5 +108,7 @@ export async function invalidateFinanceGraph(queryClient: QueryClient): Promise<
     queryClient.invalidateQueries({ queryKey: ['lease-by-id'] }),
     queryClient.invalidateQueries({ queryKey: ['building-dashboard'] }),
     queryClient.invalidateQueries({ queryKey: ['reports-overview'] }),
+    queryClient.invalidateQueries({ queryKey: ['reports', 'management'] }),
+    queryClient.invalidateQueries({ queryKey: ['reports', 'detailed-accrual'] }),
   ]);
 }

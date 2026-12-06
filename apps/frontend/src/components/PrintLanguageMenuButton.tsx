@@ -15,7 +15,7 @@ import {
 } from '@mui/material';
 import { SUPPORTED_LANGUAGES } from '@rent/shared-config';
 import type { AppLanguage } from '@rent/shared-types';
-import { type MouseEvent, useState } from 'react';
+import { type MouseEvent, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '../stores/app-store.ts';
 
@@ -23,6 +23,8 @@ interface PrintLanguageMenuButtonProps {
   mode?: 'button' | 'icon';
   label?: string;
   tooltip?: string;
+  menuTitle?: string;
+  startIcon?: ReactNode;
   variant?: 'contained' | 'outlined' | 'text';
   color?: 'primary' | 'secondary' | 'success' | 'inherit';
   size?: 'small' | 'medium';
@@ -34,6 +36,8 @@ export function PrintLanguageMenuButton({
   mode = 'button',
   label,
   tooltip,
+  menuTitle,
+  startIcon,
   variant = 'outlined',
   color = 'primary',
   size = 'small',
@@ -71,7 +75,7 @@ export function PrintLanguageMenuButton({
               disabled={disabled}
               onClick={handleOpen}
             >
-              <PrintOutlinedIcon fontSize="small" />
+              {startIcon ?? <PrintOutlinedIcon fontSize="small" />}
             </IconButton>
           </span>
         </Tooltip>
@@ -80,7 +84,7 @@ export function PrintLanguageMenuButton({
           size={size}
           variant={variant}
           color={color}
-          startIcon={<PrintOutlinedIcon />}
+          startIcon={startIcon ?? <PrintOutlinedIcon />}
           endIcon={<ArrowDropDownIcon />}
           aria-haspopup="menu"
           aria-expanded={open}
@@ -99,7 +103,7 @@ export function PrintLanguageMenuButton({
       >
         <Box sx={{ px: 2, py: 0.75 }}>
           <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-            {t('actions.choosePdfLanguage')}
+            {menuTitle ?? t('actions.choosePdfLanguage')}
           </Typography>
         </Box>
         <Divider />

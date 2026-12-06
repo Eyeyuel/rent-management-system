@@ -10,6 +10,7 @@ export const commonTi: DeepWidenString<typeof commonEn> = {
     closePanel: 'ፓነል ዕጾ',
     back: 'ተመለስ',
     choosePdfLanguage: 'ቋንቋ PDF ምረጹ',
+    chooseExportLanguage: 'ቋንቋ ምውጻእ ምረጹ',
     showPassword: 'መሕለፊ ቃል ኣርኢ',
     hidePassword: 'መሕለፊ ቃል ሕባእ',
     confirm: 'ኣረጋግጽ',

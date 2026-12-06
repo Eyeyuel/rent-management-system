@@ -2,13 +2,25 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { BRAND_THEME_COLORS } from '@rent/shared-config';
-import type { AppLanguage, GeneratedDocumentResult } from '@rent/shared-types';
-import { formatCents, formatDualCalendarDate } from '@rent/shared-utils';
+import type {
+  AppLanguage,
+  DetailedAccrualReport,
+  GeneratedDocumentResult,
+  ManagementReportKind,
+  ManagementReportsOverview,
+} from '@rent/shared-types';
+import {
+  formatCalendarDateRange,
+  formatCents,
+  formatDualCalendarDate,
+  formatFloorShortCode,
+} from '@rent/shared-utils';
 import {
   BorderStyle,
   Document,
   HeadingLevel,
   Packer,
+  PageOrientation,
   Paragraph,
   ShadingType,
   Table,
@@ -41,8 +53,49 @@ const TABLE_BORDERS = {
   insideVertical: { style: BorderStyle.SINGLE, size: 4, color: 'E2E8F0' },
 } as const;
 
-function buildParagraphTable(headers: string[], rows: string[][]): Table {
+function buildParagraphTable(headers: string[], rows: string[][], totalsRow?: string[]): Table {
   const primaryFill = BRAND_THEME_COLORS.primaryHex.replace('#', '');
+  const bodyRows = rows.map(
+    (cells, rowIdx) =>
+      new TableRow({
+        children: cells.map(
+          (cellText) =>
+            new TableCell({
+              margins: CELL_MARGINS,
+              shading:
+                rowIdx % 2 === 1
+                  ? { fill: 'F8FAFC', type: ShadingType.CLEAR, color: 'auto' }
+                  : undefined,
+              children: [
+                new Paragraph({
+                  children: [new TextRun({ text: cellText, size: 17 })],
+                }),
+              ],
+            }),
+        ),
+      }),
+  );
+
+  const footerRows =
+    totalsRow && rows.length > 0
+      ? [
+          new TableRow({
+            children: totalsRow.map(
+              (cellText) =>
+                new TableCell({
+                  margins: CELL_MARGINS,
+                  shading: { fill: 'F1F5F9', type: ShadingType.CLEAR, color: 'auto' },
+                  children: [
+                    new Paragraph({
+                      children: [new TextRun({ text: cellText, bold: true, size: 17 })],
+                    }),
+                  ],
+                }),
+            ),
+          }),
+        ]
+      : [];
+
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     borders: TABLE_BORDERS,
@@ -65,7 +118,7 @@ function buildParagraphTable(headers: string[], rows: string[][]): Table {
                       text: header,
                       bold: true,
                       color: 'FFFFFF',
-                      size: 20,
+                      size: 18,
                     }),
                   ],
                 }),
@@ -73,26 +126,8 @@ function buildParagraphTable(headers: string[], rows: string[][]): Table {
             }),
         ),
       }),
-      ...rows.map(
-        (cells, rowIdx) =>
-          new TableRow({
-            children: cells.map(
-              (cellText) =>
-                new TableCell({
-                  margins: CELL_MARGINS,
-                  shading:
-                    rowIdx % 2 === 1
-                      ? { fill: 'F8FAFC', type: ShadingType.CLEAR, color: 'auto' }
-                      : undefined,
-                  children: [
-                    new Paragraph({
-                      children: [new TextRun({ text: cellText, size: 19 })],
-                    }),
-                  ],
-                }),
-            ),
-          }),
-      ),
+      ...bodyRows,
+      ...footerRows,
     ],
   });
 }
@@ -407,5 +442,537 @@ export class WordDocumentService {
 
     const stamp = data.generatedAt.slice(0, 10);
     return this.saveDocx(document, `overdue-notice-${data.leaseNumber}-${stamp}.docx`);
+  }
+
+  async generateManagementReportDocument(
+    kind: ManagementReportKind,
+    data: ManagementReportsOverview,
+    locale: AppLanguage = 'en',
+    generatedBy = 'Administrator',
+  ): Promise<GeneratedDocumentResult> {
+    const dict = getBackendTranslations(locale);
+    const mgmt = dict.managementReports;
+    const intlLocale = getIntlLocale(locale);
+    const fmt = (cents: number): string => formatCents(cents, 'ETB', intlLocale);
+    const fmtDual = (iso: string): string => {
+      const dual = formatDualCalendarDate(iso, locale);
+      return dual.ec ? `${dual.gc} (${dual.ec} EC)` : iso.slice(0, 10);
+    };
+
+    const selectedBuilding = data.selectedBuildingId
+      ? (data.availableBuildings.find((b) => b.id === data.selectedBuildingId)?.name ??
+        mgmt.allBuildingsScope)
+      : mgmt.allBuildingsScope;
+
+    let heading = '';
+    let subtitle = '';
+    let filePrefix = 'management-report';
+    const kpiSummary: Array<[string, string]> = [];
+    const sections: Array<{
+      title: string;
+      headers: string[];
+      rows: string[][];
+      totalsRow?: string[];
+    }> = [];
+
+    switch (kind) {
+      case 'uncollected-accrual':
+        heading = mgmt.uncollectedTitle;
+        subtitle = mgmt.uncollectedSubtitle(data.asOfDate);
+        filePrefix = `uncollected-accrual-${data.asOfDate}`;
+        kpiSummary.push(
+          [mgmt.kpis.unpaid, fmt(data.uncollected.totalUnpaidCents)],
+          [mgmt.kpis.underLitigation, fmt(data.uncollected.totalUnderLitigationCents)],
+          [mgmt.kpis.totalArrears, fmt(data.uncollected.grandTotalCents)],
+          [mgmt.kpis.overdueCases, String(data.uncollected.overdueTenantCount)],
+        );
+        for (const group of data.uncollected.buildings) {
+          sections.push({
+            title: `${group.buildingName} (${group.buildingCode})`,
+            headers: [...mgmt.uncollectedHeaders],
+            rows: group.rows.map((r, idx) => [
+              String(idx + 1),
+              r.tenantBrandName && r.tenantBrandName !== r.tenantName
+                ? `${r.tenantName} (${r.tenantBrandName})`
+                : r.tenantName,
+              r.roomNumber,
+              r.areaSqm !== null ? String(r.areaSqm) : '—',
+              r.unitPricePerSqmWithVatCents !== null ? fmt(r.unitPricePerSqmWithVatCents) : '—',
+              String(r.overdueMonths),
+              fmt(r.monthlyRentBeforeVatCents),
+              fmt(r.monthlyRentWithVatCents),
+              mgmt.daysValue(r.daysOverdue),
+              fmt(r.unpaidCents),
+              fmt(r.underLitigationCents),
+              fmt(r.totalCents),
+            ]),
+            totalsRow: [
+              dict.totalLabel,
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              fmt(group.unpaidCents),
+              fmt(group.underLitigationCents),
+              fmt(group.totalCents),
+            ],
+          });
+        }
+        break;
+
+      case 'rent-collected':
+        heading = mgmt.collectedTitle;
+        subtitle = mgmt.collectedSubtitle(data.collectedFromDate, data.collectedToDate);
+        filePrefix = `rent-collected-${data.collectedFromDate}-to-${data.collectedToDate}`;
+        kpiSummary.push(
+          [mgmt.kpis.rentCollected, fmt(data.collected.totalRentCollectedCents)],
+          [mgmt.kpis.guaranteeDeposit, fmt(data.collected.totalGuaranteeCents)],
+          [mgmt.kpis.totalCollected, fmt(data.collected.grandTotalCents)],
+          [mgmt.kpis.paymentEntries, String(data.collected.entryCount)],
+        );
+        for (const group of data.collected.buildings) {
+          sections.push({
+            title: `${group.buildingName} (${group.buildingCode})`,
+            headers: [...mgmt.collectedHeaders],
+            rows: group.rows.map((r, idx) => [
+              String(idx + 1),
+              r.tenantBrandName && r.tenantBrandName !== r.tenantName
+                ? `${r.tenantName} (${r.tenantBrandName})`
+                : r.tenantName,
+              r.roomNumber,
+              r.leaseNumber,
+              fmt(r.rentCollectedCents),
+              fmt(r.guaranteeCents),
+              fmt(r.totalCents),
+              fmtDual(r.paidAt),
+              r.bankName || (dict.statusMap[r.paymentMethod] ?? r.paymentMethod),
+              r.referenceNumber ?? r.entryNumber,
+            ]),
+            totalsRow: [
+              dict.totalLabel,
+              '',
+              '',
+              '',
+              fmt(group.rentCollectedCents),
+              fmt(group.guaranteeCents),
+              fmt(group.totalCents),
+              '',
+              '',
+              '',
+            ],
+          });
+        }
+        if (data.collected.bankBreakdown.length > 0) {
+          sections.push({
+            title: mgmt.bankSummaryTitle,
+            headers: [...mgmt.bankSummaryHeaders],
+            rows: data.collected.bankBreakdown.map((b) => [
+              dict.statusMap[b.bankName] ?? b.bankName,
+              String(b.paymentCount),
+              fmt(b.rentCollectedCents),
+              fmt(b.guaranteeCents),
+              fmt(b.totalCents),
+            ]),
+            totalsRow: [
+              dict.totalLabel,
+              String(data.collected.entryCount),
+              fmt(data.collected.totalRentCollectedCents),
+              fmt(data.collected.totalGuaranteeCents),
+              fmt(data.collected.grandTotalCents),
+            ],
+          });
+        }
+        break;
+
+      case 'expected-vs-collected':
+        heading = mgmt.expectedTitle(data.expectedMonth);
+        subtitle = mgmt.expectedSubtitle;
+        filePrefix = `expected-vs-collected-${data.expectedMonth}`;
+        kpiSummary.push(
+          [mgmt.kpis.expectedTotal, fmt(data.expected.totalExpectedCents)],
+          [mgmt.kpis.collectedAmount, fmt(data.expected.totalCollectedCents)],
+          [mgmt.kpis.remainingBalance, fmt(data.expected.totalRemainingCents)],
+          [
+            mgmt.kpis.collectionRate,
+            data.expected.collectionRatePercent !== null
+              ? `${data.expected.collectionRatePercent}%`
+              : '—',
+          ],
+        );
+        for (const group of data.expected.buildings) {
+          sections.push({
+            title: `${group.buildingName} (${group.buildingCode})`,
+            headers: [...mgmt.expectedHeaders],
+            rows: group.rows.map((r, idx) => [
+              String(idx + 1),
+              r.tenantBrandName && r.tenantBrandName !== r.tenantName
+                ? `${r.tenantName} (${r.tenantBrandName})`
+                : r.tenantName,
+              r.roomNumber,
+              r.areaSqm !== null ? String(r.areaSqm) : '—',
+              `${r.contractStartDate.slice(0, 10)} → ${r.contractEndDate.slice(0, 10)}`,
+              r.lastPaymentStartDate && r.lastPaymentEndDate
+                ? `${r.lastPaymentStartDate.slice(0, 10)} → ${r.lastPaymentEndDate.slice(0, 10)}`
+                : '—',
+              String(r.cycleMonths),
+              fmt(r.monthlyRentBeforeVatCents),
+              fmt(r.expectedTotalCents),
+              fmt(r.collectedCents),
+              fmt(r.remainingUncollectedCents),
+              r.referenceNumber ?? '—',
+            ]),
+            totalsRow: [
+              dict.totalLabel,
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              fmt(group.expectedTotalCents),
+              fmt(group.collectedCents),
+              fmt(group.remainingUncollectedCents),
+              '',
+            ],
+          });
+        }
+        break;
+    }
+
+    const bodyChildren: Array<Paragraph | Table> = [
+      new Paragraph({
+        text: heading,
+        heading: HeadingLevel.HEADING_1,
+        spacing: { after: 80 },
+      }),
+      new Paragraph({
+        children: [new TextRun({ text: subtitle, italics: true, color: '475569', size: 20 })],
+        spacing: { after: 100 },
+      }),
+      labeledLine(dict.scopeFilters.building, selectedBuilding),
+      labeledLine(dict.generatedByLabel, generatedBy),
+      labeledLine(dict.generatedAtLabel, data.generatedAt.slice(0, 10)),
+      new Paragraph({ text: '' }),
+      buildParagraphTable(
+        kpiSummary.map(([k]) => k),
+        [kpiSummary.map(([, v]) => v)],
+      ),
+    ];
+
+    for (const sec of sections) {
+      bodyChildren.push(
+        new Paragraph({
+          text: sec.title,
+          heading: HeadingLevel.HEADING_2,
+          spacing: { before: 220, after: 100 },
+        }),
+      );
+      bodyChildren.push(buildParagraphTable(sec.headers, sec.rows, sec.totalsRow));
+    }
+
+    if (sections.length === 0) {
+      bodyChildren.push(
+        new Paragraph({
+          text: dict.noRecordsFilter,
+          spacing: { before: 160, after: 160 },
+        }),
+      );
+    }
+
+    bodyChildren.push(
+      new Paragraph({ text: '' }),
+      labeledLine(dict.preparedByLabel, generatedBy),
+      labeledLine(mgmt.approvedBy, '____________________________'),
+    );
+
+    const document = new Document({
+      sections: [
+        {
+          properties: {
+            page: {
+              size: {
+                orientation: PageOrientation.LANDSCAPE,
+              },
+            },
+          },
+          children: bodyChildren,
+        },
+      ],
+    });
+
+    const timestamp = data.generatedAt.replaceAll(/[:.]/g, '-');
+    return this.saveDocx(document, `${filePrefix}-${locale}-${timestamp}.docx`);
+  }
+
+  async generateDetailedAccrualDocument(
+    data: DetailedAccrualReport,
+    locale: AppLanguage = 'en',
+    generatedBy = 'System Admin',
+  ): Promise<GeneratedDocumentResult> {
+    const dict = getBackendTranslations(locale);
+    const da = dict.detailedAccrual;
+    const intlLocale = getIntlLocale(locale);
+    const fmt = (cents: number): string => formatCents(cents, 'ETB', intlLocale);
+
+    const asOfDual = formatDualCalendarDate(data.asOfDate, locale);
+    const asOfLabelText = asOfDual.ec ? `${asOfDual.gc} (${asOfDual.ec})` : data.asOfDate;
+    const selectedBuilding = data.selectedBuildingId
+      ? data.availableBuildings.find((b) => b.id === data.selectedBuildingId)?.name
+      : undefined;
+
+    const kpiTable = buildParagraphTable(
+      [
+        da.kpis.totalAccrual,
+        da.kpis.nextInvoicesTotal,
+        da.kpis.unearnedBilled,
+        da.kpis.monthlyRentTotal,
+        da.kpis.overdueAccounts,
+      ],
+      [
+        [
+          fmt(data.totals.totalAccrualCents),
+          fmt(data.totals.totalNextInvoicesCents),
+          fmt(data.totals.totalUnearnedCents),
+          fmt(data.totals.totalPricePerMonthCents),
+          String(data.totals.rowCount),
+        ],
+      ],
+    );
+
+    const renderRangeText = (startIso: string, endIso: string): string => {
+      const r = formatCalendarDateRange(startIso, endIso, data.calendarMode);
+      return r.secondary ? `${r.primary} (${r.secondary})` : r.primary;
+    };
+
+    const bodyChildren: Array<Paragraph | Table> = [
+      new Paragraph({
+        text: selectedBuilding ?? da.allBuildingsTitle,
+        heading: HeadingLevel.HEADING_1,
+        spacing: { after: 80 },
+      }),
+      new Paragraph({
+        children: [
+          new TextRun({
+            text: da.reportUntil(asOfLabelText),
+            italics: true,
+            color: '475569',
+            size: 20,
+          }),
+        ],
+        spacing: { after: 100 },
+      }),
+      labeledLine(da.meta.building, selectedBuilding ?? dict.managementReports.allBuildingsScope),
+      labeledLine(
+        da.meta.floor,
+        data.selectedFloor !== null ? formatFloorShortCode(data.selectedFloor) : da.meta.allFloors,
+      ),
+      labeledLine(da.meta.litigation, da.meta.litigationLabels[data.litigationScope]),
+      labeledLine(da.meta.calendarMode, da.meta.calendarLabels[data.calendarMode]),
+      labeledLine(dict.generatedByLabel, generatedBy),
+      new Paragraph({ text: '' }),
+      kpiTable,
+    ];
+
+    for (const group of data.buildings) {
+      if (data.buildings.length > 1) {
+        bodyChildren.push(
+          new Paragraph({
+            text: `${group.buildingName} (${group.buildingCode})`,
+            heading: HeadingLevel.HEADING_2,
+            spacing: { before: 220, after: 100 },
+          }),
+        );
+      } else {
+        bodyChildren.push(new Paragraph({ text: '' }));
+      }
+
+      const groupHeaderRow = new TableRow({
+        tableHeader: true,
+        children: [
+          new TableCell({
+            columnSpan: 10,
+            margins: CELL_MARGINS,
+            shading: { fill: 'DCE8F6', type: ShadingType.CLEAR, color: 'auto' },
+            children: [
+              new Paragraph({
+                children: [
+                  new TextRun({
+                    text: da.accrualGroupLabel,
+                    bold: true,
+                    color: '1E3A5F',
+                    size: 17,
+                  }),
+                ],
+              }),
+            ],
+          }),
+          new TableCell({
+            columnSpan: 3,
+            margins: CELL_MARGINS,
+            shading: { fill: 'D4EEF0', type: ShadingType.CLEAR, color: 'auto' },
+            children: [
+              new Paragraph({
+                children: [
+                  new TextRun({
+                    text: da.nextInvoicesGroupLabel,
+                    bold: true,
+                    color: '0F5156',
+                    size: 17,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      });
+
+      const columnHeaderRow = new TableRow({
+        tableHeader: true,
+        children: da.headers.map(
+          (header, idx) =>
+            new TableCell({
+              margins: CELL_MARGINS,
+              shading: {
+                fill: idx >= 10 ? '9AD7DC' : 'B8D0EB',
+                type: ShadingType.CLEAR,
+                color: 'auto',
+              },
+              children: [
+                new Paragraph({
+                  children: [
+                    new TextRun({
+                      text: header,
+                      bold: true,
+                      color: idx >= 10 ? '083344' : '0F172A',
+                      size: 16,
+                    }),
+                  ],
+                }),
+              ],
+            }),
+        ),
+      });
+
+      const bodyRows = group.rows.map((row, idx) => {
+        const tenantLabel =
+          row.tenantBrandName && row.tenantBrandName !== row.tenantName
+            ? `${row.tenantName} (${row.tenantBrandName})`
+            : row.tenantName;
+        const cells = [
+          String(idx + 1),
+          tenantLabel,
+          row.roomNumber,
+          row.sqmPriceCents !== null ? fmt(row.sqmPriceCents) : '0.00',
+          row.areaSqm !== null ? row.areaSqm.toFixed(2) : '—',
+          fmt(row.pricePerMonthCents),
+          fmt(row.serviceChargeMonthlyCents),
+          renderRangeText(row.contractStartDate, row.contractEndDate),
+          da.daysSuffix(row.daysOverdue),
+          fmt(row.accrualCents),
+          String(row.nextInvoiceMonths),
+          renderRangeText(row.paymentDurationStart, row.paymentDurationEnd),
+          fmt(row.nextInvoicesTotalCents),
+        ];
+        return new TableRow({
+          children: cells.map(
+            (text, colIdx) =>
+              new TableCell({
+                margins: CELL_MARGINS,
+                shading:
+                  colIdx >= 10
+                    ? { fill: 'F0FAFB', type: ShadingType.CLEAR, color: 'auto' }
+                    : idx % 2 === 1
+                      ? { fill: 'F8FAFC', type: ShadingType.CLEAR, color: 'auto' }
+                      : undefined,
+                children: [
+                  new Paragraph({
+                    children: [new TextRun({ text, size: 15 })],
+                  }),
+                ],
+              }),
+          ),
+        });
+      });
+
+      const totalsCells = [
+        dict.totalLabel,
+        '',
+        '',
+        '',
+        group.totalAreaSqm.toFixed(2),
+        fmt(group.totalPricePerMonthCents),
+        fmt(group.totalServiceChargeCents),
+        '',
+        '',
+        fmt(group.totalAccrualCents),
+        '',
+        dict.totalLabel,
+        fmt(group.totalNextInvoicesCents),
+      ];
+      const totalsRow = new TableRow({
+        children: totalsCells.map(
+          (text, colIdx) =>
+            new TableCell({
+              margins: CELL_MARGINS,
+              shading: {
+                fill: colIdx >= 10 ? 'D4EEF0' : 'DCE8F6',
+                type: ShadingType.CLEAR,
+                color: 'auto',
+              },
+              children: [
+                new Paragraph({
+                  children: [new TextRun({ text, bold: true, size: 15 })],
+                }),
+              ],
+            }),
+        ),
+      });
+
+      bodyChildren.push(
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          borders: TABLE_BORDERS,
+          rows: [groupHeaderRow, columnHeaderRow, ...bodyRows, totalsRow],
+        }),
+      );
+    }
+
+    if (data.buildings.length === 0) {
+      bodyChildren.push(
+        new Paragraph({
+          text: dict.noRecordsFilter,
+          spacing: { before: 160, after: 160 },
+        }),
+      );
+    }
+
+    bodyChildren.push(
+      new Paragraph({ text: '' }),
+      labeledLine(dict.preparedByLabel, generatedBy),
+      labeledLine(dict.managementReports.approvedBy, '____________________________'),
+    );
+
+    const document = new Document({
+      sections: [
+        {
+          properties: {
+            page: {
+              size: {
+                orientation: PageOrientation.LANDSCAPE,
+              },
+            },
+          },
+          children: bodyChildren,
+        },
+      ],
+    });
+
+    const timestamp = data.generatedAt.replaceAll(/[:.]/g, '-');
+    return this.saveDocx(document, `detailed-accrual-${data.asOfDate}-${locale}-${timestamp}.docx`);
   }
 }

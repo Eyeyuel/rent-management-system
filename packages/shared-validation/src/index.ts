@@ -1,7 +1,11 @@
 import {
+  ACCRUAL_CALENDAR_MODES,
+  ACCRUAL_LITIGATION_SCOPES,
+  ACCRUAL_SORT_KEYS,
   CHARGE_LINE_TYPES,
   CREATABLE_ROOM_STATUSES,
   LEASE_STATUSES,
+  MANAGEMENT_REPORT_KINDS,
   NOTIFICATION_CHANNELS,
   PAYMENT_METHODS,
   ROOM_STATUSES,
@@ -316,6 +320,12 @@ export const terminateLeaseSchema = z.object({
   terminatedAt: z.string().trim().optional(),
 });
 
+export const updateLeaseLitigationSchema = z.object({
+  isUnderLitigation: z.boolean(),
+  litigationSince: optionalNullableString(40),
+  litigationNotes: optionalNullableString(500),
+});
+
 export const leaseQuerySchema = paginationQuerySchema.extend({
   status: leaseStatusSchema.optional(),
   buildingId: z.string().trim().optional(),
@@ -351,6 +361,18 @@ export const recordPaymentSchema = z.object({
   paidAt: z.string().trim().optional(),
   depositDate: optionalNullableString(40),
   reason: optionalNullableString(300),
+});
+
+export const recordDepositSchema = z.object({
+  leaseId: z.string().trim().min(1, 'Lease is required'),
+  amount: z.coerce.number().positive('Deposit amount must be greater than 0'),
+  paymentMethod: paymentMethodSchema.default('BANK_TRANSFER'),
+  bankName: optionalNullableString(120),
+  chequeNumber: optionalNullableString(80),
+  referenceNumber: optionalNullableString(100),
+  paidAt: z.string().trim().optional(),
+  depositDate: optionalNullableString(40),
+  reason: optionalNullableString(240),
 });
 
 export const reversePaymentSchema = z.object({
@@ -423,6 +445,65 @@ export const exportDomainReportSchema = reportFilterSchema.extend({
   kind: reportKindSchema,
 });
 
+export const managementReportKindSchema = z.enum(MANAGEMENT_REPORT_KINDS);
+
+export const managementReportFilterSchema = z.object({
+  buildingId: z.string().trim().optional(),
+  asOfDate: z.string().trim().optional(),
+  fromDate: z.string().trim().optional(),
+  toDate: z.string().trim().optional(),
+  expectedMonth: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/)
+    .optional(),
+  bankName: z.string().trim().optional(),
+});
+
+export const exportManagementReportSchema = managementReportFilterSchema.extend({
+  kind: managementReportKindSchema,
+});
+
+function booleanParam(defaultValue: boolean) {
+  return z.preprocess((val) => {
+    if (val === undefined || val === null || val === '') {
+      return defaultValue;
+    }
+    if (typeof val === 'boolean') {
+      return val;
+    }
+    if (typeof val === 'string') {
+      const lowered = val.trim().toLowerCase();
+      if (lowered === 'true' || lowered === '1') return true;
+      if (lowered === 'false' || lowered === '0') return false;
+    }
+    return val;
+  }, z.boolean());
+}
+
+export const detailedAccrualFilterSchema = z.object({
+  asOfDate: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().trim().optional(),
+  ),
+  buildingId: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().trim().optional(),
+  ),
+  floor: z.preprocess(
+    (val) => (val === '' || val === undefined || val === null ? undefined : val),
+    z.coerce.number().int().min(-5).max(100).optional(),
+  ),
+  litigationScope: z.enum(ACCRUAL_LITIGATION_SCOPES).default('all'),
+  minDaysOverdue: z.preprocess(
+    (val) => (val === '' || val === undefined || val === null ? 0 : val),
+    z.coerce.number().int().min(0).max(10000),
+  ),
+  includeServiceChargeInAccrual: booleanParam(false),
+  capAccrualAtUnpaidTotal: booleanParam(true),
+  calendarMode: z.enum(ACCRUAL_CALENDAR_MODES).default('ec'),
+  sortBy: z.enum(ACCRUAL_SORT_KEYS).default('daysOverdueDesc'),
+});
+
 export const leaseDocumentSchema = z.object({
   leaseId: z.string().trim().min(1, 'Lease ID is required'),
 });
@@ -467,9 +548,11 @@ export type UploadTenantDocumentInput = z.infer<typeof uploadTenantDocumentSchem
 export type CreateLeaseInput = z.infer<typeof createLeaseSchema>;
 export type RenewLeaseInput = z.infer<typeof renewLeaseSchema>;
 export type TerminateLeaseInput = z.infer<typeof terminateLeaseSchema>;
+export type UpdateLeaseLitigationInput = z.infer<typeof updateLeaseLitigationSchema>;
 export type LeaseQuery = z.infer<typeof leaseQuerySchema>;
 export type FinanceOverviewQuery = z.infer<typeof financeOverviewQuerySchema>;
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
+export type RecordDepositInput = z.infer<typeof recordDepositSchema>;
 export type ReversePaymentInput = z.infer<typeof reversePaymentSchema>;
 export type CreateAdjustmentInput = z.infer<typeof createAdjustmentSchema>;
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
@@ -478,6 +561,9 @@ export type LedgerQuery = z.infer<typeof ledgerQuerySchema>;
 export type ReportFilterInput = z.infer<typeof reportFilterSchema>;
 export type ReportKind = z.infer<typeof reportKindSchema>;
 export type ExportDomainReportInput = z.infer<typeof exportDomainReportSchema>;
+export type ManagementReportFilterInput = z.infer<typeof managementReportFilterSchema>;
+export type ExportManagementReportInput = z.infer<typeof exportManagementReportSchema>;
+export type DetailedAccrualFilterInput = z.infer<typeof detailedAccrualFilterSchema>;
 export type LeaseDocumentInput = z.infer<typeof leaseDocumentSchema>;
 export type CreateBackupInput = z.infer<typeof createBackupSchema>;
 export type RestoreBackupInput = z.infer<typeof restoreBackupSchema>;

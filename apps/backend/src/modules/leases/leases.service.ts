@@ -18,6 +18,7 @@ import type {
   RenewLeaseInput,
   TerminateLeaseInput,
   UpdateLeaseBillingInput,
+  UpdateLeaseLitigationInput,
 } from '@rent/shared-validation';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -31,7 +32,14 @@ const LEASE_RECORD_INCLUDE = {
   room: { include: { building: { select: { name: true } } } },
   tenant: { select: { fullName: true, phone: true } },
   charges: { select: { amountCents: true, status: true, dueDate: true } },
-  payments: { select: { amountCents: true } },
+  payments: {
+    select: {
+      amountCents: true,
+      entryType: true,
+      reversals: { select: { id: true } },
+      relatedEntry: { select: { entryType: true } },
+    },
+  },
   utilities: { orderBy: { createdAt: 'asc' as const } },
   renewals: {
     include: { performedBy: { select: { fullName: true, username: true } } },
@@ -68,6 +76,9 @@ export class LeasesService {
     vatEnabled: boolean;
     withholdingRateBps: number;
     status: LeaseRecord['status'];
+    isUnderLitigation: boolean;
+    litigationSince: Date | null;
+    litigationNotes: string | null;
     notes: string | null;
     terminatedAt: Date | null;
     terminationReason: string | null;
@@ -81,7 +92,12 @@ export class LeasesService {
     };
     tenant: { fullName: string; phone: string };
     charges: Array<{ amountCents: number; status: string; dueDate: Date }>;
-    payments: Array<{ amountCents: number }>;
+    payments: Array<{
+      amountCents: number;
+      entryType: string;
+      reversals: Array<{ id: string }>;
+      relatedEntry: { entryType: string } | null;
+    }>;
     utilities: Array<{
       id: string;
       leaseId: string;
@@ -121,7 +137,16 @@ export class LeasesService {
     );
     const totalChargedCents = dueOrPaidCharges.reduce((sum, c) => sum + c.amountCents, 0);
     const scheduledFutureCents = futureScheduledCharges.reduce((sum, c) => sum + c.amountCents, 0);
-    const totalPaidCents = row.payments.reduce((sum, p) => sum + p.amountCents, 0);
+    const totalPaidCents = row.payments
+      .filter(
+        (p) =>
+          p.entryType !== 'DEPOSIT' &&
+          !(p.entryType === 'REVERSAL' && p.relatedEntry?.entryType === 'DEPOSIT'),
+      )
+      .reduce((sum, p) => sum + p.amountCents, 0);
+    const depositsCollectedCents = row.payments
+      .filter((p) => p.entryType === 'DEPOSIT' && p.reversals.length === 0)
+      .reduce((sum, p) => sum + p.amountCents, 0);
     const firstRenewal = row.renewals[0];
     const renewals: LeaseRenewalRecord[] = row.renewals.map((r) => ({
       id: r.id,
@@ -156,6 +181,7 @@ export class LeasesService {
       monthlyRentCents: row.monthlyRentCents,
       initialMonthlyRentCents: firstRenewal?.previousMonthlyRentCents ?? row.monthlyRentCents,
       depositCents: row.depositCents,
+      depositsCollectedCents,
       billingDay: row.billingDay,
       paymentFrequencyMonths: row.paymentFrequencyMonths,
       vatEnabled: row.vatEnabled,
@@ -177,6 +203,9 @@ export class LeasesService {
       })),
       renewals,
       status: row.status,
+      isUnderLitigation: row.isUnderLitigation,
+      litigationSince: row.litigationSince ? row.litigationSince.toISOString() : null,
+      litigationNotes: row.litigationNotes,
       notes: row.notes,
       terminatedAt: row.terminatedAt?.toISOString() ?? null,
       terminationReason: row.terminationReason,
@@ -682,6 +711,60 @@ export class LeasesService {
             withholdingRateBps: lease.withholdingRateBps,
             utilityCount: utilityRows.length,
             recalculatedFutureChargesCount: recalculatedCount,
+          },
+        },
+        tx,
+      );
+
+      return tx.lease.findUniqueOrThrow({
+        where: { id },
+        include: LEASE_RECORD_INCLUDE,
+      });
+    });
+
+    return this.toLeaseRecord(updated);
+  }
+
+  async updateLeaseLitigation(
+    id: string,
+    input: UpdateLeaseLitigationInput,
+    actorId: string,
+  ): Promise<LeaseRecord> {
+    const existing = await this.prisma.lease.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!existing) {
+      throw new NotFoundException('Lease not found');
+    }
+
+    const litigationSince = input.isUnderLitigation
+      ? input.litigationSince
+        ? parseDateOrThrow(input.litigationSince, 'litigation date')
+        : (existing.litigationSince ?? new Date())
+      : null;
+    const litigationNotes = input.isUnderLitigation ? input.litigationNotes?.trim() || null : null;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.lease.update({
+        where: { id },
+        data: {
+          isUnderLitigation: input.isUnderLitigation,
+          litigationSince,
+          litigationNotes,
+        },
+      });
+
+      await this.auditService.record(
+        {
+          action: 'LEASE_LITIGATION_UPDATED',
+          entityType: 'Lease',
+          entityId: id,
+          performedByUserId: actorId,
+          metadata: {
+            leaseNumber: existing.leaseNumber,
+            isUnderLitigation: input.isUnderLitigation,
+            litigationSince: litigationSince ? litigationSince.toISOString() : null,
+            litigationNotes,
           },
         },
         tx,

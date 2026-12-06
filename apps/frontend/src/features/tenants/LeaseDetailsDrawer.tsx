@@ -1,5 +1,7 @@
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
+import GavelOutlinedIcon from '@mui/icons-material/GavelOutlined';
+import SavingsOutlinedIcon from '@mui/icons-material/SavingsOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import {
   Alert,
@@ -36,6 +38,8 @@ interface LeaseDetailsDrawerProps {
   onRetry?: () => void;
   onRenew: (lease: LeaseRecord) => void;
   onEditBilling: (lease: LeaseRecord) => void;
+  onManageLitigation?: (lease: LeaseRecord) => void;
+  onRecordDeposit?: (lease: LeaseRecord) => void;
   onExportWord: (lease: LeaseRecord) => void;
   onPayCharge?: (charge: RentChargeRecord) => void;
 }
@@ -52,6 +56,8 @@ export function LeaseDetailsDrawer({
   onRetry,
   onRenew,
   onEditBilling,
+  onManageLitigation,
+  onRecordDeposit,
   onExportWord,
   onPayCharge,
 }: LeaseDetailsDrawerProps) {
@@ -170,8 +176,46 @@ export function LeaseDetailsDrawer({
               {lease.tenantPhone}
             </Typography>
           </Box>
-          <StatusChip status={lease.status} />
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexShrink: 0 }}>
+            {lease.isUnderLitigation ? (
+              <Chip
+                size="small"
+                color="error"
+                variant="outlined"
+                label={t('tenants:drawer.underLitigationBadge')}
+              />
+            ) : null}
+            <StatusChip status={lease.status} />
+          </Stack>
         </Stack>
+
+        {lease.isUnderLitigation ? (
+          <Alert
+            severity="error"
+            variant="outlined"
+            action={
+              canManage && onManageLitigation ? (
+                <Button color="inherit" size="small" onClick={() => onManageLitigation(lease)}>
+                  {t('tenants:drawer.manageLitigationShort')}
+                </Button>
+              ) : undefined
+            }
+          >
+            <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+              {t('tenants:drawer.underLitigationBadge')}
+              {lease.litigationSince
+                ? ` — ${t('tenants:drawer.litigationSinceLabel', {
+                    date: formatDualInline(lease.litigationSince),
+                  })}`
+                : ''}
+            </Typography>
+            {lease.litigationNotes ? (
+              <Typography variant="body2" sx={{ mt: 0.25 }}>
+                {lease.litigationNotes}
+              </Typography>
+            ) : null}
+          </Alert>
+        ) : null}
 
         <Grid container spacing={1.5}>
           <Grid size={{ xs: 6 }}>
@@ -359,6 +403,16 @@ export function LeaseDetailsDrawer({
                 })}
               />
             ) : null}
+            {(lease.depositsCollectedCents ?? 0) > 0 ? (
+              <Chip
+                size="small"
+                color="secondary"
+                variant="outlined"
+                label={t('tenants:drawer.depositReceivedBadge', {
+                  amount: formatMoney(lease.depositsCollectedCents!),
+                })}
+              />
+            ) : null}
           </Stack>
           {enabledUtilities.length > 0 ? (
             <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', pt: 0.5 }} useFlexGap>
@@ -474,6 +528,27 @@ export function LeaseDetailsDrawer({
           >
             {t('tenants:tooltips.exportWordAgreement')}
           </Button>
+          {canManage && onRecordDeposit ? (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<SavingsOutlinedIcon />}
+              onClick={() => onRecordDeposit(lease)}
+            >
+              {t('tenants:drawer.recordDepositAction')}
+            </Button>
+          ) : null}
+          {canManage && onManageLitigation ? (
+            <Button
+              size="small"
+              variant="outlined"
+              color={lease.isUnderLitigation ? 'error' : 'warning'}
+              startIcon={<GavelOutlinedIcon />}
+              onClick={() => onManageLitigation(lease)}
+            >
+              {t('tenants:drawer.litigationAction')}
+            </Button>
+          ) : null}
           {lease.status === 'ACTIVE' ? (
             <>
               {canManage ? (

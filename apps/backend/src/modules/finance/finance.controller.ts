@@ -27,6 +27,7 @@ import {
   financeOverviewQuerySchema,
   ledgerQuerySchema,
   paginationQuerySchema,
+  recordDepositSchema,
   recordPaymentSchema,
   reversePaymentSchema,
   upcomingRemindersQuerySchema,
@@ -44,6 +45,7 @@ class LedgerQueryDto extends createZodDto(ledgerQuerySchema) {}
 class PaginationQueryDto extends createZodDto(paginationQuerySchema) {}
 class CreateChargeLineItemDto extends createZodDto(createChargeLineItemSchema) {}
 class RecordPaymentDto extends createZodDto(recordPaymentSchema) {}
+class RecordDepositDto extends createZodDto(recordDepositSchema) {}
 class ReversePaymentDto extends createZodDto(reversePaymentSchema) {}
 class CreateAdjustmentDto extends createZodDto(createAdjustmentSchema) {}
 class CreateExpenseDto extends createZodDto(createExpenseSchema) {}
@@ -114,6 +116,14 @@ export class FinanceController {
     @CurrentUser() user: AuthUserSummary,
   ): Promise<PaymentEntryRecord> {
     return this.financeService.recordPayment(body, user.id);
+  }
+
+  @Post('deposits')
+  recordDeposit(
+    @Body() body: RecordDepositDto,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<PaymentEntryRecord> {
+    return this.financeService.recordDeposit(body, user.id);
   }
 
   @Post('payments/:id/reverse')

@@ -47,6 +47,7 @@ enum LedgerEntryType {
   PAYMENT
   REVERSAL
   ADJUSTMENT
+  DEPOSIT
 }
 
 enum PaymentMethod {
@@ -246,13 +247,16 @@ model Lease {
   paymentFrequencyMonths Int         @default(1)
   vatEnabled             Boolean     @default(false)
   withholdingRateBps Int         @default(0)
-  status             LeaseStatus @default(ACTIVE)
-  notes              String?
-  terminatedAt       DateTime?
-  terminationReason  String?
-  createdAt          DateTime    @default(now())
-  updatedAt          DateTime    @updatedAt
-  deletedAt          DateTime?
+  status                 LeaseStatus @default(ACTIVE)
+  isUnderLitigation      Boolean     @default(false)
+  litigationSince        DateTime?
+  litigationNotes        String?
+  notes                  String?
+  terminatedAt           DateTime?
+  terminationReason      String?
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+  deletedAt              DateTime?
 
   room      Room                 @relation(fields: [roomId], references: [id], onDelete: Restrict)
   tenant    Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
@@ -264,6 +268,7 @@ model Lease {
   @@index([roomId])
   @@index([tenantId])
   @@index([status])
+  @@index([isUnderLitigation])
 }
 
 model LeaseRenewal {

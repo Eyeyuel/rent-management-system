@@ -1,7 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { BRAND_THEME_COLORS } from '@rent/shared-config';
-import type { AppLanguage, PdfTemplatePayload, ReportsOverview } from '@rent/shared-types';
-import { formatCents, formatDualCalendarDate, formatFloorShortCode } from '@rent/shared-utils';
+import type {
+  AppLanguage,
+  DetailedAccrualReport,
+  ManagementReportKind,
+  ManagementReportsOverview,
+  PdfTemplatePayload,
+  ReportsOverview,
+} from '@rent/shared-types';
+import {
+  formatCalendarDateRange,
+  formatCents,
+  formatDualCalendarDate,
+  formatFloorShortCode,
+} from '@rent/shared-utils';
 import type { ReportKind } from '@rent/shared-validation';
 import {
   ETHIOPIC_FONT_STACK,
@@ -798,5 +810,536 @@ export class PdfTemplateService {
         };
       }
     }
+  }
+
+  buildManagementReportHtml(
+    kind: ManagementReportKind,
+    data: ManagementReportsOverview,
+    generatedBy: string,
+    locale: AppLanguage = 'en',
+  ): PdfTemplatePayload {
+    const dict = getBackendTranslations(locale);
+    const mgmt = dict.managementReports;
+    const intlLocale = getIntlLocale(locale);
+    const fmt = (cents: number): string => formatCents(cents, 'ETB', intlLocale);
+    const fmtDual = (iso: string): string => {
+      const dual = formatDualCalendarDate(iso, locale);
+      return dual.ec ? `${dual.gc} (${dual.ec} EC)` : iso.slice(0, 10);
+    };
+
+    const selectedBuilding = data.selectedBuildingId
+      ? (data.availableBuildings.find((b) => b.id === data.selectedBuildingId)?.name ??
+        mgmt.allBuildingsScope)
+      : mgmt.allBuildingsScope;
+    const stamp = data.generatedAt.slice(0, 10);
+    const meta: Array<[string, string]> = [
+      [dict.scopeFilters.building, selectedBuilding],
+      [dict.generatedByLabel, generatedBy],
+      [dict.generatedAtLabel, stamp],
+    ];
+
+    switch (kind) {
+      case 'uncollected-accrual':
+        meta.unshift([mgmt.asOfLabel, data.asOfDate]);
+        return {
+          defaultFileName: `uncollected-accrual-${data.asOfDate}-${locale}.pdf`,
+          html: buildPrintableHtmlDocument({
+            locale,
+            orientation: 'landscape',
+            title: mgmt.uncollectedTitle,
+            subtitle: mgmt.uncollectedSubtitle(data.asOfDate),
+            meta,
+            kpis: [
+              {
+                label: mgmt.kpis.unpaid,
+                value: fmt(data.uncollected.totalUnpaidCents),
+                tone: data.uncollected.totalUnpaidCents > 0 ? 'warning' : 'neutral',
+              },
+              {
+                label: mgmt.kpis.underLitigation,
+                value: fmt(data.uncollected.totalUnderLitigationCents),
+                tone: data.uncollected.totalUnderLitigationCents > 0 ? 'warning' : 'neutral',
+              },
+              {
+                label: mgmt.kpis.totalArrears,
+                value: fmt(data.uncollected.grandTotalCents),
+                tone: data.uncollected.grandTotalCents > 0 ? 'warning' : 'positive',
+              },
+              {
+                label: mgmt.kpis.overdueCases,
+                value: String(data.uncollected.overdueTenantCount),
+              },
+            ],
+            sections:
+              data.uncollected.buildings.length > 0
+                ? data.uncollected.buildings.map((group) => ({
+                    heading: `${group.buildingName} (${group.buildingCode})`,
+                    headers: [...mgmt.uncollectedHeaders],
+                    rows: group.rows.map((r, idx) => [
+                      String(idx + 1),
+                      r.tenantBrandName && r.tenantBrandName !== r.tenantName
+                        ? `${r.tenantName} (${r.tenantBrandName})`
+                        : r.tenantName,
+                      r.roomNumber,
+                      r.areaSqm !== null ? String(r.areaSqm) : '—',
+                      r.unitPricePerSqmWithVatCents !== null
+                        ? fmt(r.unitPricePerSqmWithVatCents)
+                        : '—',
+                      String(r.overdueMonths),
+                      fmt(r.monthlyRentBeforeVatCents),
+                      fmt(r.monthlyRentWithVatCents),
+                      mgmt.daysValue(r.daysOverdue),
+                      fmt(r.unpaidCents),
+                      fmt(r.underLitigationCents),
+                      fmt(r.totalCents),
+                    ]),
+                    totalsRow: [
+                      dict.totalLabel,
+                      '',
+                      '',
+                      '',
+                      '',
+                      '',
+                      '',
+                      '',
+                      '',
+                      fmt(group.unpaidCents),
+                      fmt(group.underLitigationCents),
+                      fmt(group.totalCents),
+                    ],
+                    numericColumns: [0, 3, 4, 5, 6, 7, 9, 10, 11],
+                  }))
+                : [
+                    {
+                      headers: [...mgmt.uncollectedHeaders],
+                      rows: [],
+                    },
+                  ],
+          }),
+        };
+
+      case 'rent-collected': {
+        meta.unshift([
+          mgmt.collectionWindowLabel,
+          `${data.collectedFromDate} → ${data.collectedToDate}`,
+        ]);
+        const sections: PdfTableSection[] =
+          data.collected.buildings.length > 0
+            ? data.collected.buildings.map((group) => ({
+                heading: `${group.buildingName} (${group.buildingCode})`,
+                headers: [...mgmt.collectedHeaders],
+                rows: group.rows.map((r, idx) => [
+                  String(idx + 1),
+                  r.tenantBrandName && r.tenantBrandName !== r.tenantName
+                    ? `${r.tenantName} (${r.tenantBrandName})`
+                    : r.tenantName,
+                  r.roomNumber,
+                  r.leaseNumber,
+                  fmt(r.rentCollectedCents),
+                  fmt(r.guaranteeCents),
+                  fmt(r.totalCents),
+                  fmtDual(r.paidAt),
+                  r.bankName || (dict.statusMap[r.paymentMethod] ?? r.paymentMethod),
+                  r.referenceNumber ?? r.entryNumber,
+                ]),
+                totalsRow: [
+                  dict.totalLabel,
+                  '',
+                  '',
+                  '',
+                  fmt(group.rentCollectedCents),
+                  fmt(group.guaranteeCents),
+                  fmt(group.totalCents),
+                  '',
+                  '',
+                  '',
+                ],
+                numericColumns: [0, 4, 5, 6],
+              }))
+            : [{ headers: [...mgmt.collectedHeaders], rows: [] }];
+
+        if (data.collected.bankBreakdown.length > 0) {
+          sections.push({
+            heading: mgmt.bankSummaryTitle,
+            headers: [...mgmt.bankSummaryHeaders],
+            rows: data.collected.bankBreakdown.map((b) => [
+              dict.statusMap[b.bankName] ?? b.bankName,
+              String(b.paymentCount),
+              fmt(b.rentCollectedCents),
+              fmt(b.guaranteeCents),
+              fmt(b.totalCents),
+            ]),
+            totalsRow: [
+              dict.totalLabel,
+              String(data.collected.entryCount),
+              fmt(data.collected.totalRentCollectedCents),
+              fmt(data.collected.totalGuaranteeCents),
+              fmt(data.collected.grandTotalCents),
+            ],
+            numericColumns: [1, 2, 3, 4],
+          });
+        }
+
+        return {
+          defaultFileName: `rent-collected-${data.collectedFromDate}-to-${data.collectedToDate}-${locale}.pdf`,
+          html: buildPrintableHtmlDocument({
+            locale,
+            orientation: 'landscape',
+            title: mgmt.collectedTitle,
+            subtitle: mgmt.collectedSubtitle(data.collectedFromDate, data.collectedToDate),
+            meta,
+            kpis: [
+              {
+                label: mgmt.kpis.rentCollected,
+                value: fmt(data.collected.totalRentCollectedCents),
+                tone: 'positive',
+              },
+              {
+                label: mgmt.kpis.guaranteeDeposit,
+                value: fmt(data.collected.totalGuaranteeCents),
+                tone: 'neutral',
+              },
+              {
+                label: mgmt.kpis.totalCollected,
+                value: fmt(data.collected.grandTotalCents),
+                tone: 'positive',
+              },
+              {
+                label: mgmt.kpis.paymentEntries,
+                value: String(data.collected.entryCount),
+              },
+            ],
+            sections,
+          }),
+        };
+      }
+
+      case 'expected-vs-collected':
+        meta.unshift([mgmt.targetMonthLabel, data.expectedMonth]);
+        return {
+          defaultFileName: `expected-vs-collected-${data.expectedMonth}-${locale}.pdf`,
+          html: buildPrintableHtmlDocument({
+            locale,
+            orientation: 'landscape',
+            title: mgmt.expectedTitle(data.expectedMonth),
+            subtitle: mgmt.expectedSubtitle,
+            meta,
+            kpis: [
+              {
+                label: mgmt.kpis.expectedTotal,
+                value: fmt(data.expected.totalExpectedCents),
+              },
+              {
+                label: mgmt.kpis.collectedAmount,
+                value: fmt(data.expected.totalCollectedCents),
+                tone: 'positive',
+              },
+              {
+                label: mgmt.kpis.remainingBalance,
+                value: fmt(data.expected.totalRemainingCents),
+                tone: data.expected.totalRemainingCents > 0 ? 'warning' : 'positive',
+              },
+              {
+                label: mgmt.kpis.collectionRate,
+                value:
+                  data.expected.collectionRatePercent !== null
+                    ? `${data.expected.collectionRatePercent}%`
+                    : '—',
+                tone: 'positive',
+              },
+            ],
+            sections:
+              data.expected.buildings.length > 0
+                ? data.expected.buildings.map((group) => ({
+                    heading: `${group.buildingName} (${group.buildingCode})`,
+                    headers: [...mgmt.expectedHeaders],
+                    rows: group.rows.map((r, idx) => [
+                      String(idx + 1),
+                      r.tenantBrandName && r.tenantBrandName !== r.tenantName
+                        ? `${r.tenantName} (${r.tenantBrandName})`
+                        : r.tenantName,
+                      r.roomNumber,
+                      r.areaSqm !== null ? String(r.areaSqm) : '—',
+                      `${r.contractStartDate.slice(0, 10)} → ${r.contractEndDate.slice(0, 10)}`,
+                      r.lastPaymentStartDate && r.lastPaymentEndDate
+                        ? `${r.lastPaymentStartDate.slice(0, 10)} → ${r.lastPaymentEndDate.slice(0, 10)}`
+                        : '—',
+                      String(r.cycleMonths),
+                      fmt(r.monthlyRentBeforeVatCents),
+                      fmt(r.expectedTotalCents),
+                      fmt(r.collectedCents),
+                      fmt(r.remainingUncollectedCents),
+                      r.referenceNumber ?? '—',
+                    ]),
+                    totalsRow: [
+                      dict.totalLabel,
+                      '',
+                      '',
+                      '',
+                      '',
+                      '',
+                      '',
+                      '',
+                      fmt(group.expectedTotalCents),
+                      fmt(group.collectedCents),
+                      fmt(group.remainingUncollectedCents),
+                      '',
+                    ],
+                    numericColumns: [0, 3, 6, 7, 8, 9, 10],
+                  }))
+                : [{ headers: [...mgmt.expectedHeaders], rows: [] }],
+          }),
+        };
+    }
+  }
+
+  buildDetailedAccrualHtml(
+    data: DetailedAccrualReport,
+    locale: AppLanguage = 'en',
+    generatedBy?: string,
+  ): PdfTemplatePayload {
+    const dict = getBackendTranslations(locale);
+    const da = dict.detailedAccrual;
+    const intlLocale = getIntlLocale(locale);
+    const fmt = (cents: number): string => formatCents(cents, 'ETB', intlLocale);
+
+    const asOfDual = formatDualCalendarDate(data.asOfDate, locale);
+    const asOfLabelText = asOfDual.ec ? `${asOfDual.gc} (${asOfDual.ec})` : data.asOfDate;
+
+    const selectedBuilding = data.selectedBuildingId
+      ? data.availableBuildings.find((b) => b.id === data.selectedBuildingId)
+      : undefined;
+    const title = selectedBuilding ? selectedBuilding.name : da.allBuildingsTitle;
+    const subtitle = da.reportUntil(asOfLabelText);
+
+    const metaPairs: Array<[string, string]> = [
+      [
+        da.meta.building,
+        selectedBuilding ? selectedBuilding.name : dict.managementReports.allBuildingsScope,
+      ],
+      [
+        da.meta.floor,
+        data.selectedFloor !== null ? formatFloorShortCode(data.selectedFloor) : da.meta.allFloors,
+      ],
+      [da.meta.litigation, da.meta.litigationLabels[data.litigationScope]],
+      [da.meta.calendarMode, da.meta.calendarLabels[data.calendarMode]],
+      [
+        da.meta.serviceChargeInAccrual,
+        data.includeServiceChargeInAccrual ? da.meta.yes : da.meta.no,
+      ],
+      [da.meta.capAtUnpaid, data.capAccrualAtUnpaidTotal ? da.meta.yes : da.meta.no],
+    ];
+    if (data.minDaysOverdue > 0) {
+      metaPairs.push([da.meta.minDaysOverdue, da.daysSuffix(data.minDaysOverdue)]);
+    }
+    if (generatedBy) {
+      metaPairs.push([dict.generatedByLabel, generatedBy]);
+    }
+
+    const metaHtml = metaPairs
+      .map(
+        ([k, v]) => `<div><span class="meta-label">${escapeHtml(k)}:</span> ${escapeHtml(v)}</div>`,
+      )
+      .join('\n');
+
+    const kpisHtml = `<div class="kpi-strip">
+      <div class="kpi-card tone-warning"><div class="kpi-label">${escapeHtml(da.kpis.totalAccrual)}</div><div class="kpi-value">${escapeHtml(fmt(data.totals.totalAccrualCents))}</div></div>
+      <div class="kpi-card tone-neutral"><div class="kpi-label">${escapeHtml(da.kpis.nextInvoicesTotal)}</div><div class="kpi-value">${escapeHtml(fmt(data.totals.totalNextInvoicesCents))}</div></div>
+      <div class="kpi-card tone-neutral"><div class="kpi-label">${escapeHtml(da.kpis.unearnedBilled)}</div><div class="kpi-value">${escapeHtml(fmt(data.totals.totalUnearnedCents))}</div></div>
+      <div class="kpi-card tone-positive"><div class="kpi-label">${escapeHtml(da.kpis.monthlyRentTotal)}</div><div class="kpi-value">${escapeHtml(fmt(data.totals.totalPricePerMonthCents))}</div></div>
+      <div class="kpi-card tone-positive"><div class="kpi-label">${escapeHtml(da.kpis.overdueAccounts)}</div><div class="kpi-value">${escapeHtml(String(data.totals.rowCount))}</div></div>
+    </div>`;
+
+    const numericCols = new Set([0, 3, 4, 5, 6, 8, 9, 10, 12]);
+    const renderRange = (startIso: string, endIso: string): string => {
+      const r = formatCalendarDateRange(startIso, endIso, data.calendarMode);
+      return r.secondary
+        ? `${escapeHtml(r.primary)}<div class="sub-date">${escapeHtml(r.secondary)}</div>`
+        : escapeHtml(r.primary);
+    };
+
+    const buildingGroups =
+      data.buildings.length > 0
+        ? data.buildings
+        : [
+            {
+              buildingId: 'empty',
+              buildingName: selectedBuilding?.name ?? da.allBuildingsTitle,
+              buildingCode: selectedBuilding?.code ?? '',
+              rows: [],
+              rowCount: 0,
+              litigationCount: 0,
+              totalAreaSqm: 0,
+              totalPricePerMonthCents: 0,
+              totalServiceChargeCents: 0,
+              totalAccrualCents: 0,
+              totalNextInvoicesCents: 0,
+              totalUnearnedCents: 0,
+            },
+          ];
+
+    const sectionsHtml = buildingGroups
+      .map((group) => {
+        const headingHtml =
+          data.buildings.length > 1
+            ? `<h2 class="section-heading">${escapeHtml(group.buildingName)} (${escapeHtml(group.buildingCode)})</h2>`
+            : '';
+
+        const headerColsHtml = da.headers
+          .map((h, idx) => {
+            const sideClass = idx >= 10 ? 'th-next' : 'th-accrual';
+            const numClass = numericCols.has(idx) ? ' num' : '';
+            return `<th class="${sideClass}${numClass}">${escapeHtml(h)}</th>`;
+          })
+          .join('');
+
+        const bodyHtml =
+          group.rows.length > 0
+            ? group.rows
+                .map((row, idx) => {
+                  const tenantLabel =
+                    row.tenantBrandName && row.tenantBrandName !== row.tenantName
+                      ? `${row.tenantName} (${row.tenantBrandName})`
+                      : row.tenantName;
+                  const litChip = row.isUnderLitigation
+                    ? ` <span class="lit-tag">${escapeHtml(dict.managementReports.kpis.underLitigation)}</span>`
+                    : '';
+                  const cells: Array<{ html: string; colIdx: number }> = [
+                    { html: escapeHtml(String(idx + 1)), colIdx: 0 },
+                    { html: `${escapeHtml(tenantLabel)}${litChip}`, colIdx: 1 },
+                    { html: escapeHtml(row.roomNumber), colIdx: 2 },
+                    {
+                      html: escapeHtml(
+                        row.sqmPriceCents !== null ? fmt(row.sqmPriceCents) : '0.00',
+                      ),
+                      colIdx: 3,
+                    },
+                    {
+                      html: escapeHtml(row.areaSqm !== null ? row.areaSqm.toFixed(2) : '—'),
+                      colIdx: 4,
+                    },
+                    { html: escapeHtml(fmt(row.pricePerMonthCents)), colIdx: 5 },
+                    { html: escapeHtml(fmt(row.serviceChargeMonthlyCents)), colIdx: 6 },
+                    { html: renderRange(row.contractStartDate, row.contractEndDate), colIdx: 7 },
+                    { html: escapeHtml(da.daysSuffix(row.daysOverdue)), colIdx: 8 },
+                    { html: `<strong>${escapeHtml(fmt(row.accrualCents))}</strong>`, colIdx: 9 },
+                    { html: escapeHtml(String(row.nextInvoiceMonths)), colIdx: 10 },
+                    {
+                      html: renderRange(row.paymentDurationStart, row.paymentDurationEnd),
+                      colIdx: 11,
+                    },
+                    {
+                      html: `<strong>${escapeHtml(fmt(row.nextInvoicesTotalCents))}</strong>`,
+                      colIdx: 12,
+                    },
+                  ];
+                  return `<tr>${cells
+                    .map((c) => {
+                      const cls = [
+                        numericCols.has(c.colIdx) ? 'num' : '',
+                        c.colIdx >= 10 ? 'td-next' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ');
+                      return `<td${cls ? ` class="${cls}"` : ''}>${c.html}</td>`;
+                    })
+                    .join('')}</tr>`;
+                })
+                .join('\n')
+            : `<tr><td colspan="13" class="empty">${escapeHtml(dict.noRecordsFilter)}</td></tr>`;
+
+        const footHtml =
+          group.rows.length > 0
+            ? `<tfoot><tr>
+                <td colspan="2" class="tf-accrual">${escapeHtml(dict.totalLabel)}</td>
+                <td class="tf-accrual"></td>
+                <td class="tf-accrual"></td>
+                <td class="tf-accrual num">${escapeHtml(group.totalAreaSqm.toFixed(2))}</td>
+                <td class="tf-accrual num">${escapeHtml(fmt(group.totalPricePerMonthCents))}</td>
+                <td class="tf-accrual num">${escapeHtml(fmt(group.totalServiceChargeCents))}</td>
+                <td class="tf-accrual"></td>
+                <td class="tf-accrual"></td>
+                <td class="tf-accrual num">${escapeHtml(fmt(group.totalAccrualCents))}</td>
+                <td class="tf-next"></td>
+                <td class="tf-next num">${escapeHtml(dict.totalLabel)}</td>
+                <td class="tf-next num">${escapeHtml(fmt(group.totalNextInvoicesCents))}</td>
+              </tr></tfoot>`
+            : '';
+
+        return `${headingHtml}<table>
+          <thead>
+            <tr>
+              <th colspan="10" class="grp-accrual">${escapeHtml(da.accrualGroupLabel)}</th>
+              <th colspan="3" class="grp-next">${escapeHtml(da.nextInvoicesGroupLabel)}</th>
+            </tr>
+            <tr>${headerColsHtml}</tr>
+          </thead>
+          <tbody>${bodyHtml}</tbody>
+          ${footHtml}
+        </table>`;
+      })
+      .join('\n');
+
+    const html = `<!DOCTYPE html>
+<html lang="${escapeHtml(locale)}">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(title)} — ${escapeHtml(subtitle)}</title>
+  <style>
+    @page { size: A4 landscape; margin: 10mm 9mm; }
+    * { box-sizing: border-box; }
+    body { font-family: ${ETHIOPIC_FONT_STACK}; color: ${BRAND_THEME_COLORS.textHex}; margin: 0; font-size: 9px; line-height: 1.35; }
+    .header { border-bottom: 2px solid #1E3A5F; padding-bottom: 6px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+    .header h1 { margin: 0 0 2px 0; font-size: 16px; color: #0F172A; }
+    .header .subtitle { color: #334155; font-size: 10.5px; font-weight: 600; }
+    .formula-note { font-size: 8.5px; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
+    .meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px 12px; margin-bottom: 8px; background: #F8FAFC; border: 1px solid ${BRAND_THEME_COLORS.borderLightHex}; border-radius: 4px; padding: 6px 8px; font-size: 8.5px; }
+    .meta-label { font-weight: 600; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
+    .kpi-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 10px; }
+    .kpi-card { border: 1px solid ${BRAND_THEME_COLORS.borderHex}; border-radius: 4px; padding: 5px 8px; background: ${BRAND_THEME_COLORS.whiteHex}; }
+    .kpi-card.tone-positive { border-left: 3px solid ${BRAND_THEME_COLORS.secondaryHex}; }
+    .kpi-card.tone-warning { border-left: 3px solid #D97706; }
+    .kpi-card.tone-neutral { border-left: 3px solid #0E7490; }
+    .kpi-label { font-size: 8px; color: ${BRAND_THEME_COLORS.mutedTextHex}; text-transform: uppercase; letter-spacing: 0.03em; }
+    .kpi-value { font-size: 12px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .section-heading { font-size: 11px; color: #1E3A5F; margin: 12px 0 4px 0; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; }
+    th, td { border: 1px solid #CBD5E1; padding: 4px 5px; text-align: left; vertical-align: middle; }
+    th.grp-accrual { background: #DCE8F6; color: #1E3A5F; font-size: 9px; text-align: left; font-weight: 700; }
+    th.grp-next { background: #D4EEF0; color: #0F5156; font-size: 9px; text-align: center; font-weight: 700; }
+    th.th-accrual { background: #B8D0EB; color: #0F172A; font-size: 8.5px; font-weight: 700; }
+    th.th-next { background: #9AD7DC; color: #083344; font-size: 8.5px; font-weight: 700; }
+    tbody tr:nth-child(even) { background: #F8FAFC; }
+    td.td-next { background: rgba(212, 238, 240, 0.22); }
+    tfoot td.tf-accrual { background: #DCE8F6; color: #0F172A; font-weight: 700; border-top: 2px solid #64748B; }
+    tfoot td.tf-next { background: #D4EEF0; color: #083344; font-weight: 700; border-top: 2px solid #0E7490; }
+    td.empty { text-align: center; color: ${BRAND_THEME_COLORS.mutedTextHex}; padding: 12px; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .sub-date { font-size: 7.5px; color: #475569; margin-top: 1px; }
+    .lit-tag { display: inline-block; font-size: 7.5px; padding: 1px 4px; border-radius: 3px; background: #FEE2E2; color: #991B1B; font-weight: 600; margin-left: 3px; }
+    .footer { margin-top: 8px; font-size: 8.5px; color: ${BRAND_THEME_COLORS.subtleTextHex}; text-align: right; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>${escapeHtml(title)}</h1>
+      <div class="subtitle">${escapeHtml(subtitle)}</div>
+    </div>
+    <div class="formula-note">${escapeHtml(da.meta.formulaNote)}</div>
+  </div>
+  <div class="meta">${metaHtml}</div>
+  ${kpisHtml}
+  ${sectionsHtml}
+  <div class="footer">${escapeHtml(dict.printedOfflineFooter)}</div>
+</body>
+</html>`;
+
+    return {
+      html,
+      defaultFileName: `detailed-accrual-${data.asOfDate}-${locale}.pdf`,
+    };
   }
 }

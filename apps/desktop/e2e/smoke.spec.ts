@@ -100,6 +100,19 @@ test.describe('Packaged Electron Desktop Smoke & Upgrade Verification', () => {
     await window.locator('#setup-password').fill('StrongPassword123');
     await window.getByRole('button', { name: /Create Admin Account/i }).click();
 
+    await expect(
+      window.getByRole('heading', { level: 1, name: /Add Your First Building/i }),
+    ).toBeVisible();
+    await window.getByLabel(/Building Name/i).fill('Smoke Tower');
+    await window.getByLabel(/Building Code/i).fill('SMK-1');
+    await window.getByLabel(/Address/i).fill('Bole, Addis Ababa');
+    await window.getByRole('button', { name: /Save & Continue/i }).click();
+
+    const settingsNav = window.getByRole('link', { name: /Backups & Settings/i });
+    await expect(settingsNav).toBeVisible();
+    await settingsNav.click();
+    await window.getByRole('tab', { name: /System Status/i }).click();
+
     await expect(window.getByRole('heading', { level: 1, name: 'System Status' })).toBeVisible();
     await expect(window.getByText('API: OK')).toBeVisible();
     await expect(window.getByText('DB: connected')).toBeVisible();
@@ -157,7 +170,7 @@ test.describe('Packaged Electron Desktop Smoke & Upgrade Verification', () => {
     const v2PrismaDir = path.join(userDataRoot, 'v2-prisma');
 
     fs.cpSync(path.join(resourcesPath, 'prisma'), v2PrismaDir, { recursive: true });
-    const v2MigrationDir = path.join(v2PrismaDir, 'migrations', '20261201000000_v2_upgrade_test');
+    const v2MigrationDir = path.join(v2PrismaDir, 'migrations', '20270101000000_v2_upgrade_test');
     fs.mkdirSync(v2MigrationDir, { recursive: true });
     fs.writeFileSync(
       path.join(v2MigrationDir, 'migration.sql'),
@@ -210,6 +223,11 @@ test.describe('Packaged Electron Desktop Smoke & Upgrade Verification', () => {
     await window.locator('#login-username').fill('admin');
     await window.locator('#login-password').fill('StrongPassword123');
     await window.getByRole('button', { name: /Sign In/i }).click();
+
+    const settingsNavAfterLogin = window.getByRole('link', { name: /Backups & Settings/i });
+    await expect(settingsNavAfterLogin).toBeVisible();
+    await settingsNavAfterLogin.click();
+    await window.getByRole('tab', { name: /System Status/i }).click();
 
     await expect(window.getByRole('heading', { level: 1, name: 'System Status' })).toBeVisible();
     await expect(window.getByText('API: OK')).toBeVisible();

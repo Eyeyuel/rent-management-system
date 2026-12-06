@@ -10,6 +10,7 @@ export const commonAm: DeepWidenString<typeof commonEn> = {
     closePanel: 'ፓነሉን ዝጋ',
     back: 'ተመለስ',
     choosePdfLanguage: 'የPDF ቋንቋ ይምረጡ',
+    chooseExportLanguage: 'የውጪ መላኪያ ቋንቋ ይምረጡ',
     showPassword: 'የይለፍ ቃል አሳይ',
     hidePassword: 'የይለፍ ቃል ደብቅ',
     confirm: 'አረጋግጥ',

@@ -18,7 +18,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import type { LeaseRecord, LeaseStatus, TenantRecord } from '@rent/shared-types';
+import type { LeaseRecord, TenantRecord } from '@rent/shared-types';
 import { formatDualCalendarDate } from '@rent/shared-utils';
 import { terminateLeaseSchema } from '@rent/shared-validation';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -37,7 +37,9 @@ import {
 import { LeaseBillingDialog } from '../features/tenants/LeaseBillingDialog.tsx';
 import { LeaseDetailsDrawer } from '../features/tenants/LeaseDetailsDrawer.tsx';
 import { LeaseFormDialog } from '../features/tenants/LeaseFormDialog.tsx';
+import { LeaseLitigationDialog } from '../features/tenants/LeaseLitigationDialog.tsx';
 import { LeaseRenewDialog } from '../features/tenants/LeaseRenewDialog.tsx';
+import { RecordDepositDialog } from '../features/tenants/RecordDepositDialog.tsx';
 import { TenantDocumentsDialog } from '../features/tenants/TenantDocumentsDialog.tsx';
 import { TenantFormDialog } from '../features/tenants/TenantFormDialog.tsx';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
@@ -72,6 +74,8 @@ export function TenantsLeasesPage() {
   const [billingTarget, setBillingTarget] = useState<LeaseRecord | null>(null);
   const [renewTarget, setRenewTarget] = useState<LeaseRecord | null>(null);
   const [terminateTarget, setTerminateTarget] = useState<LeaseRecord | null>(null);
+  const [litigationTarget, setLitigationTarget] = useState<LeaseRecord | null>(null);
+  const [depositTarget, setDepositTarget] = useState<LeaseRecord | null>(null);
   const [deleteTenantTarget, setDeleteTenantTarget] = useState<TenantRecord | null>(null);
   const [detailsLeaseId, setDetailsLeaseId] = useState<string | null>(null);
 
@@ -381,7 +385,27 @@ export function TenantsLeasesPage() {
       {
         accessorKey: 'status',
         header: t('tenants:columns.status'),
-        cell: (i) => <StatusChip status={i.getValue<LeaseStatus>()} />,
+        cell: (i) => {
+          const leaseRow = i.row.original;
+          return (
+            <Stack
+              direction="row"
+              spacing={0.5}
+              sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+              useFlexGap
+            >
+              <StatusChip status={leaseRow.status} />
+              {leaseRow.isUnderLitigation ? (
+                <Chip
+                  size="small"
+                  color="error"
+                  variant="outlined"
+                  label={t('tenants:drawer.underLitigationBadge')}
+                />
+              ) : null}
+            </Stack>
+          );
+        },
       },
       {
         id: 'actions',
@@ -580,7 +604,21 @@ export function TenantsLeasesPage() {
         onClose={() => setDetailsLeaseId(null)}
         onRenew={(target) => setRenewTarget(target)}
         onEditBilling={(target) => setBillingTarget(target)}
+        onManageLitigation={(target) => setLitigationTarget(target)}
+        onRecordDeposit={(target) => setDepositTarget(target)}
         onExportWord={(target) => void handleWordAgreement(target)}
+      />
+
+      <LeaseLitigationDialog
+        lease={litigationTarget}
+        onClose={() => setLitigationTarget(null)}
+        onSaved={refreshLeasing}
+      />
+
+      <RecordDepositDialog
+        lease={depositTarget}
+        onClose={() => setDepositTarget(null)}
+        onSaved={refreshLeasing}
       />
 
       <ConfirmReasonDialog

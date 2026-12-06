@@ -629,6 +629,13 @@ export class BuildingsService {
       }),
       this.prisma.paymentEntry.findMany({
         where: {
+          NOT: [
+            { entryType: 'DEPOSIT' as const },
+            {
+              entryType: 'REVERSAL' as const,
+              relatedEntry: { is: { entryType: 'DEPOSIT' as const } },
+            },
+          ],
           lease: { deletedAt: null, room: { buildingId } },
         },
         select: { amountCents: true, paidAt: true },

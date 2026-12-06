@@ -395,6 +395,128 @@ export interface BackendDocumentDictionary {
     overdueSummaryLabel: string;
     issuedBy: string;
   };
+  managementReports: {
+    summarySheetName: string;
+    bankSummarySheetName: string;
+    allBuildingsScope: string;
+    asOfLabel: string;
+    collectionWindowLabel: string;
+    targetMonthLabel: string;
+    daysValue: (days: number) => string;
+    uncollectedTitle: string;
+    uncollectedSubtitle: (asOfDate: string) => string;
+    uncollectedHeaders: [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    uncollectedSummaryHeaders: [string, string, string, string, string, string, string];
+    collectedTitle: string;
+    collectedSubtitle: (fromDate: string, toDate: string) => string;
+    collectedHeaders: [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    collectedSummaryHeaders: [string, string, string, string, string, string];
+    bankSummaryTitle: string;
+    bankSummaryHeaders: [string, string, string, string, string];
+    expectedTitle: (month: string) => string;
+    expectedSubtitle: string;
+    expectedHeaders: [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    expectedSummaryHeaders: [string, string, string, string, string, string, string, string];
+    kpis: {
+      unpaid: string;
+      underLitigation: string;
+      totalArrears: string;
+      overdueCases: string;
+      rentCollected: string;
+      guaranteeDeposit: string;
+      totalCollected: string;
+      paymentEntries: string;
+      expectedTotal: string;
+      collectedAmount: string;
+      remainingBalance: string;
+      collectionRate: string;
+    };
+    approvedBy: string;
+  };
+  detailedAccrual: {
+    allBuildingsTitle: string;
+    reportUntil: (dateText: string) => string;
+    accrualGroupLabel: string;
+    nextInvoicesGroupLabel: string;
+    headers: [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    summaryHeaders: [string, string, string, string, string, string, string, string];
+    summarySheetName: string;
+    daysSuffix: (days: number) => string;
+    kpis: {
+      totalAccrual: string;
+      nextInvoicesTotal: string;
+      unearnedBilled: string;
+      monthlyRentTotal: string;
+      serviceChargeTotal: string;
+      overdueAccounts: string;
+    };
+    meta: {
+      building: string;
+      floor: string;
+      allFloors: string;
+      litigation: string;
+      litigationLabels: Record<'all' | 'exclude' | 'only', string>;
+      minDaysOverdue: string;
+      calendarMode: string;
+      calendarLabels: Record<'ec' | 'gc' | 'dual', string>;
+      serviceChargeInAccrual: string;
+      capAtUnpaid: string;
+      yes: string;
+      no: string;
+      formulaNote: string;
+    };
+  };
 }
 
 const EN_ROOM_TYPES: Record<string, string> = {
@@ -459,6 +581,7 @@ const EN_DICT: BackendDocumentDictionary = {
     CHARGE: 'Invoice Charge',
     PAYMENT: 'Payment',
     ADJUSTMENT: 'Adjustment',
+    DEPOSIT: 'Security Deposit',
     REVERSAL: 'Reversal',
     CASH: 'Cash',
     BANK_TRANSFER: 'Bank Transfer',
@@ -883,6 +1006,177 @@ const EN_DICT: BackendDocumentDictionary = {
     overdueSummaryLabel: 'TOTAL LEDGER SUMMARY',
     issuedBy: 'Issued By',
   },
+  managementReports: {
+    summarySheetName: 'Summary',
+    bankSummarySheetName: 'Bank Deposit Summary',
+    allBuildingsScope: 'All Buildings',
+    asOfLabel: 'As Of',
+    collectionWindowLabel: 'Collection Period',
+    targetMonthLabel: 'Target Month',
+    daysValue: (days) => `${days} days`,
+    uncollectedTitle: 'Uncollected / Accrual Arrears Report',
+    uncollectedSubtitle: (asOfDate) =>
+      `Accrual report as of ${asOfDate} — normal unpaid arrears vs. accounts under litigation`,
+    uncollectedHeaders: [
+      'No.',
+      'Tenant',
+      'Room No.',
+      'Area (m²)',
+      'Unit Price/m² (Incl. VAT)',
+      'Months',
+      'Monthly Rent (Excl. VAT)',
+      'Monthly Rent (Incl. VAT)',
+      'Overdue',
+      'Unpaid',
+      'Under Litigation',
+      'Total',
+    ],
+    uncollectedSummaryHeaders: [
+      'Code',
+      'Building',
+      'Overdue Tenants',
+      'Litigation Cases',
+      'Unpaid',
+      'Under Litigation',
+      'Total Arrears',
+    ],
+    collectedTitle: 'Rent Collected & Guarantee Report',
+    collectedSubtitle: (fromDate, toDate) =>
+      `Collected rent and security deposits from ${fromDate} to ${toDate} by bank`,
+    collectedHeaders: [
+      'No.',
+      'Tenant',
+      'Room No.',
+      'Lease #',
+      'Rent Collected',
+      'Guarantee / Deposit',
+      'Total',
+      'Payment Date',
+      'Deposited Bank',
+      'Reference #',
+    ],
+    collectedSummaryHeaders: [
+      'Code',
+      'Building',
+      'Entries',
+      'Rent Collected',
+      'Guarantee / Deposit',
+      'Total Collected',
+    ],
+    bankSummaryTitle: 'Deposited Bank Summary',
+    bankSummaryHeaders: [
+      'Deposited Bank / Method',
+      'Entries',
+      'Rent Collected',
+      'Guarantee / Deposit',
+      'Total Deposited',
+    ],
+    expectedTitle: (month) => `Expected vs. Collected Report — ${month}`,
+    expectedSubtitle: 'Monthly expected receivables, collected receipts, and remaining balance',
+    expectedHeaders: [
+      'No.',
+      'Tenant',
+      'Room No.',
+      'Area (m²)',
+      'Contract Period',
+      'Last Payment Duration',
+      'Months',
+      'Monthly Rent (Excl. VAT)',
+      'Expected Total',
+      'Collected',
+      'Remaining Uncollected',
+      'Reference #',
+    ],
+    expectedSummaryHeaders: [
+      'Code',
+      'Building',
+      'Scheduled Tenants',
+      'Collected Count',
+      'Expected Total',
+      'Collected',
+      'Remaining Uncollected',
+      'Collection Rate %',
+    ],
+    kpis: {
+      unpaid: 'Unpaid Arrears',
+      underLitigation: 'Under Litigation',
+      totalArrears: 'Total Uncollected',
+      overdueCases: 'Overdue Tenants',
+      rentCollected: 'Rent Collected',
+      guaranteeDeposit: 'Guarantee / Deposit',
+      totalCollected: 'Total Deposited',
+      paymentEntries: 'Payment Entries',
+      expectedTotal: 'Expected Collection',
+      collectedAmount: 'Collected Amount',
+      remainingBalance: 'Remaining Uncollected',
+      collectionRate: 'Collection Rate',
+    },
+    approvedBy: 'Approved By',
+  },
+  detailedAccrual: {
+    allBuildingsTitle: 'All Buildings — Detailed Accrual Statement',
+    reportUntil: (dateText) => `Accrual Report Until ${dateText}`,
+    accrualGroupLabel: 'Accrued Arrears Breakdown (30-Day Basis)',
+    nextInvoicesGroupLabel: 'Next Invoices',
+    headers: [
+      'No.',
+      'Tenant',
+      'Room No',
+      'SQ.M Price',
+      'Area',
+      'Price/Month',
+      'Service Charge',
+      'Contract Period',
+      'Overdue by',
+      'Accrual',
+      'Months',
+      'Payment Duration',
+      'Total Price',
+    ],
+    summaryHeaders: [
+      'Code',
+      'Building',
+      'Accounts',
+      'Area (m²)',
+      'Price/Month',
+      'Service Charge',
+      'Accrual',
+      'Total Price',
+    ],
+    summarySheetName: 'Summary',
+    daysSuffix: (days) => `${days} days`,
+    kpis: {
+      totalAccrual: 'Total Accrued',
+      nextInvoicesTotal: 'Next Invoices Total',
+      unearnedBilled: 'Unearned Billed',
+      monthlyRentTotal: 'Monthly Rent Total',
+      serviceChargeTotal: 'Monthly Service Charge',
+      overdueAccounts: 'Overdue Accounts',
+    },
+    meta: {
+      building: 'Building',
+      floor: 'Floor',
+      allFloors: 'All Floors',
+      litigation: 'Litigation Filter',
+      litigationLabels: {
+        all: 'All Accounts',
+        exclude: 'Exclude Litigation',
+        only: 'Litigation Only',
+      },
+      minDaysOverdue: 'Min Overdue Days',
+      calendarMode: 'Calendar',
+      calendarLabels: {
+        ec: 'Ethiopian (E.C.)',
+        gc: 'Gregorian (G.C.)',
+        dual: 'Dual (E.C. / G.C.)',
+      },
+      serviceChargeInAccrual: 'Service Charge in Accrual',
+      capAtUnpaid: 'Capped at Unpaid Balance',
+      yes: 'Included',
+      no: 'Excluded',
+      formulaNote: 'Daily accrual computed on a 30-day commercial month basis',
+    },
+  },
 };
 
 const AM_DICT: BackendDocumentDictionary = {
@@ -908,6 +1202,7 @@ const AM_DICT: BackendDocumentDictionary = {
     CHARGE: 'የክፍያ ደረሰኝ',
     PAYMENT: 'ክፍያ',
     ADJUSTMENT: 'ማስተካከያ',
+    DEPOSIT: 'ተቀማጭ ዋስትና',
     REVERSAL: 'ተመላሽ',
     CASH: 'በጥሬ ገንዘብ',
     BANK_TRANSFER: 'የባንክ ዝውውር',
@@ -1313,6 +1608,154 @@ const AM_DICT: BackendDocumentDictionary = {
     overdueSummaryLabel: 'ጠቅላላ የሌጀር ማጠቃለያ',
     issuedBy: 'የላከው',
   },
+  managementReports: {
+    summarySheetName: 'ማጠቃለያ',
+    bankSummarySheetName: 'የባንክ ተቀማጭ ማጠቃለያ',
+    allBuildingsScope: 'ሁሉም ህንጻዎች',
+    asOfLabel: 'እስከ ቀን',
+    collectionWindowLabel: 'የአሰባሰብ ጊዜ',
+    targetMonthLabel: 'የዒላማ ወር',
+    daysValue: (days) => `${days} ቀን`,
+    uncollectedTitle: 'ያልተሰበሰበ / የዘገየ ኪራይ ሪፖርት',
+    uncollectedSubtitle: (asOfDate) => `እስከ ${asOfDate} ያለ ሪፖርት — መደበኛ ያልተከፈለ እና በክስ/ህግ ሂደት ያሉ`,
+    uncollectedHeaders: [
+      'ተ.ቁ',
+      'ተከራይ',
+      'ክፍል',
+      'ስፋት (m²)',
+      'ዋጋ/m² (ከተ.እ.ታ)',
+      'ወራት',
+      'ወርሃዊ ኪራይ (ከተ.እ.ታ በፊት)',
+      'ወርሃዊ ኪራይ (ከተ.እ.ታ ጋር)',
+      'የዘገየበት ጊዜ',
+      'ያልተከፈለ',
+      'በህግ ክስ ያለ',
+      'ጠቅላላ',
+    ],
+    uncollectedSummaryHeaders: [
+      'ኮድ',
+      'ህንጻ',
+      'የዘገዩ ተከራዮች',
+      'በክስ ያሉ',
+      'ያልተከፈለ',
+      'በህግ ክስ ያለ',
+      'ጠቅላላ ቀሪ',
+    ],
+    collectedTitle: 'የተሰበሰበ ኪራይ እና ዋስትና ሪፖርት',
+    collectedSubtitle: (fromDate, toDate) =>
+      `ከ${fromDate} እስከ ${toDate} የተሰበሰበ ኪራይ እና ተቀማጭ ዋስትና በባንክ`,
+    collectedHeaders: [
+      'ተ.ቁ',
+      'ተከራይ',
+      'ክፍል',
+      'ውል #',
+      'የተሰበሰበ ኪራይ',
+      'ዋስትና / ተቀማጭ',
+      'ጠቅላላ',
+      'የክፍያ ቀን',
+      'የተቀመጠበት ባንክ',
+      'ማጣቀሻ #',
+    ],
+    collectedSummaryHeaders: ['ኮድ', 'ህንጻ', 'ክፍያዎች', 'የተሰበሰበ ኪራይ', 'ዋስትና / ተቀማጭ', 'ጠቅላላ የተሰበሰበ'],
+    bankSummaryTitle: 'የባንክ ተቀማጭ ማጠቃለያ',
+    bankSummaryHeaders: ['ባንክ / የክፍያ ዘዴ', 'መዝገቦች', 'የተሰበሰበ ኪራይ', 'ዋስትና / ተቀማጭ', 'ጠቅላላ ተቀማጭ'],
+    expectedTitle: (month) => `የሚጠበቅ እና የተሰበሰበ ሪፖርት — ${month}`,
+    expectedSubtitle: 'የወሩ የሚጠበቅ ገቢ፣ የተሰበሰበ ክፍያ እና ቀሪ ያልተሰበሰበ ሂሳብ',
+    expectedHeaders: [
+      'ተ.ቁ',
+      'ተከራይ',
+      'ክፍል',
+      'ስፋት (m²)',
+      'የውል ጊዜ',
+      'የመጨረሻ ክፍያ ጊዜ',
+      'ወራት',
+      'ወርሃዊ ኪራይ (ከተ.እ.ታ በፊት)',
+      'ጠቅላላ የሚጠበቅ',
+      'የተሰበሰበ',
+      'ቀሪ ያልተሰበሰበ',
+      'ማጣቀሻ #',
+    ],
+    expectedSummaryHeaders: [
+      'ኮድ',
+      'ህንጻ',
+      'የታቀዱ ተከራዮች',
+      'የተሰበሰበ ብዛት',
+      'ጠቅላላ የሚጠበቅ',
+      'የተሰበሰበ',
+      'ቀሪ ያልተሰበሰበ',
+      'የአሰባሰብ %',
+    ],
+    kpis: {
+      unpaid: 'መደበኛ ያልተከፈለ',
+      underLitigation: 'በህግ ክስ ያለ',
+      totalArrears: 'ጠቅላላ ያልተሰበሰበ',
+      overdueCases: 'የዘገዩ ተከራዮች',
+      rentCollected: 'የተሰበሰበ ኪራይ',
+      guaranteeDeposit: 'ዋስትና / ተቀማጭ',
+      totalCollected: 'ጠቅላላ ተቀማጭ',
+      paymentEntries: 'የክፍያ መዝገቦች',
+      expectedTotal: 'የሚጠበቅ ጠቅላላ',
+      collectedAmount: 'የተሰበሰበ',
+      remainingBalance: 'ቀሪ ያልተሰበሰበ',
+      collectionRate: 'የአሰባሰብ መጠን',
+    },
+    approvedBy: 'ያጸደቀው',
+  },
+  detailedAccrual: {
+    allBuildingsTitle: 'ሁሉም ህንጻዎች — ዝርዝር የዕለት ክምችት (Accrual) ሪፖርት',
+    reportUntil: (dateText) => `እስከ ${dateText} ድረስ የተሰላ የኪራይ ክምችት ሪፖርት`,
+    accrualGroupLabel: 'የዕለት ክምችት ዝርዝር (በ30 ቀን ወር ስሌት)',
+    nextInvoicesGroupLabel: 'ቀጣይ ደረሰኞች (Next Invoices)',
+    headers: [
+      'ተ.ቁ',
+      'ተከራይ',
+      'ክፍል',
+      'ዋጋ/m²',
+      'ስፋት (m²)',
+      'ወርሃዊ ዋጋ',
+      'የአገልግሎት ክፍያ',
+      'የውል ጊዜ',
+      'የዘገየበት',
+      'ክምችት (Accrual)',
+      'ወራት',
+      'የክፍያ ጊዜ',
+      'ጠቅላላ ዋጋ',
+    ],
+    summaryHeaders: ['ኮድ', 'ህንጻ', 'ብዛት', 'ስፋት (m²)', 'ወርሃዊ ዋጋ', 'አገልግሎት', 'ክምችት', 'ጠቅላላ ዋጋ'],
+    summarySheetName: 'ማጠቃለያ',
+    daysSuffix: (days) => `${days} ቀን`,
+    kpis: {
+      totalAccrual: 'ጠቅላላ ክምችት',
+      nextInvoicesTotal: 'ቀጣይ ደረሰኞች ጠቅላላ',
+      unearnedBilled: 'ያልተከማቸ የደረሰኝ ቀሪ',
+      monthlyRentTotal: 'ወርሃዊ ኪራይ ድምር',
+      serviceChargeTotal: 'ወርሃዊ የአገልግሎት ክፍያ',
+      overdueAccounts: 'የዘገዩ ውሎች',
+    },
+    meta: {
+      building: 'ህንጻ',
+      floor: 'ወለል',
+      allFloors: 'ሁሉም ወለሎች',
+      litigation: 'የክስ ማጣሪያ',
+      litigationLabels: {
+        all: 'ሁሉም',
+        exclude: 'ክስ ያልተመሰረተባቸው',
+        only: 'በህግ ክስ ያሉ ብቻ',
+      },
+      minDaysOverdue: 'ዝቅተኛ የዘገዩ ቀናት',
+      calendarMode: 'የቀን አቆጣጠር',
+      calendarLabels: {
+        ec: 'ኢትዮጵያዊ (ዓ.ም)',
+        gc: 'ግሪጎሪያን (G.C.)',
+        dual: 'ሁለቱም (ዓ.ም / G.C.)',
+      },
+      serviceChargeInAccrual: 'አገልግሎት በክምችት ስሌት',
+      capAtUnpaid: 'በቀሪ ዕዳ የተገደበ',
+      yes: 'ይካተታል',
+      no: 'አይካተትም',
+      formulaNote: 'የዕለት ክምችት በ30 ቀን የንግድ ወር መሰረት ይሰላል',
+    },
+  },
 };
 
 const TI_DICT: BackendDocumentDictionary = {
@@ -1338,6 +1781,7 @@ const TI_DICT: BackendDocumentDictionary = {
     CHARGE: 'ደረሰኝ ክፍሊት',
     PAYMENT: 'ክፍሊት',
     ADJUSTMENT: 'ምስትኽኻል',
+    DEPOSIT: 'መትሓዚ ዋሕስ',
     REVERSAL: 'ምምላስ',
     CASH: 'ብጥረ ገንዘብ',
     BANK_TRANSFER: 'ብባንክ ምስግጋር',
@@ -1743,6 +2187,154 @@ const TI_DICT: BackendDocumentDictionary = {
     currentBalanceLabel: 'ህሉው ዝተረፈ ሒሳብ',
     overdueSummaryLabel: 'ጠቕላላ ጽማቕ ሌጀር',
     issuedBy: 'ዝለኣኾ',
+  },
+  managementReports: {
+    summarySheetName: 'ጽማቕ',
+    bankSummarySheetName: 'ጽማቕ ኣታዊ ባንኪ',
+    allBuildingsScope: 'ኩሎም ህንጻታት',
+    asOfLabel: 'ክሳብ ዕለት',
+    collectionWindowLabel: 'እዋን ኣከባብ',
+    targetMonthLabel: 'ዕላማ ወርሒ',
+    daysValue: (days) => `${days} መዓልቲ`,
+    uncollectedTitle: 'ዘይተኣከበ / ዝተጸንሐ ክራይ ጸብጻብ',
+    uncollectedSubtitle: (asOfDate) => `ክሳብ ${asOfDate} ዘሎ ጸብጻብ — ስሩዕ ዘይተኸፈለን ኣብ ሕጋዊ ክሲ ዘሎን`,
+    uncollectedHeaders: [
+      'ተ.ቁ',
+      'ተኻራዪ',
+      'ክፍሊ',
+      'ስፍሓት (m²)',
+      'ዋጋ/m² (ምስ ተ.እ.ታ)',
+      'ኣዋርሕ',
+      'ወርሓዊ ክራይ (ብዘይ ተ.እ.ታ)',
+      'ወርሓዊ ክራይ (ምስ ተ.እ.ታ)',
+      'ዝደንጎየ',
+      'ዘይተኸፈለ',
+      'ኣብ ሕጋዊ ክሲ',
+      'ጠቕላላ',
+    ],
+    uncollectedSummaryHeaders: [
+      'ኮድ',
+      'ህንጻ',
+      'ዝደንጎዩ ተኻረይቲ',
+      'ጉዳያት ክሲ',
+      'ዘይተኸፈለ',
+      'ኣብ ሕጋዊ ክሲ',
+      'ጠቕላላ ዕዳ',
+    ],
+    collectedTitle: 'ዝተኣከበ ክራይን ዋሕስን ጸብጻብ',
+    collectedSubtitle: (fromDate, toDate) =>
+      `ካብ ${fromDate} ክሳብ ${toDate} ዝተኣከበ ክራይን መትሓዚ ዋሕስን ብባንኪ`,
+    collectedHeaders: [
+      'ተ.ቁ',
+      'ተኻራዪ',
+      'ክፍሊ',
+      'ውዕል #',
+      'ዝተኣከበ ክራይ',
+      'ዋሕስ / መትሓዚ',
+      'ጠቕላላ',
+      'ዕለት ክፍሊት',
+      'ዝኣተወሉ ባንኪ',
+      'መወከሲ #',
+    ],
+    collectedSummaryHeaders: ['ኮድ', 'ህንጻ', 'መዝገባት', 'ዝተኣከበ ክራይ', 'ዋሕስ / መትሓዚ', 'ጠቕላላ ዝተኣከበ'],
+    bankSummaryTitle: 'ጽማቕ ዝኣተወ ባንኪ',
+    bankSummaryHeaders: ['ባንኪ / ኣገባብ ክፍሊት', 'መዝገባት', 'ዝተኣከበ ክራይ', 'ዋሕስ / መትሓዚ', 'ጠቕላላ ኣታዊ'],
+    expectedTitle: (month) => `ዝጽበን ዝተኣከበን ጸብጻብ — ${month}`,
+    expectedSubtitle: 'ናይ ወርሒ ዝጽበ ኣታዊ፣ ዝተኣከበ ክፍሊትን ዝተረፈ ዘይተኣከበን',
+    expectedHeaders: [
+      'ተ.ቁ',
+      'ተኻራዪ',
+      'ክፍሊ',
+      'ስፍሓት (m²)',
+      'እዋን ውዕል',
+      'እዋን መወዳእታ ክፍሊት',
+      'ኣዋርሕ',
+      'ወርሓዊ ክራይ (ብዘይ ተ.እ.ታ)',
+      'ዝጽበ ጠቕላላ',
+      'ዝተኣከበ',
+      'ዝተረፈ ዘይተኣከበ',
+      'መወከሲ #',
+    ],
+    expectedSummaryHeaders: [
+      'ኮድ',
+      'ህንጻ',
+      'ዝተመደቡ ተኻረይቲ',
+      'ብዝሒ ዝተኸፈለ',
+      'ዝጽበ ጠቕላላ',
+      'ዝተኣከበ',
+      'ዝተረፈ ዘይተኣከበ',
+      'መጠን ኣከባብ %',
+    ],
+    kpis: {
+      unpaid: 'ስሩዕ ዘይተኸፈለ',
+      underLitigation: 'ኣብ ሕጋዊ ክሲ',
+      totalArrears: 'ጠቕላላ ዘይተኣከበ',
+      overdueCases: 'ዝደንጎዩ ተኻረይቲ',
+      rentCollected: 'ዝተኣከበ ክራይ',
+      guaranteeDeposit: 'ዋሕስ / መትሓዚ',
+      totalCollected: 'ጠቕላላ ኣታዊ',
+      paymentEntries: 'መዝገባት ክፍሊት',
+      expectedTotal: 'ዝጽበ ጠቕላላ',
+      collectedAmount: 'ዝተኣከበ',
+      remainingBalance: 'ዝተረፈ ዘይተኣከበ',
+      collectionRate: 'መጠን ኣከባብ',
+    },
+    approvedBy: 'ዘጽደቖ',
+  },
+  detailedAccrual: {
+    allBuildingsTitle: 'ኩሎም ህንጻታት — ዝርዝር ዕለታዊ ክምችት (Accrual) ጸብጻብ',
+    reportUntil: (dateText) => `ክሳብ ${dateText} ዝተጸብጸበ ጸብጻብ ክምችት ክራይ`,
+    accrualGroupLabel: 'ዝርዝር ዕለታዊ ክምችት (ብ30 መዓልቲ ወርሒ)',
+    nextInvoicesGroupLabel: 'ቀጻሊ ደረሰኛት (Next Invoices)',
+    headers: [
+      'ተ.ቁ',
+      'ተኻራዪ',
+      'ክፍሊ',
+      'ዋጋ/m²',
+      'ስፍሓት (m²)',
+      'ወርሓዊ ዋጋ',
+      'ክፍሊት ኣገልግሎት',
+      'እዋን ውዕል',
+      'ዝደንጎዮ',
+      'ክምችት (Accrual)',
+      'ኣዋርሕ',
+      'እዋን ክፍሊት',
+      'ጠቕላላ ዋጋ',
+    ],
+    summaryHeaders: ['ኮድ', 'ህንጻ', 'ብዝሒ', 'ስፍሓት (m²)', 'ወርሓዊ ዋጋ', 'ኣገልግሎት', 'ክምችት', 'ጠቕላላ ዋጋ'],
+    summarySheetName: 'ጽማቕ',
+    daysSuffix: (days) => `${days} መዓልቲ`,
+    kpis: {
+      totalAccrual: 'ጠቕላላ ክምችት',
+      nextInvoicesTotal: 'ጠቕላላ ቀጻሊ ደረሰኛት',
+      unearnedBilled: 'ዝተረፈ ዘይተኣከበ ደረሰኝ',
+      monthlyRentTotal: 'ድምር ወርሓዊ ክራይ',
+      serviceChargeTotal: 'ወርሓዊ ክፍሊት ኣገልግሎት',
+      overdueAccounts: 'ዝደንጎዩ ውዕላት',
+    },
+    meta: {
+      building: 'ህንጻ',
+      floor: 'ደርቢ',
+      allFloors: 'ኩሎም ደርብታት',
+      litigation: 'መጻረዪ ክሲ',
+      litigationLabels: {
+        all: 'ኩሎም',
+        exclude: 'ብዘይ ኣብ ክሲ ዘለዉ',
+        only: 'ኣብ ሕጋዊ ክሲ ጥራይ',
+      },
+      minDaysOverdue: 'ዝተሓተ ዝሓለፉ መዓልታት',
+      calendarMode: 'ዓውደ ኣዋርሕ',
+      calendarLabels: {
+        ec: 'ኢትዮጵያዊ (E.C.)',
+        gc: 'ግሪጎርያን (G.C.)',
+        dual: 'ክልቲኡ (E.C. / G.C.)',
+      },
+      serviceChargeInAccrual: 'ኣገልግሎት ኣብ ሕሳብ ክምችት',
+      capAtUnpaid: 'ብዘይተኸፈለ መጠን ዝተገደበ',
+      yes: 'ይካተት',
+      no: 'ኣይካተትን',
+      formulaNote: 'ዕለታዊ ክምችት ብ30 መዓልቲ ንግዳዊ ወርሒ ይጽብጸብ',
+    },
   },
 };
 

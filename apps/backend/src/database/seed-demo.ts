@@ -708,6 +708,64 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
       });
     }
 
+    // Flag 1 active overdue lease in each of the first 2 buildings as Under Litigation, and seed Security Deposits
+    const seenLitigationBuildings = new Set<string>();
+    const overdueLeaseRows = await prisma.lease.findMany({
+      where: {
+        status: 'ACTIVE',
+        deletedAt: null,
+        charges: {
+          some: {
+            status: 'OPEN',
+            dueDate: { lte: now },
+          },
+        },
+      },
+      include: { room: { select: { buildingId: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    for (const overdueRow of overdueLeaseRows) {
+      if (seenLitigationBuildings.has(overdueRow.room.buildingId)) continue;
+      if (seenLitigationBuildings.size >= 2) break;
+      seenLitigationBuildings.add(overdueRow.room.buildingId);
+      await prisma.lease.update({
+        where: { id: overdueRow.id },
+        data: {
+          isUnderLitigation: true,
+          litigationSince: daysBefore(now, 30, 10),
+          litigationNotes: 'Escalated to legal counsel after extended arrears.',
+        },
+      });
+    }
+
+    for (const [depIdx, ctx] of leaseContexts
+      .filter((l) => l.status === 'ACTIVE')
+      .slice(0, 3)
+      .entries()) {
+      const depPaidAt = dateInCurrentMonth(now, Math.min(28, 2 + depIdx * 3), 10);
+      const safeDepPaidAt = depPaidAt > now ? now : depPaidAt;
+      const bank = depIdx % 2 === 0 ? 'Commercial Bank of Ethiopia' : 'Awash Bank';
+      await prisma.paymentEntry.create({
+        data: {
+          entryNumber: makeCode('DEP', safeDepPaidAt, paymentSeq++),
+          entryType: 'DEPOSIT',
+          leaseId: ctx.leaseId,
+          chargeId: null,
+          amountCents: ctx.monthlyRentCents,
+          paymentMethod: 'BANK_TRANSFER',
+          bankName: bank,
+          referenceNumber: `DEP-${String(1000 + depIdx)}`,
+          paidAt: safeDepPaidAt,
+          depositDate: safeDepPaidAt,
+          reason: 'Security deposit / guarantee received',
+          recordedByUserId: adminUser.id,
+          createdAt: safeDepPaidAt,
+        },
+      });
+      paymentsCreated += 1;
+    }
+
     // Seed 1-2 realistic expenses per building per month across 24-month history
     for (let mOffset = MONTHS_HISTORY - 1; mOffset >= 0; mOffset -= 1) {
       const pStart = monthStartUtc(now, mOffset);

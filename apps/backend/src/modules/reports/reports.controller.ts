@@ -11,14 +11,19 @@ import {
 import type {
   AppLanguage,
   AuthUserSummary,
+  DetailedAccrualReport,
   ExcelInspectionResult,
   GeneratedDocumentResult,
+  ManagementReportsOverview,
   PdfTemplatePayload,
   ReportsOverview,
 } from '@rent/shared-types';
 import {
+  detailedAccrualFilterSchema,
   exportDomainReportSchema,
+  exportManagementReportSchema,
   leaseDocumentSchema,
+  managementReportFilterSchema,
   reportFilterSchema,
 } from '@rent/shared-validation';
 import { createZodDto } from 'nestjs-zod';
@@ -28,6 +33,8 @@ import { ExcelDocumentService } from '../../services/excel-document.service.js';
 import { PdfTemplateService } from '../../services/pdf-template.service.js';
 import { WordDocumentService } from '../../services/word-document.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { DetailedAccrualService } from './detailed-accrual.service.js';
+import { ManagementReportService } from './management-report.service.js';
 import { ReportDataService } from './report-data.service.js';
 
 const inspectExcelSchema = z.object({
@@ -37,12 +44,17 @@ const inspectExcelSchema = z.object({
 class InspectExcelDto extends createZodDto(inspectExcelSchema) {}
 class ReportFilterDto extends createZodDto(reportFilterSchema) {}
 class ExportDomainReportDto extends createZodDto(exportDomainReportSchema) {}
+class ManagementReportFilterDto extends createZodDto(managementReportFilterSchema) {}
+class ExportManagementReportDto extends createZodDto(exportManagementReportSchema) {}
+class DetailedAccrualFilterDto extends createZodDto(detailedAccrualFilterSchema) {}
 class LeaseDocumentDto extends createZodDto(leaseDocumentSchema) {}
 
 @Controller('reports')
 export class ReportsController {
   constructor(
     private readonly reportDataService: ReportDataService,
+    private readonly managementReportService: ManagementReportService,
+    private readonly detailedAccrualService: DetailedAccrualService,
     private readonly excelDocumentService: ExcelDocumentService,
     private readonly wordDocumentService: WordDocumentService,
     private readonly pdfTemplateService: PdfTemplateService,
@@ -82,6 +94,111 @@ export class ReportsController {
       overview,
       user.fullName || user.username,
       locale,
+    );
+  }
+
+  @Get('management')
+  getManagementReports(
+    @Query() query: ManagementReportFilterDto,
+  ): Promise<ManagementReportsOverview> {
+    return this.managementReportService.getManagementReports(query);
+  }
+
+  @Post('management/export-excel')
+  @HttpCode(HttpStatus.OK)
+  async exportManagementExcel(
+    @Body() body: ExportManagementReportDto,
+    @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<GeneratedDocumentResult> {
+    const data = await this.managementReportService.getManagementReports(body);
+    return this.excelDocumentService.generateManagementReportWorkbook(
+      body.kind,
+      data,
+      locale,
+      user.fullName || user.username,
+    );
+  }
+
+  @Post('management/export-word')
+  @HttpCode(HttpStatus.OK)
+  async exportManagementWord(
+    @Body() body: ExportManagementReportDto,
+    @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<GeneratedDocumentResult> {
+    const data = await this.managementReportService.getManagementReports(body);
+    return this.wordDocumentService.generateManagementReportDocument(
+      body.kind,
+      data,
+      locale,
+      user.fullName || user.username,
+    );
+  }
+
+  @Post('management/export-pdf-html')
+  @HttpCode(HttpStatus.OK)
+  async exportManagementPdfHtml(
+    @Body() body: ExportManagementReportDto,
+    @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<PdfTemplatePayload> {
+    const data = await this.managementReportService.getManagementReports(body);
+    return this.pdfTemplateService.buildManagementReportHtml(
+      body.kind,
+      data,
+      user.fullName || user.username,
+      locale,
+    );
+  }
+
+  @Get('detailed-accrual')
+  getDetailedAccrual(@Query() query: DetailedAccrualFilterDto): Promise<DetailedAccrualReport> {
+    return this.detailedAccrualService.getDetailedAccrualReport(query);
+  }
+
+  @Post('detailed-accrual/export-excel')
+  @HttpCode(HttpStatus.OK)
+  async exportDetailedAccrualExcel(
+    @Body() body: DetailedAccrualFilterDto,
+    @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<GeneratedDocumentResult> {
+    const data = await this.detailedAccrualService.getDetailedAccrualReport(body);
+    return this.excelDocumentService.generateDetailedAccrualWorkbook(
+      data,
+      locale,
+      user.fullName || user.username,
+    );
+  }
+
+  @Post('detailed-accrual/export-word')
+  @HttpCode(HttpStatus.OK)
+  async exportDetailedAccrualWord(
+    @Body() body: DetailedAccrualFilterDto,
+    @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<GeneratedDocumentResult> {
+    const data = await this.detailedAccrualService.getDetailedAccrualReport(body);
+    return this.wordDocumentService.generateDetailedAccrualDocument(
+      data,
+      locale,
+      user.fullName || user.username,
+    );
+  }
+
+  @Post('detailed-accrual/export-pdf-html')
+  @HttpCode(HttpStatus.OK)
+  async exportDetailedAccrualPdfHtml(
+    @Body() body: DetailedAccrualFilterDto,
+    @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<PdfTemplatePayload> {
+    const data = await this.detailedAccrualService.getDetailedAccrualReport(body);
+    return this.pdfTemplateService.buildDetailedAccrualHtml(
+      data,
+      locale,
+      user.fullName || user.username,
     );
   }
 

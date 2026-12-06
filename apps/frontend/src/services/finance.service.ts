@@ -12,6 +12,7 @@ import type {
   CreateAdjustmentInput,
   CreateChargeLineItemInput,
   CreateExpenseInput,
+  RecordDepositInput,
   RecordPaymentInput,
   ReversePaymentInput,
   VoidExpenseInput,
@@ -96,6 +97,13 @@ export const financeService = {
 
   recordPayment(input: RecordPaymentInput): Promise<PaymentEntryRecord> {
     return apiRequest<PaymentEntryRecord>('/finance/payments', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  recordDeposit(input: RecordDepositInput): Promise<PaymentEntryRecord> {
+    return apiRequest<PaymentEntryRecord>('/finance/deposits', {
       method: 'POST',
       body: JSON.stringify(input),
     });

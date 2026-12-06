@@ -24,6 +24,7 @@ import type {
   CreateExpenseInput,
   LedgerQuery,
   PaginationQuery,
+  RecordDepositInput,
   RecordPaymentInput,
   ReversePaymentInput,
   VoidExpenseInput,
@@ -274,7 +275,16 @@ export class FinanceService {
         },
       }),
       this.prisma.paymentEntry.aggregate({
-        where: leaseFilter,
+        where: {
+          ...leaseFilter,
+          NOT: [
+            { entryType: 'DEPOSIT' as const },
+            {
+              entryType: 'REVERSAL' as const,
+              relatedEntry: { is: { entryType: 'DEPOSIT' as const } },
+            },
+          ],
+        },
         _sum: { amountCents: true },
       }),
       this.prisma.expense.aggregate({
@@ -661,6 +671,29 @@ export class FinanceService {
     };
   }
 
+  private parsePaymentDates(
+    paidAtRaw?: string | null,
+    depositDateRaw?: string | null,
+  ): {
+    paidAt: Date;
+    depositDate: Date | null;
+  } {
+    const paidAt = paidAtRaw ? new Date(paidAtRaw) : new Date();
+    if (Number.isNaN(paidAt.getTime())) {
+      throw new BadRequestException('Invalid payment date');
+    }
+
+    let depositDate: Date | null = null;
+    if (depositDateRaw) {
+      depositDate = new Date(depositDateRaw);
+      if (Number.isNaN(depositDate.getTime())) {
+        throw new BadRequestException('Invalid deposit date');
+      }
+    }
+
+    return { paidAt, depositDate };
+  }
+
   async recordPayment(input: RecordPaymentInput, actorId: string): Promise<PaymentEntryRecord> {
     const lease = await this.prisma.lease.findFirst({
       where: { id: input.leaseId, deletedAt: null },
@@ -669,18 +702,7 @@ export class FinanceService {
       throw new NotFoundException('Lease not found');
     }
 
-    const paidAt = input.paidAt ? new Date(input.paidAt) : new Date();
-    if (Number.isNaN(paidAt.getTime())) {
-      throw new BadRequestException('Invalid payment date');
-    }
-
-    let depositDate: Date | null = null;
-    if (input.depositDate) {
-      depositDate = new Date(input.depositDate);
-      if (Number.isNaN(depositDate.getTime())) {
-        throw new BadRequestException('Invalid deposit date');
-      }
-    }
+    const { paidAt, depositDate } = this.parsePaymentDates(input.paidAt, input.depositDate);
 
     const amountCents = toCents(input.amount);
     const entryNumber = generateEntryCode('RCPT');
@@ -760,6 +782,61 @@ export class FinanceService {
     return this.getFormattedEntry(createdId);
   }
 
+  async recordDeposit(input: RecordDepositInput, actorId: string): Promise<PaymentEntryRecord> {
+    const lease = await this.prisma.lease.findFirst({
+      where: { id: input.leaseId, deletedAt: null },
+    });
+    if (!lease) {
+      throw new NotFoundException('Lease not found');
+    }
+
+    const { paidAt, depositDate } = this.parsePaymentDates(input.paidAt, input.depositDate);
+    const amountCents = toCents(input.amount);
+    const entryNumber = generateEntryCode('DEP');
+
+    const createdId = await this.prisma.$transaction(async (tx) => {
+      const entry = await tx.paymentEntry.create({
+        data: {
+          entryNumber,
+          entryType: 'DEPOSIT',
+          leaseId: input.leaseId,
+          chargeId: null,
+          amountCents,
+          paymentMethod: input.paymentMethod,
+          bankName: input.bankName ?? null,
+          chequeNumber: input.chequeNumber ?? null,
+          referenceNumber: input.referenceNumber ?? null,
+          paidAt,
+          depositDate,
+          reason: input.reason ?? null,
+          recordedByUserId: actorId,
+        },
+      });
+
+      await this.auditService.record(
+        {
+          action: 'DEPOSIT_RECORDED',
+          entityType: 'PaymentEntry',
+          entityId: entry.id,
+          performedByUserId: actorId,
+          metadata: {
+            entryNumber,
+            leaseId: input.leaseId,
+            amountCents,
+            paymentMethod: input.paymentMethod,
+            bankName: input.bankName ?? null,
+            referenceNumber: input.referenceNumber ?? null,
+          },
+        },
+        tx,
+      );
+
+      return entry.id;
+    });
+
+    return this.getFormattedEntry(createdId);
+  }
+
   async reversePayment(
     paymentId: string,
     input: ReversePaymentInput,
@@ -772,8 +849,8 @@ export class FinanceService {
     if (!original) {
       throw new NotFoundException('Payment entry not found');
     }
-    if (original.entryType !== 'PAYMENT') {
-      throw new BadRequestException('Only PAYMENT entries can be reversed');
+    if (original.entryType !== 'PAYMENT' && original.entryType !== 'DEPOSIT') {
+      throw new BadRequestException('Only PAYMENT or DEPOSIT entries can be reversed');
     }
     if (original.reversals.length > 0) {
       throw new ConflictException(`Payment ${original.entryNumber} has already been reversed`);

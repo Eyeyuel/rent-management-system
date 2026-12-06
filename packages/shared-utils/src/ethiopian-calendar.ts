@@ -138,6 +138,38 @@ export function formatEthiopicDate(isoDate: string, locale: CalendarLocale = 'en
   return `${monthLabel} ${ec.day}, ${ec.year}`;
 }
 
+export function formatEthiopicCompactDate(isoDate: string): string {
+  const ec = gregorianIsoToEthiopic(isoDate);
+  if (!ec) {
+    return '';
+  }
+  return `E.C. ${ec.day}/${ec.month}/${ec.year}`;
+}
+
+export function formatCalendarDateRange(
+  startIso: string,
+  endIso: string,
+  mode: 'ec' | 'gc' | 'dual',
+): { primary: string; secondary?: string } {
+  const startGc = startIso.trim().slice(0, 10);
+  const endGc = endIso.trim().slice(0, 10);
+  const gcRange = `${startGc} - ${endGc}`;
+  const startEc = formatEthiopicCompactDate(startIso);
+  const endEc = formatEthiopicCompactDate(endIso);
+  const ecRange = startEc && endEc ? `${startEc} - ${endEc}` : gcRange;
+
+  if (mode === 'gc') {
+    return { primary: gcRange };
+  }
+  if (mode === 'dual') {
+    return {
+      primary: ecRange,
+      secondary: gcRange !== ecRange ? gcRange : undefined,
+    };
+  }
+  return { primary: ecRange };
+}
+
 export function formatDualCalendarDate(
   isoDate: string,
   locale: CalendarLocale = 'en',

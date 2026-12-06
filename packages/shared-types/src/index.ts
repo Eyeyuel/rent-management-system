@@ -39,7 +39,7 @@ export type UtilityBillingMode = (typeof UTILITY_BILLING_MODES)[number];
 export const CHARGE_LINE_TYPES = ['BASE_RENT', 'UTILITY', 'SERVICE_FEE'] as const;
 export type ChargeLineType = (typeof CHARGE_LINE_TYPES)[number];
 
-export const LEDGER_ENTRY_TYPES = ['PAYMENT', 'REVERSAL', 'ADJUSTMENT'] as const;
+export const LEDGER_ENTRY_TYPES = ['PAYMENT', 'REVERSAL', 'ADJUSTMENT', 'DEPOSIT'] as const;
 export type LedgerEntryType = (typeof LEDGER_ENTRY_TYPES)[number];
 
 export const PAYMENT_METHODS = ['CASH', 'BANK_TRANSFER', 'MOBILE_MONEY', 'CHECK'] as const;
@@ -272,6 +272,7 @@ export interface LeaseRecord {
   monthlyRentCents: number;
   initialMonthlyRentCents: number;
   depositCents: number;
+  depositsCollectedCents?: number;
   billingDay: number;
   paymentFrequencyMonths: number;
   vatEnabled: boolean;
@@ -279,6 +280,9 @@ export interface LeaseRecord {
   utilities: LeaseUtilityConfigRecord[];
   renewals: LeaseRenewalRecord[];
   status: LeaseStatus;
+  isUnderLitigation?: boolean;
+  litigationSince?: string | null;
+  litigationNotes?: string | null;
   notes: string | null;
   terminatedAt: string | null;
   terminationReason: string | null;
@@ -825,4 +829,244 @@ export interface BuildingDashboardOverview {
   upcomingPaymentReminders: UpcomingPaymentReminderRecord[];
   recentPayments: PaymentEntryRecord[];
   recentExpenses: ExpenseRecord[];
+}
+
+export const MANAGEMENT_REPORT_KINDS = [
+  'uncollected-accrual',
+  'rent-collected',
+  'expected-vs-collected',
+] as const;
+export type ManagementReportKind = (typeof MANAGEMENT_REPORT_KINDS)[number];
+
+export interface UncollectedAccrualRow {
+  leaseId: string;
+  leaseNumber: string;
+  buildingId: string;
+  buildingName: string;
+  roomNumber: string;
+  tenantName: string;
+  tenantBrandName: string | null;
+  areaSqm: number | null;
+  unitPricePerSqmWithVatCents: number | null;
+  overdueMonths: number;
+  monthlyRentBeforeVatCents: number;
+  monthlyRentWithVatCents: number;
+  daysOverdue: number;
+  isUnderLitigation: boolean;
+  litigationSince: string | null;
+  litigationNotes: string | null;
+  unpaidCents: number;
+  underLitigationCents: number;
+  totalCents: number;
+}
+
+export interface UncollectedBuildingGroup {
+  buildingId: string;
+  buildingName: string;
+  buildingCode: string;
+  rows: UncollectedAccrualRow[];
+  unpaidCents: number;
+  underLitigationCents: number;
+  totalCents: number;
+  tenantCount: number;
+  litigationCount: number;
+}
+
+export interface RentCollectedRow {
+  paymentId: string;
+  entryNumber: string;
+  leaseId: string;
+  leaseNumber: string;
+  buildingId: string;
+  buildingName: string;
+  roomNumber: string;
+  tenantName: string;
+  tenantBrandName: string | null;
+  rentCollectedCents: number;
+  guaranteeCents: number;
+  totalCents: number;
+  paidAt: string;
+  depositDate: string | null;
+  paymentMethod: PaymentMethod;
+  bankName: string | null;
+  bankOrMethodLabel: string;
+  referenceNumber: string | null;
+}
+
+export interface RentCollectedBuildingGroup {
+  buildingId: string;
+  buildingName: string;
+  buildingCode: string;
+  rows: RentCollectedRow[];
+  rentCollectedCents: number;
+  guaranteeCents: number;
+  totalCents: number;
+  entryCount: number;
+}
+
+export interface BankDepositSummaryRow {
+  bankName: string;
+  paymentCount: number;
+  rentCollectedCents: number;
+  guaranteeCents: number;
+  totalCents: number;
+}
+
+export interface ExpectedVsCollectedRow {
+  chargeId: string;
+  leaseId: string;
+  leaseNumber: string;
+  buildingId: string;
+  buildingName: string;
+  roomNumber: string;
+  tenantName: string;
+  tenantBrandName: string | null;
+  areaSqm: number | null;
+  contractStartDate: string;
+  contractEndDate: string;
+  lastPaymentStartDate: string | null;
+  lastPaymentEndDate: string | null;
+  cycleMonths: number;
+  monthlyRentBeforeVatCents: number;
+  expectedTotalCents: number;
+  collectedCents: number;
+  remainingUncollectedCents: number;
+  dueDate: string;
+  status: ChargeStatus;
+  referenceNumber: string | null;
+}
+
+export interface ExpectedBuildingGroup {
+  buildingId: string;
+  buildingName: string;
+  buildingCode: string;
+  rows: ExpectedVsCollectedRow[];
+  expectedTotalCents: number;
+  collectedCents: number;
+  remainingUncollectedCents: number;
+  collectionRatePercent: number | null;
+  tenantCount: number;
+  collectedCount: number;
+}
+
+export interface ManagementReportsOverview {
+  generatedAt: string;
+  asOfDate: string;
+  collectedFromDate: string;
+  collectedToDate: string;
+  expectedMonth: string;
+  selectedBuildingId: string | null;
+  availableBuildings: Array<{ id: string; code: string; name: string }>;
+  uncollected: {
+    buildings: UncollectedBuildingGroup[];
+    totalUnpaidCents: number;
+    totalUnderLitigationCents: number;
+    grandTotalCents: number;
+    overdueTenantCount: number;
+    litigationCount: number;
+  };
+  collected: {
+    buildings: RentCollectedBuildingGroup[];
+    bankBreakdown: BankDepositSummaryRow[];
+    totalRentCollectedCents: number;
+    totalGuaranteeCents: number;
+    grandTotalCents: number;
+    entryCount: number;
+  };
+  expected: {
+    buildings: ExpectedBuildingGroup[];
+    totalExpectedCents: number;
+    totalCollectedCents: number;
+    totalRemainingCents: number;
+    collectionRatePercent: number | null;
+    totalCount: number;
+    collectedCount: number;
+  };
+}
+
+export const ACCRUAL_CALENDAR_MODES = ['ec', 'gc', 'dual'] as const;
+export type AccrualCalendarMode = (typeof ACCRUAL_CALENDAR_MODES)[number];
+
+export const ACCRUAL_LITIGATION_SCOPES = ['all', 'exclude', 'only'] as const;
+export type AccrualLitigationScope = (typeof ACCRUAL_LITIGATION_SCOPES)[number];
+
+export const ACCRUAL_SORT_KEYS = [
+  'daysOverdueDesc',
+  'accrualDesc',
+  'nextTotalDesc',
+  'roomAsc',
+  'tenantAsc',
+] as const;
+export type AccrualSortKey = (typeof ACCRUAL_SORT_KEYS)[number];
+
+export interface DetailedAccrualRow {
+  leaseId: string;
+  leaseNumber: string;
+  buildingId: string;
+  buildingName: string;
+  buildingCode: string;
+  floor: number;
+  roomNumber: string;
+  tenantName: string;
+  tenantBrandName: string | null;
+  sqmPriceCents: number | null;
+  areaSqm: number | null;
+  pricePerMonthCents: number;
+  monthlyRentBeforeVatCents: number;
+  vatEnabled: boolean;
+  serviceChargeMonthlyCents: number;
+  contractStartDate: string;
+  contractEndDate: string;
+  daysOverdue: number;
+  accrualCents: number;
+  rawAccrualCents: number;
+  nextInvoiceMonths: number;
+  paymentDurationStart: string;
+  paymentDurationEnd: string;
+  nextInvoicesTotalCents: number;
+  unearnedBilledCents: number;
+  isUnderLitigation: boolean;
+  litigationSince: string | null;
+  litigationNotes: string | null;
+}
+
+export interface DetailedAccrualBuildingGroup {
+  buildingId: string;
+  buildingName: string;
+  buildingCode: string;
+  rows: DetailedAccrualRow[];
+  rowCount: number;
+  litigationCount: number;
+  totalAreaSqm: number;
+  totalPricePerMonthCents: number;
+  totalServiceChargeCents: number;
+  totalAccrualCents: number;
+  totalNextInvoicesCents: number;
+  totalUnearnedCents: number;
+}
+
+export interface DetailedAccrualReport {
+  generatedAt: string;
+  asOfDate: string;
+  selectedBuildingId: string | null;
+  selectedFloor: number | null;
+  litigationScope: AccrualLitigationScope;
+  minDaysOverdue: number;
+  includeServiceChargeInAccrual: boolean;
+  capAccrualAtUnpaidTotal: boolean;
+  calendarMode: AccrualCalendarMode;
+  sortBy: AccrualSortKey;
+  availableBuildings: Array<{ id: string; code: string; name: string }>;
+  availableFloors: number[];
+  buildings: DetailedAccrualBuildingGroup[];
+  totals: {
+    rowCount: number;
+    litigationCount: number;
+    totalAreaSqm: number;
+    totalPricePerMonthCents: number;
+    totalServiceChargeCents: number;
+    totalAccrualCents: number;
+    totalNextInvoicesCents: number;
+    totalUnearnedCents: number;
+  };
 }

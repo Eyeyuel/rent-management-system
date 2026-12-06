@@ -730,4 +730,72 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
     expect(screen.getByText('Year 2 market adjustment')).toBeInTheDocument();
     expect(screen.getByText(/Recorded by System Admin/i)).toBeInTheDocument();
   });
+
+  it('displays litigation details alert and collected deposit badge inside LeaseDetailsDrawer', () => {
+    vi.spyOn(financeService, 'listCharges').mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 100,
+    });
+    const onManageLitigation = vi.fn();
+    render(
+      <AppProviders>
+        <LeaseDetailsDrawer
+          lease={{
+            id: 'l-lit',
+            leaseNumber: 'LSE-2026-099',
+            roomId: 'r-1',
+            roomNumber: '101',
+            buildingId: 'b-1',
+            buildingName: 'Bole Tower',
+            tenantId: 't-2',
+            tenantName: 'Selamawit Trading PLC',
+            tenantPhone: '+251911223344',
+            startDate: '2026-01-01T00:00:00.000Z',
+            endDate: '2027-01-01T00:00:00.000Z',
+            initialEndDate: '2027-01-01T00:00:00.000Z',
+            monthlyRentCents: 2000000,
+            initialMonthlyRentCents: 2000000,
+            depositCents: 3000000,
+            depositsCollectedCents: 3000000,
+            billingDay: 1,
+            paymentFrequencyMonths: 1,
+            vatEnabled: true,
+            withholdingRateBps: 0,
+            utilities: [],
+            renewals: [],
+            status: 'ACTIVE',
+            isUnderLitigation: true,
+            litigationSince: '2026-11-15T00:00:00.000Z',
+            litigationNotes: 'Court filing #442',
+            notes: null,
+            terminatedAt: null,
+            terminationReason: null,
+            totalChargedCents: 2000000,
+            totalPaidCents: 0,
+            balanceCents: 2000000,
+            scheduledChargeCount: 0,
+            scheduledFutureCents: 0,
+            createdAt: '2026-01-01T10:00:00.000Z',
+            updatedAt: '2026-11-15T10:00:00.000Z',
+          }}
+          canManage
+          onClose={vi.fn()}
+          onRenew={vi.fn()}
+          onEditBilling={vi.fn()}
+          onManageLitigation={onManageLitigation}
+          onRecordDeposit={vi.fn()}
+          onExportWord={vi.fn()}
+        />
+      </AppProviders>,
+    );
+
+    expect(screen.getByText(/Litigation since/i)).toBeInTheDocument();
+    expect(screen.getByText('Court filing #442')).toBeInTheDocument();
+    expect(screen.getByText(/Deposit Received: ETB 30,000.00/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    expect(onManageLitigation).toHaveBeenCalledTimes(1);
+  });
 });

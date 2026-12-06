@@ -495,7 +495,9 @@ export function FinancePage() {
                 tooltip={t('finance:tooltips.printReceipt')}
                 onSelectLanguage={(lang) => void handlePrintReceipt(entry, lang)}
               />
-              {canAdjust && entry.entryType === 'PAYMENT' && !entry.isReversed ? (
+              {canAdjust &&
+              (entry.entryType === 'PAYMENT' || entry.entryType === 'DEPOSIT') &&
+              !entry.isReversed ? (
                 <Tooltip title={t('finance:tooltips.postReversal')}>
                   <IconButton size="small" color="error" onClick={() => setReverseTarget(entry)}>
                     <UndoIcon fontSize="small" />

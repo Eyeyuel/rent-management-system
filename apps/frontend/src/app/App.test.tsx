@@ -152,4 +152,30 @@ describe('Frontend Foundation', () => {
       delete window.desktopApi;
     }
   });
+
+  it('expands the Reports & Exports sidebar dropdown to show Reports Overview and Detailed Accrual', async () => {
+    const user = userEvent.setup();
+    render(
+      <AppProviders>
+        <AppShell>
+          <SystemHealthPage />
+        </AppShell>
+      </AppProviders>,
+    );
+
+    const reportsMenuBtn = screen.getByRole('button', { name: /Reports & Exports/i });
+    expect(reportsMenuBtn).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(reportsMenuBtn);
+
+    expect(reportsMenuBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByRole('link', { name: /Reports Overview/i })).toHaveAttribute(
+      'href',
+      '#/reports',
+    );
+    expect(screen.getByRole('link', { name: /Detailed Accrual/i })).toHaveAttribute(
+      'href',
+      '#/reports/accrual',
+    );
+  });
 });

@@ -4,18 +4,24 @@ import BackupIcon from '@mui/icons-material/Backup';
 import BrightnessAutoIcon from '@mui/icons-material/BrightnessAuto';
 import DarkModeIcon from '@mui/icons-material/DarkMode';
 import DashboardRoundedIcon from '@mui/icons-material/DashboardRounded';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import LightModeIcon from '@mui/icons-material/LightMode';
 import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import NavigateNextRoundedIcon from '@mui/icons-material/NavigateNextRounded';
 import PeopleIcon from '@mui/icons-material/People';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
+import RequestQuoteOutlinedIcon from '@mui/icons-material/RequestQuoteOutlined';
+import SummarizeOutlinedIcon from '@mui/icons-material/SummarizeOutlined';
+import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import {
   AppBar,
   Avatar,
   Box,
   Breadcrumbs,
   Chip,
+  Collapse,
   Drawer,
   IconButton,
   List,
@@ -30,7 +36,7 @@ import {
 } from '@mui/material';
 import { APP_CONFIG } from '@rent/shared-config';
 import type { ReactNode } from 'react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router-dom';
 import { LanguageSwitcher } from '../components/LanguageSwitcher.tsx';
@@ -45,11 +51,19 @@ import { useQuery } from '@tanstack/react-query';
 
 const DRAWER_WIDTH = LAYOUT_TOKENS.drawerWidth;
 
+interface NavChildConfig {
+  labelKey: 'reportsOverview' | 'detailedAccrual';
+  to: string;
+  icon: ReactNode;
+}
+
 interface NavItemConfig {
-  labelKey: 'overview' | 'buildings' | 'tenants' | 'finance' | 'reports' | 'settings';
+  labelKey:
+    'overview' | 'buildings' | 'tenants' | 'finance' | 'managementReport' | 'reports' | 'settings';
   to: string;
   icon: ReactNode;
   upcoming?: boolean;
+  children?: NavChildConfig[];
 }
 
 const NAV_ITEM_CONFIGS: NavItemConfig[] = [
@@ -70,9 +84,26 @@ const NAV_ITEM_CONFIGS: NavItemConfig[] = [
     icon: <ReceiptLongIcon fontSize="small" />,
   },
   {
+    labelKey: 'managementReport',
+    to: '/report',
+    icon: <SummarizeOutlinedIcon fontSize="small" />,
+  },
+  {
     labelKey: 'reports',
     to: '/reports',
     icon: <AssessmentIcon fontSize="small" />,
+    children: [
+      {
+        labelKey: 'reportsOverview',
+        to: '/reports',
+        icon: <TableChartOutlinedIcon fontSize="small" />,
+      },
+      {
+        labelKey: 'detailedAccrual',
+        to: '/reports/accrual',
+        icon: <RequestQuoteOutlinedIcon fontSize="small" />,
+      },
+    ],
   },
   {
     labelKey: 'settings',
@@ -122,11 +153,25 @@ export function AppShell({ children }: { children: ReactNode }) {
   });
   const activeBuilding = buildingsQuery.data?.find((b) => b.id === activeBuildingId) ?? null;
 
+  const [reportsToggle, setReportsToggle] = useState<{ open: boolean; forPath: string } | null>(
+    null,
+  );
+  const isReportsRoute =
+    location.pathname === '/reports' || location.pathname.startsWith('/reports/');
+  const isReportsExpanded =
+    reportsToggle && reportsToggle.forPath === location.pathname
+      ? reportsToggle.open
+      : isReportsRoute;
+
   const navItems = useMemo(
     () =>
       NAV_ITEM_CONFIGS.map((item) => ({
         ...item,
         label: t(`nav:${item.labelKey}`),
+        children: item.children?.map((child) => ({
+          ...child,
+          label: t(`nav:${child.labelKey}`),
+        })),
       })),
     [t],
   );
@@ -143,8 +188,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   };
 
-  const activeNavTitle =
-    navItems.find((item) => item.to === location.pathname)?.label ?? APP_CONFIG.name;
+  const breadcrumbTrail = useMemo(() => {
+    for (const item of navItems) {
+      if (item.children) {
+        const matchedChild = item.children.find((child) => child.to === location.pathname);
+        if (matchedChild) {
+          return [item.label, matchedChild.label];
+        }
+      }
+      if (item.to === location.pathname) {
+        return [item.label];
+      }
+    }
+    return [APP_CONFIG.name];
+  }, [location.pathname, navItems]);
 
   const userInitial = (currentUser?.fullName || currentUser?.username || 'A')
     .slice(0, 1)
@@ -156,6 +213,52 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Box component="nav" aria-label={t('nav:primaryNav')} sx={{ flex: 1, overflowY: 'auto' }}>
         <List dense>
           {navItems.map((item) => {
+            if (item.children && item.children.length > 0) {
+              const parentSelected = item.children.some((c) => c.to === location.pathname);
+              return (
+                <Box key={item.to}>
+                  <ListItem disablePadding sx={{ display: 'block' }}>
+                    <ListItemButton
+                      selected={parentSelected && !isReportsExpanded}
+                      aria-expanded={isReportsExpanded}
+                      onClick={() =>
+                        setReportsToggle({ open: !isReportsExpanded, forPath: location.pathname })
+                      }
+                    >
+                      <ListItemIcon>{item.icon}</ListItemIcon>
+                      <ListItemText primary={item.label} />
+                      {isReportsExpanded ? (
+                        <ExpandLessIcon fontSize="small" color="action" />
+                      ) : (
+                        <ExpandMoreIcon fontSize="small" color="action" />
+                      )}
+                    </ListItemButton>
+                  </ListItem>
+                  <Collapse in={isReportsExpanded} timeout="auto" unmountOnExit>
+                    <List component="div" disablePadding dense sx={{ py: 0.25 }}>
+                      {item.children.map((child) => {
+                        const childSelected = location.pathname === child.to;
+                        return (
+                          <ListItem key={child.to} disablePadding sx={{ display: 'block' }}>
+                            <ListItemButton
+                              component={NavLink}
+                              to={child.to}
+                              selected={childSelected}
+                              onClick={() => setMobileNavOpen(false)}
+                              sx={{ pl: 4.5 }}
+                            >
+                              <ListItemIcon>{child.icon}</ListItemIcon>
+                              <ListItemText primary={child.label} />
+                            </ListItemButton>
+                          </ListItem>
+                        );
+                      })}
+                    </List>
+                  </Collapse>
+                </Box>
+              );
+            }
+
             const selected = location.pathname === item.to;
             return (
               <ListItem key={item.to} disablePadding sx={{ display: 'block' }}>
@@ -266,9 +369,24 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {activeBuilding ? activeBuilding.name : t('nav:dashboard')}
             </Typography>
-            <Typography variant="body1" sx={{ color: 'text.primary', fontWeight: 600 }} noWrap>
-              {activeNavTitle}
-            </Typography>
+            {breadcrumbTrail.map((crumb, index) => {
+              const isLast = index === breadcrumbTrail.length - 1;
+              return (
+                <Typography
+                  key={crumb}
+                  variant="body1"
+                  color={isLast ? undefined : 'text.secondary'}
+                  sx={{
+                    color: isLast ? 'text.primary' : undefined,
+                    fontWeight: isLast ? 600 : 400,
+                    display: isLast ? 'block' : { xs: 'none', sm: 'block' },
+                  }}
+                  noWrap
+                >
+                  {crumb}
+                </Typography>
+              );
+            })}
           </Breadcrumbs>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             {currentUser ? (
