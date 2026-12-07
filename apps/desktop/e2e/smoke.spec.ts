@@ -1,10 +1,10 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { type ElectronApplication, _electron as electron, expect, test } from '@playwright/test';
 
 const execFileAsync = promisify(execFile);
 
@@ -47,6 +47,7 @@ function buildElectronGuiEnv(userDataDir: string): Record<string, string> {
     }
   }
   env.RENT_USER_DATA_DIR = userDataDir;
+  env.RENT_DISABLE_ERROR_DIALOG = '1';
   return env;
 }
 
@@ -56,6 +57,51 @@ function isProcessAlive(pid: number): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+function forceKillProcessTree(pid: number): void {
+  try {
+    if (process.platform === 'win32') {
+      spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true });
+    } else {
+      process.kill(pid, 'SIGKILL');
+    }
+  } catch {
+    // Ignore errors if process already exited
+  }
+}
+
+function attachElectronStderrCollector(electronApp: ElectronApplication): () => string {
+  const lines: string[] = [];
+  electronApp.process().stderr?.on('data', (chunk: Buffer) => {
+    const chunkLines = chunk.toString().split(/\r?\n/).filter(Boolean);
+    lines.push(...chunkLines);
+    if (lines.length > 40) {
+      lines.splice(0, lines.length - 40);
+    }
+  });
+  return () => lines.join('\n').trim();
+}
+
+async function closeElectronAppSafely(electronApp: ElectronApplication): Promise<void> {
+  const pid = electronApp.process().pid;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      electronApp.close(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('Electron close timed out')), 15_000);
+      }),
+    ]);
+  } catch {
+    if (pid !== undefined && isProcessAlive(pid)) {
+      forceKillProcessTree(pid);
+    }
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -86,6 +132,7 @@ test.describe.serial('Packaged Electron Desktop Smoke & Upgrade Verification', (
       args: getLaunchArgs(),
       env: buildElectronGuiEnv(userDataRoot),
     });
+    const getStderr = attachElectronStderrCollector(electronApp);
 
     let appClosed = false;
     let backendConfig: { apiBaseUrl: string; apiToken: string };
@@ -187,9 +234,15 @@ test.describe.serial('Packaged Electron Desktop Smoke & Upgrade Verification', (
 
       await electronApp.close();
       appClosed = true;
+    } catch (error) {
+      const stderrOutput = getStderr();
+      if (stderrOutput) {
+        console.error(`[smoke.spec.ts] Test 1 Electron stderr:\n${stderrOutput}`);
+      }
+      throw error;
     } finally {
       if (!appClosed) {
-        await electronApp.close().catch(() => {});
+        await closeElectronAppSafely(electronApp);
       }
     }
 
@@ -267,6 +320,7 @@ test.describe.serial('Packaged Electron Desktop Smoke & Upgrade Verification', (
       args: getLaunchArgs(),
       env: buildElectronGuiEnv(userDataRoot),
     });
+    const getStderr = attachElectronStderrCollector(electronApp);
 
     try {
       const window = await electronApp.firstWindow();
@@ -284,8 +338,14 @@ test.describe.serial('Packaged Electron Desktop Smoke & Upgrade Verification', (
       await expect(window.getByRole('heading', { level: 1, name: 'System Status' })).toBeVisible();
       await expect(window.getByText('API: OK')).toBeVisible();
       await expect(window.getByText('DB: connected')).toBeVisible();
+    } catch (error) {
+      const stderrOutput = getStderr();
+      if (stderrOutput) {
+        console.error(`[smoke.spec.ts] Test 2 Electron stderr:\n${stderrOutput}`);
+      }
+      throw error;
     } finally {
-      await electronApp.close().catch(() => {});
+      await closeElectronAppSafely(electronApp);
     }
   });
 });

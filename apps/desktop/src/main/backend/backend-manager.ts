@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -105,7 +105,7 @@ export class BackendManager {
 
     this.isStopping = false;
     const execPath = this.options.execPath ?? process.execPath;
-    const startupTimeoutMs = this.options.startupTimeoutMs ?? 15_000;
+    const startupTimeoutMs = this.options.startupTimeoutMs ?? 45_000;
     const normalizedDbPath = this.options.userDataDirs.databaseFile.replace(/\\/g, '/');
     const prismaSchemaPath = this.resolvePrismaSchemaPath();
 
@@ -141,66 +141,70 @@ export class BackendManager {
       process.stderr.write(`[backend:err] ${text}`);
     });
 
-    const boundPort = await new Promise<number>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        reject(new Error(`Backend failed to become ready within ${startupTimeoutMs}ms`));
-      }, startupTimeoutMs);
+    try {
+      const boundPort = await new Promise<number>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(new Error(`Backend failed to become ready within ${startupTimeoutMs}ms`));
+        }, startupTimeoutMs);
 
-      const cleanupListeners = () => {
-        clearTimeout(timer);
-        child.off('message', onMessage);
-        child.off('error', onError);
-        child.off('exit', onExit);
-      };
+        const cleanupListeners = () => {
+          clearTimeout(timer);
+          child.off('message', onMessage);
+          child.off('error', onError);
+          child.off('exit', onExit);
+        };
 
-      const onMessage = (message: unknown) => {
-        if (isReadyMessage(message)) {
+        const onMessage = (message: unknown) => {
+          if (isReadyMessage(message)) {
+            cleanupListeners();
+            resolve(message.port);
+          }
+        };
+
+        const onError = (error: Error) => {
           cleanupListeners();
-          resolve(message.port);
-        }
-      };
+          reject(error);
+        };
 
-      const onError = (error: Error) => {
-        cleanupListeners();
-        reject(error);
-      };
+        const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+          cleanupListeners();
+          const details = stderrLines.join('').trim();
+          reject(
+            new Error(
+              `Backend exited before becoming ready (code=${String(code)}, signal=${String(signal)})${details ? `: ${details}` : ''}`,
+            ),
+          );
+        };
 
-      const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
-        cleanupListeners();
-        const details = stderrLines.join('').trim();
-        reject(
-          new Error(
-            `Backend exited before becoming ready (code=${String(code)}, signal=${String(signal)})${details ? `: ${details}` : ''}`,
-          ),
-        );
-      };
+        child.on('message', onMessage);
+        child.on('error', onError);
+        child.on('exit', onExit);
+      });
 
-      child.on('message', onMessage);
-      child.on('error', onError);
-      child.on('exit', onExit);
-    });
+      const baseUrl = `http://127.0.0.1:${boundPort}`;
+      const healthRes = await fetch(`${baseUrl}/health`, {
+        headers: { [API_HEADERS.appToken]: this.apiToken },
+      });
 
-    const baseUrl = `http://127.0.0.1:${boundPort}`;
-    const healthRes = await fetch(`${baseUrl}/health`, {
-      headers: { [API_HEADERS.appToken]: this.apiToken },
-    });
-
-    if (!healthRes.ok) {
-      await this.stop();
-      throw new Error(`Backend health verification failed with HTTP ${healthRes.status}`);
-    }
-
-    this.apiBaseUrl = baseUrl;
-
-    child.on('exit', (code, signal) => {
-      this.child = null;
-      this.apiBaseUrl = null;
-      if (!this.isStopping) {
-        console.error(`Backend process exited unexpectedly (code=${code}, signal=${signal})`);
+      if (!healthRes.ok) {
+        throw new Error(`Backend health verification failed with HTTP ${healthRes.status}`);
       }
-    });
 
-    return this.getConfig();
+      this.apiBaseUrl = baseUrl;
+
+      child.on('exit', (code, signal) => {
+        this.child = null;
+        this.apiBaseUrl = null;
+        if (!this.isStopping) {
+          console.error(`Backend process exited unexpectedly (code=${code}, signal=${signal})`);
+        }
+      });
+
+      return this.getConfig();
+    } catch (error) {
+      await this.stop().catch(() => {});
+      throw error;
+    }
   }
 
   async stop(): Promise<void> {
@@ -247,6 +251,13 @@ export class BackendManager {
       child.kill('SIGTERM');
       const exitedAfterTerm = await waitForExit(1_500);
       if (!exitedAfterTerm) {
+        if (process.platform === 'win32' && child.pid) {
+          try {
+            spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+          } catch {
+            // Ignore taskkill errors if process already exited
+          }
+        }
         child.kill('SIGKILL');
         await waitForExit(1_000);
       }

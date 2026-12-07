@@ -52,8 +52,12 @@ if (hasSingleInstanceLock) {
       await backendManager.start();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      dialog.showErrorBox(`${APP_CONFIG.name} — Startup Error`, message);
-      app.quit();
+      console.error(`[main] Startup Error: ${message}`);
+      await backendManager.stop().catch(() => {});
+      if (process.env.CI !== 'true' && process.env.RENT_DISABLE_ERROR_DIALOG !== '1') {
+        dialog.showErrorBox(`${APP_CONFIG.name} — Startup Error`, message);
+      }
+      app.exit(1);
       return;
     }
 

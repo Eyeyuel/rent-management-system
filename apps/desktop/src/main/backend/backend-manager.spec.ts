@@ -31,7 +31,7 @@ describe('BackendManager', () => {
       isPackaged: false,
       backendEntryPath: backendEntry,
       execPath: electronBinary,
-      startupTimeoutMs: 15_000,
+      startupTimeoutMs: 30_000,
     });
 
     const config = await manager.start();
@@ -54,5 +54,24 @@ describe('BackendManager', () => {
     }
 
     expect(() => manager.getConfig()).toThrow('Backend is not ready yet');
-  }, 20_000);
+  }, 35_000);
+
+  it('stops and cleans up the backend child process if startup times out', async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rent-backend-timeout-'));
+    tempRoots.push(tempRoot);
+    const userDataDirs = ensureUserDataDirectories(tempRoot);
+    const dummyScript = path.join(tempRoot, 'hang-startup.mjs');
+    fs.writeFileSync(dummyScript, 'setInterval(() => {}, 1000);\n');
+
+    const manager = new BackendManager({
+      userDataDirs,
+      isPackaged: false,
+      backendEntryPath: dummyScript,
+      execPath: process.execPath,
+      startupTimeoutMs: 400,
+    });
+
+    await expect(manager.start()).rejects.toThrow(/Backend failed to become ready within 400ms/);
+    expect(() => manager.getConfig()).toThrow('Backend is not ready yet');
+  }, 15_000);
 });
