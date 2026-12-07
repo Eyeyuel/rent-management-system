@@ -1,10 +1,20 @@
 import type {
   AppLanguage,
+  ChargeFilterBucket,
+  ChargeSortKey,
+  ChargeStatus,
+  ExpenseListResult,
   ExpenseRecord,
+  ExpenseSortKey,
+  ExpenseStatusFilter,
   FinanceOverview,
-  PaginatedResult,
+  LedgerEntryType,
+  PaymentEntryListResult,
   PaymentEntryRecord,
+  PaymentMethod,
+  PaymentSortKey,
   PdfTemplatePayload,
+  RentChargeListResult,
   RentChargeRecord,
   UpcomingPaymentReminderRecord,
 } from '@rent/shared-types';
@@ -33,16 +43,38 @@ export const financeService = {
       leaseId?: string;
       buildingId?: string;
       search?: string;
+      bucket?: ChargeFilterBucket;
+      status?: ChargeStatus;
+      dueSoonDays?: number;
+      periodMonth?: string;
+      dueFrom?: string;
+      dueTo?: string;
+      sortBy?: ChargeSortKey;
     } = {},
-  ): Promise<PaginatedResult<RentChargeRecord>> {
+  ): Promise<RentChargeListResult> {
     const query = new URLSearchParams();
     if (params.page) query.set('page', String(params.page));
     if (params.pageSize) query.set('pageSize', String(params.pageSize));
     if (params.leaseId) query.set('leaseId', params.leaseId);
     if (params.buildingId) query.set('buildingId', params.buildingId);
     if (params.search) query.set('search', params.search);
+    if (params.bucket) query.set('bucket', params.bucket);
+    if (params.status) query.set('status', params.status);
+    if (params.dueSoonDays !== undefined) query.set('dueSoonDays', String(params.dueSoonDays));
+    if (params.periodMonth) query.set('periodMonth', params.periodMonth);
+    if (params.dueFrom) query.set('dueFrom', params.dueFrom);
+    if (params.dueTo) query.set('dueTo', params.dueTo);
+    if (params.sortBy) query.set('sortBy', params.sortBy);
     const qs = query.toString();
-    return apiRequest<PaginatedResult<RentChargeRecord>>(`/finance/charges${qs ? `?${qs}` : ''}`);
+    return apiRequest<RentChargeListResult>(`/finance/charges${qs ? `?${qs}` : ''}`);
+  },
+
+  getBatchInvoicesHtml(chargeIds: string[], lang?: AppLanguage): Promise<PdfTemplatePayload> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<PdfTemplatePayload>(`/finance/charges/batch-invoice-html${qs}`, {
+      method: 'POST',
+      body: JSON.stringify({ chargeIds }),
+    });
   },
 
   getCharge(id: string): Promise<RentChargeRecord> {
@@ -93,18 +125,26 @@ export const financeService = {
       leaseId?: string;
       buildingId?: string;
       search?: string;
+      entryType?: LedgerEntryType;
+      paymentMethod?: PaymentMethod;
+      dateFrom?: string;
+      dateTo?: string;
+      sortBy?: PaymentSortKey;
     } = {},
-  ): Promise<PaginatedResult<PaymentEntryRecord>> {
+  ): Promise<PaymentEntryListResult> {
     const query = new URLSearchParams();
     if (params.page) query.set('page', String(params.page));
     if (params.pageSize) query.set('pageSize', String(params.pageSize));
     if (params.leaseId) query.set('leaseId', params.leaseId);
     if (params.buildingId) query.set('buildingId', params.buildingId);
     if (params.search) query.set('search', params.search);
+    if (params.entryType) query.set('entryType', params.entryType);
+    if (params.paymentMethod) query.set('paymentMethod', params.paymentMethod);
+    if (params.dateFrom) query.set('dateFrom', params.dateFrom);
+    if (params.dateTo) query.set('dateTo', params.dateTo);
+    if (params.sortBy) query.set('sortBy', params.sortBy);
     const qs = query.toString();
-    return apiRequest<PaginatedResult<PaymentEntryRecord>>(
-      `/finance/payments${qs ? `?${qs}` : ''}`,
-    );
+    return apiRequest<PaymentEntryListResult>(`/finance/payments${qs ? `?${qs}` : ''}`);
   },
 
   recordPayment(input: RecordPaymentInput): Promise<PaymentEntryRecord> {
@@ -146,15 +186,25 @@ export const financeService = {
       pageSize?: number;
       buildingId?: string;
       search?: string;
+      category?: string;
+      status?: ExpenseStatusFilter;
+      dateFrom?: string;
+      dateTo?: string;
+      sortBy?: ExpenseSortKey;
     } = {},
-  ): Promise<PaginatedResult<ExpenseRecord>> {
+  ): Promise<ExpenseListResult> {
     const query = new URLSearchParams();
     if (params.page) query.set('page', String(params.page));
     if (params.pageSize) query.set('pageSize', String(params.pageSize));
     if (params.buildingId) query.set('buildingId', params.buildingId);
     if (params.search) query.set('search', params.search);
+    if (params.category) query.set('category', params.category);
+    if (params.status) query.set('status', params.status);
+    if (params.dateFrom) query.set('dateFrom', params.dateFrom);
+    if (params.dateTo) query.set('dateTo', params.dateTo);
+    if (params.sortBy) query.set('sortBy', params.sortBy);
     const qs = query.toString();
-    return apiRequest<PaginatedResult<ExpenseRecord>>(`/finance/expenses${qs ? `?${qs}` : ''}`);
+    return apiRequest<ExpenseListResult>(`/finance/expenses${qs ? `?${qs}` : ''}`);
   },
 
   createExpense(input: CreateExpenseInput): Promise<ExpenseRecord> {

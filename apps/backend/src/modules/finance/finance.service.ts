@@ -8,28 +8,33 @@ import {
 import { BRAND_THEME_COLORS } from '@rent/shared-config';
 import type {
   AppLanguage,
+  ChargeFilterCounts,
   ChargeLineItemRecord,
+  ExpenseListResult,
   ExpenseRecord,
   FinanceOverview,
-  PaginatedResult,
+  PaymentEntryListResult,
   PaymentEntryRecord,
   PdfTemplatePayload,
+  RentChargeListResult,
   RentChargeRecord,
   UpcomingPaymentReminderRecord,
 } from '@rent/shared-types';
 import { formatCents, formatDualCalendarDate, toCents } from '@rent/shared-utils';
 import type {
+  ChargesQuery,
   CreateAdjustmentInput,
   CreateChargeLineItemInput,
   CreateExpenseInput,
-  LedgerQuery,
-  PaginationQuery,
+  ExpensesQuery,
+  PaymentsQuery,
   RecordDepositInput,
   RecordPaymentInput,
   ReversePaymentInput,
   UpdateChargeLineItemInput,
   VoidExpenseInput,
 } from '@rent/shared-validation';
+import type { Prisma } from '@prisma/client';
 import {
   ETHIOPIC_FONT_STACK,
   getBackendTranslations,
@@ -37,7 +42,7 @@ import {
 } from '../../common/i18n/backend-i18n.js';
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
-import { getEndOfUtcDay } from '../leases/lease-charges.helper.js';
+import { getEndOfUtcDay, getStartOfUtcDay } from '../leases/lease-charges.helper.js';
 import {
   buildUpcomingPaymentReminders,
   calculateChargeFinancials,
@@ -92,6 +97,21 @@ function formatChargeLineMeterInfo(
     return `${line.previousReading} → ${line.currentReading}${rateSuffix}`;
   }
   return line.lineType === 'BASE_RENT' ? `${cycleMonths} mo` : '—';
+}
+
+function parseOptionalDateBound(
+  raw: string | undefined,
+  endOfDay: boolean,
+  label: string,
+): Date | undefined {
+  if (!raw?.trim()) {
+    return undefined;
+  }
+  const parsed = new Date(raw.trim());
+  if (Number.isNaN(parsed.getTime())) {
+    throw new BadRequestException(`Invalid ${label}`);
+  }
+  return endOfDay ? getEndOfUtcDay(parsed) : getStartOfUtcDay(parsed);
 }
 
 @Injectable()
@@ -154,7 +174,12 @@ export class FinanceService {
     lease: {
       leaseNumber: string;
       room: { roomNumber: string; building: { name: string } };
-      tenant: { fullName: string; brandName: string | null; tinNumber: string | null };
+      tenant: {
+        fullName: string;
+        brandName: string | null;
+        tinNumber: string | null;
+        phone?: string | null;
+      };
     };
     payments: Array<{ amountCents: number }>;
     lineItems: Array<{
@@ -183,6 +208,7 @@ export class FinanceService {
       tenantName: c.lease.tenant.fullName,
       tenantBrandName: c.lease.tenant.brandName ?? null,
       tenantTinNumber: c.lease.tenant.tinNumber ?? null,
+      tenantPhone: c.lease.tenant.phone ?? null,
       periodMonth: c.periodMonth,
       periodStartDate: c.periodStartDate ? c.periodStartDate.toISOString() : null,
       periodEndDate: c.periodEndDate ? c.periodEndDate.toISOString() : null,
@@ -252,7 +278,9 @@ export class FinanceService {
       include: {
         lease: {
           include: {
-            tenant: { select: { fullName: true, brandName: true, tinNumber: true } },
+            tenant: {
+              select: { fullName: true, brandName: true, tinNumber: true, phone: true },
+            },
             room: { include: { building: { select: { name: true } } } },
           },
         },
@@ -363,54 +391,186 @@ export class FinanceService {
     };
   }
 
-  async listCharges(query: LedgerQuery): Promise<PaginatedResult<RentChargeRecord>> {
-    const where: {
-      leaseId?: string;
-      lease?: { room: { buildingId: string } };
-      OR?: Array<Record<string, unknown>>;
-    } = {};
+  async listCharges(query: ChargesQuery): Promise<RentChargeListResult> {
+    const now = new Date();
+    const startOfToday = getStartOfUtcDay(now);
+    const endOfToday = getEndOfUtcDay(now);
+    const dueSoonDays = query.dueSoonDays ?? 10;
+    const endOfDueSoon = getEndOfUtcDay(
+      new Date(startOfToday.getTime() + dueSoonDays * 86_400_000),
+    );
 
+    const baseConditions: Prisma.RentChargeWhereInput[] = [];
     if (query.leaseId) {
-      where.leaseId = query.leaseId;
+      baseConditions.push({ leaseId: query.leaseId });
     }
     if (query.buildingId) {
-      where.lease = { room: { buildingId: query.buildingId } };
+      baseConditions.push({ lease: { room: { buildingId: query.buildingId } } });
     }
-    if (query.search) {
-      where.OR = [
-        { periodMonth: { contains: query.search } },
-        { lease: { leaseNumber: { contains: query.search } } },
-        { lease: { tenant: { fullName: { contains: query.search } } } },
-        { lease: { room: { roomNumber: { contains: query.search } } } },
-      ];
+    if (query.periodMonth) {
+      baseConditions.push({ periodMonth: query.periodMonth });
     }
 
+    const dueFrom = parseOptionalDateBound(query.dueFrom, false, 'dueFrom');
+    const dueTo = parseOptionalDateBound(query.dueTo, true, 'dueTo');
+    if (dueFrom || dueTo) {
+      baseConditions.push({
+        dueDate: {
+          ...(dueFrom ? { gte: dueFrom } : {}),
+          ...(dueTo ? { lte: dueTo } : {}),
+        },
+      });
+    }
+
+    if (query.search) {
+      baseConditions.push({
+        OR: [
+          { periodMonth: { contains: query.search } },
+          { lease: { leaseNumber: { contains: query.search } } },
+          { lease: { tenant: { fullName: { contains: query.search } } } },
+          { lease: { tenant: { brandName: { contains: query.search } } } },
+          { lease: { tenant: { phone: { contains: query.search } } } },
+          { lease: { room: { roomNumber: { contains: query.search } } } },
+          { lease: { room: { building: { name: { contains: query.search } } } } },
+        ],
+      });
+    }
+
+    const baseWhere: Prisma.RentChargeWhereInput =
+      baseConditions.length > 0 ? { AND: baseConditions } : {};
+
+    const filterConditions: Prisma.RentChargeWhereInput[] = [...baseConditions];
+    if (query.status) {
+      filterConditions.push({ status: query.status });
+    }
+
+    const bucket = query.bucket ?? 'all';
+    if (bucket === 'overdue') {
+      filterConditions.push({ status: 'OPEN', dueDate: { lt: startOfToday } });
+    } else if (bucket === 'due_today') {
+      filterConditions.push({
+        status: 'OPEN',
+        dueDate: { gte: startOfToday, lte: endOfToday },
+      });
+    } else if (bucket === 'due_soon') {
+      filterConditions.push({
+        status: 'OPEN',
+        dueDate: { gte: startOfToday, lte: endOfDueSoon },
+      });
+    } else if (bucket === 'upcoming') {
+      filterConditions.push({ status: 'OPEN', dueDate: { gt: endOfToday } });
+    } else if (bucket === 'paid') {
+      filterConditions.push({ status: 'PAID' });
+    } else if (bucket === 'void') {
+      filterConditions.push({ status: 'VOID' });
+    }
+
+    const where: Prisma.RentChargeWhereInput =
+      filterConditions.length > 0 ? { AND: filterConditions } : {};
+
+    const sortBy = query.sortBy ?? 'dueDateAsc';
+    const orderBy: Prisma.RentChargeOrderByWithRelationInput[] =
+      sortBy === 'dueDateDesc'
+        ? [{ dueDate: 'desc' }, { periodMonth: 'desc' }]
+        : sortBy === 'amountDesc'
+          ? [{ amountCents: 'desc' }, { dueDate: 'asc' }]
+          : sortBy === 'tenantAsc'
+            ? [{ lease: { tenant: { fullName: 'asc' } } }, { dueDate: 'asc' }]
+            : [{ dueDate: 'asc' }, { periodMonth: 'asc' }];
+
     const skip = (query.page - 1) * query.pageSize;
-    const [rows, total] = await Promise.all([
+    const [rows, filteredTotalsRows, facetRows] = await Promise.all([
       this.prisma.rentCharge.findMany({
         where,
         include: {
           lease: {
             include: {
-              tenant: { select: { fullName: true, brandName: true, tinNumber: true } },
+              tenant: {
+                select: { fullName: true, brandName: true, tinNumber: true, phone: true },
+              },
               room: { include: { building: { select: { name: true } } } },
             },
           },
           payments: { select: { amountCents: true } },
           lineItems: { orderBy: { createdAt: 'asc' } },
         },
-        orderBy: [{ dueDate: 'asc' }, { periodMonth: 'asc' }],
+        orderBy,
         skip,
         take: query.pageSize,
       }),
-      this.prisma.rentCharge.count({ where }),
+      this.prisma.rentCharge.findMany({
+        where,
+        select: {
+          amountCents: true,
+          status: true,
+          payments: { select: { amountCents: true } },
+        },
+      }),
+      this.prisma.rentCharge.findMany({
+        where: baseWhere,
+        select: {
+          status: true,
+          dueDate: true,
+        },
+      }),
     ]);
+
+    const counts: ChargeFilterCounts = {
+      all: facetRows.length,
+      overdue: 0,
+      dueToday: 0,
+      dueSoon: 0,
+      upcoming: 0,
+      paid: 0,
+      void: 0,
+    };
+
+    for (const row of facetRows) {
+      if (row.status === 'PAID') {
+        counts.paid += 1;
+        continue;
+      }
+      if (row.status === 'VOID') {
+        counts.void += 1;
+        continue;
+      }
+      const dueMs = row.dueDate.getTime();
+      if (dueMs < startOfToday.getTime()) {
+        counts.overdue += 1;
+      } else {
+        counts.upcoming += 1;
+        if (dueMs <= endOfToday.getTime()) {
+          counts.dueToday += 1;
+        }
+        if (dueMs <= endOfDueSoon.getTime()) {
+          counts.dueSoon += 1;
+        }
+      }
+    }
+
+    let totalBilledCents = 0;
+    let totalPaidCents = 0;
+    let totalOutstandingCents = 0;
+    for (const row of filteredTotalsRows) {
+      const paid = row.payments.reduce((sum, p) => sum + p.amountCents, 0);
+      totalBilledCents += row.amountCents;
+      totalPaidCents += paid;
+      if (row.status !== 'VOID') {
+        totalOutstandingCents += Math.max(0, row.amountCents - paid);
+      }
+    }
 
     return {
       items: rows.map((row) => this.toRentChargeRecord(row)),
-      total,
+      total: filteredTotalsRows.length,
       page: query.page,
       pageSize: query.pageSize,
+      counts,
+      summary: {
+        totalBilledCents,
+        totalPaidCents,
+        totalOutstandingCents,
+      },
     };
   }
 
@@ -696,32 +856,59 @@ export class FinanceService {
     };
   }
 
-  async listPayments(query: LedgerQuery): Promise<PaginatedResult<PaymentEntryRecord>> {
-    const where: {
-      leaseId?: string;
-      lease?: { room: { buildingId: string } };
-      OR?: Array<Record<string, unknown>>;
-    } = {};
+  async listPayments(query: PaymentsQuery): Promise<PaymentEntryListResult> {
+    const conditions: Prisma.PaymentEntryWhereInput[] = [];
 
     if (query.leaseId) {
-      where.leaseId = query.leaseId;
+      conditions.push({ leaseId: query.leaseId });
     }
     if (query.buildingId) {
-      where.lease = { room: { buildingId: query.buildingId } };
+      conditions.push({ lease: { room: { buildingId: query.buildingId } } });
     }
-    if (query.search) {
-      where.OR = [
-        { entryNumber: { contains: query.search } },
-        { bankName: { contains: query.search } },
-        { chequeNumber: { contains: query.search } },
-        { referenceNumber: { contains: query.search } },
-        { lease: { leaseNumber: { contains: query.search } } },
-        { lease: { tenant: { fullName: { contains: query.search } } } },
-      ];
+    if (query.entryType) {
+      conditions.push({ entryType: query.entryType });
+    }
+    if (query.paymentMethod) {
+      conditions.push({ paymentMethod: query.paymentMethod });
     }
 
+    const dateFrom = parseOptionalDateBound(query.dateFrom, false, 'dateFrom');
+    const dateTo = parseOptionalDateBound(query.dateTo, true, 'dateTo');
+    if (dateFrom || dateTo) {
+      conditions.push({
+        paidAt: {
+          ...(dateFrom ? { gte: dateFrom } : {}),
+          ...(dateTo ? { lte: dateTo } : {}),
+        },
+      });
+    }
+
+    if (query.search) {
+      conditions.push({
+        OR: [
+          { entryNumber: { contains: query.search } },
+          { bankName: { contains: query.search } },
+          { chequeNumber: { contains: query.search } },
+          { referenceNumber: { contains: query.search } },
+          { lease: { leaseNumber: { contains: query.search } } },
+          { lease: { room: { roomNumber: { contains: query.search } } } },
+          { lease: { tenant: { fullName: { contains: query.search } } } },
+          { lease: { tenant: { phone: { contains: query.search } } } },
+        ],
+      });
+    }
+
+    const where: Prisma.PaymentEntryWhereInput = conditions.length > 0 ? { AND: conditions } : {};
+    const sortBy = query.sortBy ?? 'paidAtDesc';
+    const orderBy: Prisma.PaymentEntryOrderByWithRelationInput[] =
+      sortBy === 'paidAtAsc'
+        ? [{ paidAt: 'asc' }, { createdAt: 'asc' }]
+        : sortBy === 'amountDesc'
+          ? [{ amountCents: 'desc' }, { paidAt: 'desc' }]
+          : [{ paidAt: 'desc' }, { createdAt: 'desc' }];
+
     const skip = (query.page - 1) * query.pageSize;
-    const [rows, total] = await Promise.all([
+    const [rows, summaryRows] = await Promise.all([
       this.prisma.paymentEntry.findMany({
         where,
         include: {
@@ -736,12 +923,26 @@ export class FinanceService {
           reversals: { select: { id: true } },
           recordedBy: { select: { username: true } },
         },
-        orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }],
+        orderBy,
         skip,
         take: query.pageSize,
       }),
-      this.prisma.paymentEntry.count({ where }),
+      this.prisma.paymentEntry.findMany({
+        where,
+        select: { entryType: true, amountCents: true },
+      }),
     ]);
+
+    let totalNetAmountCents = 0;
+    let paymentCount = 0;
+    let depositCount = 0;
+    let reversalCount = 0;
+    for (const entry of summaryRows) {
+      totalNetAmountCents += entry.amountCents;
+      if (entry.entryType === 'PAYMENT') paymentCount += 1;
+      else if (entry.entryType === 'DEPOSIT') depositCount += 1;
+      else if (entry.entryType === 'REVERSAL') reversalCount += 1;
+    }
 
     return {
       items: rows.map((entry) => ({
@@ -771,9 +972,15 @@ export class FinanceService {
         isReversed: entry.reversals.length > 0,
         createdAt: entry.createdAt.toISOString(),
       })),
-      total,
+      total: summaryRows.length,
       page: query.page,
       pageSize: query.pageSize,
+      summary: {
+        totalNetAmountCents,
+        paymentCount,
+        depositCount,
+        reversalCount,
+      },
     };
   }
 
@@ -1143,25 +1350,53 @@ export class FinanceService {
     };
   }
 
-  async getInvoiceHtml(chargeId: string, locale: AppLanguage = 'en'): Promise<PdfTemplatePayload> {
-    const [charge, metaRow] = await Promise.all([
-      this.getFormattedCharge(chargeId),
-      this.prisma.rentCharge.findUnique({
-        where: { id: chargeId },
-        select: {
-          lease: {
-            select: {
-              room: {
-                select: {
-                  building: { select: { address: true } },
-                },
-              },
-            },
-          },
-        },
-      }),
-    ]);
-    const buildingAddress = metaRow?.lease.room.building.address ?? '';
+  private buildInvoiceNoticeStyles(): string {
+    return `
+    @page { size: A4 portrait; margin: 16mm 18mm; }
+    * { box-sizing: border-box; }
+    body { font-family: ${ETHIOPIC_FONT_STACK}; color: ${BRAND_THEME_COLORS.textHex}; font-size: 11.5px; line-height: 1.5; margin: 0; }
+    .notice-page { page-break-after: always; }
+    .notice-page:last-child { page-break-after: auto; }
+    .letterhead { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid ${BRAND_THEME_COLORS.primaryHex}; padding-bottom: 12px; margin-bottom: 16px; }
+    .org-name { margin: 0 0 2px 0; font-size: 18px; font-weight: 700; color: ${BRAND_THEME_COLORS.primaryHex}; }
+    .org-address { color: ${BRAND_THEME_COLORS.mutedTextHex}; font-size: 10.5px; }
+    .doc-kind { margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: ${BRAND_THEME_COLORS.secondaryHex}; }
+    .doc-meta { text-align: right; font-size: 10.5px; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
+    .doc-meta div { margin-bottom: 2px; }
+    .doc-meta strong { color: ${BRAND_THEME_COLORS.textHex}; }
+    .badge { display: inline-block; margin-top: 4px; padding: 3px 8px; border-radius: 4px; font-weight: 700; font-size: 10.5px; border: 1px solid ${BRAND_THEME_COLORS.primaryHex}; color: ${BRAND_THEME_COLORS.primaryHex}; }
+    .addressee { margin-bottom: 14px; }
+    .to-name { font-size: 13px; font-weight: 700; text-decoration: underline; color: ${BRAND_THEME_COLORS.textHex}; }
+    .to-sub { font-size: 10.5px; color: ${BRAND_THEME_COLORS.mutedTextHex}; margin-top: 2px; }
+    .subject-line { margin: 10px 0 12px 0; padding: 7px 10px; background: #f8fafc; border-left: 3px solid ${BRAND_THEME_COLORS.primaryHex}; font-weight: 700; font-size: 11.5px; }
+    .salutation { font-weight: 600; margin-bottom: 8px; }
+    .notice-body { margin: 0 0 10px 0; text-align: justify; }
+    .details-lead { margin: 0 0 8px 0; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; margin-top: 4px; margin-bottom: 16px; }
+    th { background: ${BRAND_THEME_COLORS.primaryHex}; color: ${BRAND_THEME_COLORS.whiteHex}; text-align: left; padding: 7px 8px; font-size: 10px; text-transform: uppercase; border: 1px solid ${BRAND_THEME_COLORS.primaryHex}; }
+    th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td { padding: 7px 8px; border: 1px solid ${BRAND_THEME_COLORS.borderHex}; vertical-align: top; }
+    .num-col { width: 32px; text-align: center; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
+    .line-title { font-weight: 600; }
+    .line-sub { font-size: 10px; color: ${BRAND_THEME_COLORS.mutedTextHex}; margin-top: 1px; }
+    .row-total { font-weight: 600; }
+    .summary-label { text-align: right; color: ${BRAND_THEME_COLORS.mutedTextHex}; font-weight: 600; background: #f8fafc; }
+    tfoot tr.subtotal-summary td { background: #f1f5f9; font-weight: 700; border-top: 2px solid ${BRAND_THEME_COLORS.primaryHex}; }
+    .total-row td { font-size: 12.5px; font-weight: 700; color: ${BRAND_THEME_COLORS.primaryHex}; background: #f8fafc; }
+    .balance-row td { font-size: 12px; font-weight: 700; color: ${BRAND_THEME_COLORS.secondaryHex}; }
+    .closing { margin-top: 14px; }
+    .closing p { margin: 0 0 10px 0; }
+    .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 26px; }
+    .sig-box { border-top: 1px solid ${BRAND_THEME_COLORS.mutedTextHex}; padding-top: 5px; font-size: 10px; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
+    .footer { margin-top: 22px; font-size: 9.5px; color: ${BRAND_THEME_COLORS.subtleTextHex}; display: flex; justify-content: space-between; border-top: 1px solid ${BRAND_THEME_COLORS.borderLightHex}; padding-top: 8px; }
+    `;
+  }
+
+  private renderInvoiceNoticeBodyHtml(
+    charge: RentChargeRecord,
+    buildingAddress: string,
+    locale: AppLanguage,
+  ): string {
     const dict = getBackendTranslations(locale);
     const intlLocale = getIntlLocale(locale);
     const statusLabel = dict.invoice.chargeStatuses[charge.status] ?? charge.status;
@@ -1277,50 +1512,7 @@ export class FinanceService {
           dueDate: dueDateText,
         });
 
-    const html = `<!DOCTYPE html>
-<html lang="${escapeHtml(locale)}">
-<head>
-  <meta charset="UTF-8" />
-  <title>${escapeHtml(dict.invoice.pageTitle(charge.leaseNumber, charge.periodMonth))}</title>
-  <style>
-    @page { size: A4 portrait; margin: 16mm 18mm; }
-    * { box-sizing: border-box; }
-    body { font-family: ${ETHIOPIC_FONT_STACK}; color: ${BRAND_THEME_COLORS.textHex}; font-size: 11.5px; line-height: 1.5; margin: 0; }
-    .letterhead { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid ${BRAND_THEME_COLORS.primaryHex}; padding-bottom: 12px; margin-bottom: 16px; }
-    .org-name { margin: 0 0 2px 0; font-size: 18px; font-weight: 700; color: ${BRAND_THEME_COLORS.primaryHex}; }
-    .org-address { color: ${BRAND_THEME_COLORS.mutedTextHex}; font-size: 10.5px; }
-    .doc-kind { margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: ${BRAND_THEME_COLORS.secondaryHex}; }
-    .doc-meta { text-align: right; font-size: 10.5px; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
-    .doc-meta div { margin-bottom: 2px; }
-    .doc-meta strong { color: ${BRAND_THEME_COLORS.textHex}; }
-    .badge { display: inline-block; margin-top: 4px; padding: 3px 8px; border-radius: 4px; font-weight: 700; font-size: 10.5px; border: 1px solid ${BRAND_THEME_COLORS.primaryHex}; color: ${BRAND_THEME_COLORS.primaryHex}; }
-    .addressee { margin-bottom: 14px; }
-    .to-name { font-size: 13px; font-weight: 700; text-decoration: underline; color: ${BRAND_THEME_COLORS.textHex}; }
-    .to-sub { font-size: 10.5px; color: ${BRAND_THEME_COLORS.mutedTextHex}; margin-top: 2px; }
-    .subject-line { margin: 10px 0 12px 0; padding: 7px 10px; background: #f8fafc; border-left: 3px solid ${BRAND_THEME_COLORS.primaryHex}; font-weight: 700; font-size: 11.5px; }
-    .salutation { font-weight: 600; margin-bottom: 8px; }
-    .notice-body { margin: 0 0 10px 0; text-align: justify; }
-    .details-lead { margin: 0 0 8px 0; font-weight: 600; }
-    table { width: 100%; border-collapse: collapse; margin-top: 4px; margin-bottom: 16px; }
-    th { background: ${BRAND_THEME_COLORS.primaryHex}; color: ${BRAND_THEME_COLORS.whiteHex}; text-align: left; padding: 7px 8px; font-size: 10px; text-transform: uppercase; border: 1px solid ${BRAND_THEME_COLORS.primaryHex}; }
-    th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    td { padding: 7px 8px; border: 1px solid ${BRAND_THEME_COLORS.borderHex}; vertical-align: top; }
-    .num-col { width: 32px; text-align: center; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
-    .line-title { font-weight: 600; }
-    .line-sub { font-size: 10px; color: ${BRAND_THEME_COLORS.mutedTextHex}; margin-top: 1px; }
-    .row-total { font-weight: 600; }
-    .summary-label { text-align: right; color: ${BRAND_THEME_COLORS.mutedTextHex}; font-weight: 600; background: #f8fafc; }
-    tfoot tr.subtotal-summary td { background: #f1f5f9; font-weight: 700; border-top: 2px solid ${BRAND_THEME_COLORS.primaryHex}; }
-    .total-row td { font-size: 12.5px; font-weight: 700; color: ${BRAND_THEME_COLORS.primaryHex}; background: #f8fafc; }
-    .balance-row td { font-size: 12px; font-weight: 700; color: ${BRAND_THEME_COLORS.secondaryHex}; }
-    .closing { margin-top: 14px; }
-    .closing p { margin: 0 0 10px 0; }
-    .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 26px; }
-    .sig-box { border-top: 1px solid ${BRAND_THEME_COLORS.mutedTextHex}; padding-top: 5px; font-size: 10px; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
-    .footer { margin-top: 22px; font-size: 9.5px; color: ${BRAND_THEME_COLORS.subtleTextHex}; display: flex; justify-content: space-between; border-top: 1px solid ${BRAND_THEME_COLORS.borderLightHex}; padding-top: 8px; }
-  </style>
-</head>
-<body>
+    return `<section class="notice-page">
   <div class="letterhead">
     <div>
       <h1 class="org-name">${escapeHtml(charge.buildingName)}</h1>
@@ -1400,6 +1592,39 @@ export class FinanceService {
     <span>${escapeHtml(dict.invoice.pageTitle(charge.leaseNumber, charge.periodMonth))}</span>
     <span>${escapeHtml(dict.printedOfflineFooter)}</span>
   </div>
+</section>`;
+  }
+
+  async getInvoiceHtml(chargeId: string, locale: AppLanguage = 'en'): Promise<PdfTemplatePayload> {
+    const [charge, metaRow] = await Promise.all([
+      this.getFormattedCharge(chargeId),
+      this.prisma.rentCharge.findUnique({
+        where: { id: chargeId },
+        select: {
+          lease: {
+            select: {
+              room: {
+                select: {
+                  building: { select: { address: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+    const buildingAddress = metaRow?.lease.room.building.address ?? '';
+    const dict = getBackendTranslations(locale);
+    const bodyHtml = this.renderInvoiceNoticeBodyHtml(charge, buildingAddress, locale);
+    const html = `<!DOCTYPE html>
+<html lang="${escapeHtml(locale)}">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(dict.invoice.pageTitle(charge.leaseNumber, charge.periodMonth))}</title>
+  <style>${this.buildInvoiceNoticeStyles()}</style>
+</head>
+<body>
+${bodyHtml}
 </body>
 </html>`;
 
@@ -1409,33 +1634,138 @@ export class FinanceService {
     };
   }
 
-  async listExpenses(query: PaginationQuery): Promise<PaginatedResult<ExpenseRecord>> {
-    const where: { buildingId?: string; OR?: Array<Record<string, unknown>> } = {};
-    if (query.buildingId) {
-      where.buildingId = query.buildingId;
-    }
-    if (query.search) {
-      where.OR = [
-        { expenseNumber: { contains: query.search } },
-        { title: { contains: query.search } },
-        { category: { contains: query.search } },
-        { vendor: { contains: query.search } },
-      ];
+  async getBatchInvoicesHtml(
+    chargeIds: string[],
+    locale: AppLanguage = 'en',
+  ): Promise<PdfTemplatePayload> {
+    const uniqueIds = Array.from(new Set(chargeIds.map((id) => id.trim()).filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      throw new BadRequestException('At least one chargeId is required');
     }
 
+    const rows = await this.prisma.rentCharge.findMany({
+      where: { id: { in: uniqueIds } },
+      include: {
+        lease: {
+          include: {
+            tenant: {
+              select: { fullName: true, brandName: true, tinNumber: true, phone: true },
+            },
+            room: {
+              include: {
+                building: { select: { name: true, address: true } },
+              },
+            },
+          },
+        },
+        payments: { select: { amountCents: true } },
+        lineItems: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+
+    const rowMap = new Map(rows.map((r) => [r.id, r]));
+    const orderedRows = uniqueIds
+      .map((id) => rowMap.get(id))
+      .filter((r): r is NonNullable<typeof r> => Boolean(r));
+    if (orderedRows.length === 0) {
+      throw new NotFoundException('No matching invoices found');
+    }
+
+    const dict = getBackendTranslations(locale);
+    const sections = orderedRows
+      .map((row) =>
+        this.renderInvoiceNoticeBodyHtml(
+          this.toRentChargeRecord(row),
+          row.lease.room.building.address ?? '',
+          locale,
+        ),
+      )
+      .join('\n');
+
+    const html = `<!DOCTYPE html>
+<html lang="${escapeHtml(locale)}">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(dict.invoice.letterTitle)}</title>
+  <style>${this.buildInvoiceNoticeStyles()}</style>
+</head>
+<body>
+${sections}
+</body>
+</html>`;
+
+    return {
+      html,
+      defaultFileName: `payment-notices-${new Date().toISOString().slice(0, 10)}-${locale}.pdf`,
+    };
+  }
+
+  async listExpenses(query: ExpensesQuery): Promise<ExpenseListResult> {
+    const conditions: Prisma.ExpenseWhereInput[] = [];
+    if (query.buildingId) {
+      conditions.push({ buildingId: query.buildingId });
+    }
+    if (query.category) {
+      conditions.push({ category: query.category });
+    }
+    if (query.status === 'active') {
+      conditions.push({ isVoided: false });
+    } else if (query.status === 'voided') {
+      conditions.push({ isVoided: true });
+    }
+
+    const dateFrom = parseOptionalDateBound(query.dateFrom, false, 'dateFrom');
+    const dateTo = parseOptionalDateBound(query.dateTo, true, 'dateTo');
+    if (dateFrom || dateTo) {
+      conditions.push({
+        expenseDate: {
+          ...(dateFrom ? { gte: dateFrom } : {}),
+          ...(dateTo ? { lte: dateTo } : {}),
+        },
+      });
+    }
+
+    if (query.search) {
+      conditions.push({
+        OR: [
+          { expenseNumber: { contains: query.search } },
+          { title: { contains: query.search } },
+          { category: { contains: query.search } },
+          { vendor: { contains: query.search } },
+          { receiptRef: { contains: query.search } },
+        ],
+      });
+    }
+
+    const where: Prisma.ExpenseWhereInput = conditions.length > 0 ? { AND: conditions } : {};
+    const sortBy = query.sortBy ?? 'expenseDateDesc';
+    const orderBy: Prisma.ExpenseOrderByWithRelationInput[] =
+      sortBy === 'expenseDateAsc'
+        ? [{ expenseDate: 'asc' }, { createdAt: 'asc' }]
+        : sortBy === 'amountDesc'
+          ? [{ amountCents: 'desc' }, { expenseDate: 'desc' }]
+          : [{ expenseDate: 'desc' }, { createdAt: 'desc' }];
+
     const skip = (query.page - 1) * query.pageSize;
-    const [rows, total] = await Promise.all([
+    const [rows, total, activeAgg] = await Promise.all([
       this.prisma.expense.findMany({
         where,
         include: {
           building: { select: { name: true } },
           recordedBy: { select: { username: true } },
         },
-        orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
+        orderBy,
         skip,
         take: query.pageSize,
       }),
       this.prisma.expense.count({ where }),
+      this.prisma.expense.aggregate({
+        where:
+          conditions.length > 0
+            ? { AND: [...conditions, { isVoided: false }] }
+            : { isVoided: false },
+        _sum: { amountCents: true },
+      }),
     ]);
 
     return {
@@ -1460,6 +1790,9 @@ export class FinanceService {
       total,
       page: query.page,
       pageSize: query.pageSize,
+      summary: {
+        totalActiveAmountCents: activeAgg._sum.amountCents ?? 0,
+      },
     };
   }
 

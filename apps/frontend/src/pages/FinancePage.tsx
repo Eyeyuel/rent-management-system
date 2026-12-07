@@ -1,5 +1,6 @@
 import AddIcon from '@mui/icons-material/Add';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import UndoIcon from '@mui/icons-material/Undo';
@@ -9,24 +10,40 @@ import {
   Button,
   Chip,
   IconButton,
+  MenuItem,
+  Paper,
   Skeleton,
   Stack,
   Tab,
   Tabs,
+  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
-import type {
-  AppLanguage,
-  ExpenseRecord,
-  PaymentEntryRecord,
-  RentChargeRecord,
-  UpcomingPaymentReminderRecord,
+import {
+  type AppLanguage,
+  type ChargeFilterBucket,
+  CHARGE_SORT_KEYS,
+  type ChargeSortKey,
+  EXPENSE_SORT_KEYS,
+  type ExpenseSortKey,
+  EXPENSE_STATUS_FILTERS,
+  type ExpenseStatusFilter,
+  type ExpenseRecord,
+  LEDGER_ENTRY_TYPES,
+  type LedgerEntryType,
+  PAYMENT_METHODS,
+  type PaymentEntryRecord,
+  type PaymentMethod,
+  PAYMENT_SORT_KEYS,
+  type PaymentSortKey,
+  type RentChargeRecord,
+  type UpcomingPaymentReminderRecord,
 } from '@rent/shared-types';
 import { formatDisplayDate, formatDualCalendarDate } from '@rent/shared-utils';
 import { reversePaymentSchema, voidExpenseSchema } from '@rent/shared-validation';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import {
@@ -34,6 +51,7 @@ import {
   DataTable,
   type DataTableColumn,
   ErrorState,
+  ExportResultBanner,
   PageHeader,
   PrintLanguageMenuButton,
   StatusChip,
@@ -61,16 +79,21 @@ import {
   invalidateLeasingGraph,
   queryKeys,
 } from '../services/query-keys.ts';
+import { reportsService } from '../services/reports.service.ts';
 import { tenantsLeasesService } from '../services/tenants-leases.service.ts';
 import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
-import { printPdfViaDesktop } from '../utils/desktop-files.ts';
+import {
+  type ExportedFileNotice,
+  printPdfViaDesktop,
+  saveExportedDocumentViaDesktop,
+} from '../utils/desktop-files.ts';
 
 interface FinanceLocationState {
   openPaymentForReminder?: UpcomingPaymentReminderRecord;
 }
 
-type ChargeFilterKind = 'all' | 'due' | 'scheduled' | 'paid' | 'void';
+const MS_PER_DAY = 86_400_000;
 
 export function FinancePage() {
   const { t, i18n } = useTranslation(['finance', 'dashboard', 'tenants', 'common']);
@@ -87,8 +110,56 @@ export function FinancePage() {
   const initialNavState = (location.state as FinanceLocationState | null) ?? null;
 
   const [handledLocationKey, setHandledLocationKey] = useState(location.key);
+  const [prevBuildingId, setPrevBuildingId] = useState(activeBuildingId);
   const [tab, setTab] = useState<'charges' | 'ledger' | 'expenses'>('charges');
-  const [chargeFilter, setChargeFilter] = useState<ChargeFilterKind>('all');
+  const [lastExport, setLastExport] = useState<ExportedFileNotice | null>(null);
+
+  // Tab 1: Invoices & Notices server filters
+  const [chargeBucket, setChargeBucket] = useState<ChargeFilterBucket>('all');
+  const [chargeSearch, setChargeSearch] = useState('');
+  const [debouncedChargeSearch, setDebouncedChargeSearch] = useState('');
+  const [chargePeriodMonth, setChargePeriodMonth] = useState('');
+  const [chargeSort, setChargeSort] = useState<ChargeSortKey>('dueDateAsc');
+  const [chargePage, setChargePage] = useState(0);
+  const [chargePageSize, setChargePageSize] = useState(25);
+  const [selectedChargeIds, setSelectedChargeIds] = useState<Set<string>>(() => new Set());
+
+  // Tab 2: Payment History server filters
+  const [paymentSearch, setPaymentSearch] = useState('');
+  const [debouncedPaymentSearch, setDebouncedPaymentSearch] = useState('');
+  const [entryTypeFilter, setEntryTypeFilter] = useState<LedgerEntryType | ''>('');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState<PaymentMethod | ''>('');
+  const [paymentDateFrom, setPaymentDateFrom] = useState('');
+  const [paymentDateTo, setPaymentDateTo] = useState('');
+  const [paymentSort, setPaymentSort] = useState<PaymentSortKey>('paidAtDesc');
+  const [paymentPage, setPaymentPage] = useState(0);
+  const [paymentPageSize, setPaymentPageSize] = useState(25);
+
+  // Tab 3: Operating Expenses server filters
+  const [expenseSearch, setExpenseSearch] = useState('');
+  const [debouncedExpenseSearch, setDebouncedExpenseSearch] = useState('');
+  const [expenseStatusFilter, setExpenseStatusFilter] = useState<ExpenseStatusFilter>('all');
+  const [expenseDateFrom, setExpenseDateFrom] = useState('');
+  const [expenseDateTo, setExpenseDateTo] = useState('');
+  const [expenseSort, setExpenseSort] = useState<ExpenseSortKey>('expenseDateDesc');
+  const [expensePage, setExpensePage] = useState(0);
+  const [expensePageSize, setExpensePageSize] = useState(25);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedChargeSearch(chargeSearch.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [chargeSearch]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedPaymentSearch(paymentSearch.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [paymentSearch]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedExpenseSearch(expenseSearch.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [expenseSearch]);
+
   const [{ startOfTodayMs, endOfTodayMs }] = useState(() => {
     const now = new Date();
     return {
@@ -138,20 +209,48 @@ export function FinancePage() {
     }
   }
 
+  if (prevBuildingId !== activeBuildingId) {
+    setPrevBuildingId(activeBuildingId);
+    setChargePage(0);
+    setPaymentPage(0);
+    setExpensePage(0);
+    setSelectedChargeIds(new Set());
+  }
+
+  const chargeParamsKey = `${chargeBucket}|${debouncedChargeSearch}|${chargePeriodMonth}|${chargeSort}|${chargePage}|${chargePageSize}`;
+  const paymentParamsKey = `${debouncedPaymentSearch}|${entryTypeFilter}|${paymentMethodFilter}|${paymentDateFrom}|${paymentDateTo}|${paymentSort}|${paymentPage}|${paymentPageSize}`;
+  const expenseParamsKey = `${debouncedExpenseSearch}|${expenseStatusFilter}|${expenseDateFrom}|${expenseDateTo}|${expenseSort}|${expensePage}|${expensePageSize}`;
+
   const overviewQuery = useQuery({
     queryKey: queryKeys.financeOverview(activeBuildingId),
     queryFn: () => financeService.getOverview(activeBuildingId || undefined),
     placeholderData: keepPreviousData,
   });
   const chargesQuery = useQuery({
-    queryKey: queryKeys.financeCharges(activeBuildingId),
+    queryKey: queryKeys.financeCharges(activeBuildingId, chargeParamsKey),
+    queryFn: () =>
+      financeService.listCharges({
+        page: chargePage + 1,
+        pageSize: chargePageSize,
+        buildingId: activeBuildingId || undefined,
+        bucket: chargeBucket,
+        search: debouncedChargeSearch || undefined,
+        periodMonth: chargePeriodMonth || undefined,
+        sortBy: chargeSort,
+      }),
+    placeholderData: keepPreviousData,
+  });
+  const unpaidChargesQuery = useQuery({
+    queryKey: queryKeys.financeCharges(activeBuildingId, 'open-dialog-options'),
     queryFn: () =>
       financeService.listCharges({
         page: 1,
         pageSize: 200,
         buildingId: activeBuildingId || undefined,
+        status: 'OPEN',
+        sortBy: 'dueDateAsc',
       }),
-    placeholderData: keepPreviousData,
+    enabled: paymentDialogOpen && !paymentPreset,
   });
   const upcomingRemindersQuery = useQuery({
     queryKey: queryKeys.upcomingReminders(activeBuildingId, 10),
@@ -159,22 +258,33 @@ export function FinancePage() {
     placeholderData: keepPreviousData,
   });
   const paymentsQuery = useQuery({
-    queryKey: queryKeys.financePayments(activeBuildingId),
+    queryKey: queryKeys.financePayments(activeBuildingId, paymentParamsKey),
     queryFn: () =>
       financeService.listPayments({
-        page: 1,
-        pageSize: 200,
+        page: paymentPage + 1,
+        pageSize: paymentPageSize,
         buildingId: activeBuildingId || undefined,
+        search: debouncedPaymentSearch || undefined,
+        entryType: entryTypeFilter || undefined,
+        paymentMethod: paymentMethodFilter || undefined,
+        dateFrom: paymentDateFrom || undefined,
+        dateTo: paymentDateTo || undefined,
+        sortBy: paymentSort,
       }),
     placeholderData: keepPreviousData,
   });
   const expensesQuery = useQuery({
-    queryKey: queryKeys.financeExpenses(activeBuildingId),
+    queryKey: queryKeys.financeExpenses(activeBuildingId, expenseParamsKey),
     queryFn: () =>
       financeService.listExpenses({
-        page: 1,
-        pageSize: 200,
+        page: expensePage + 1,
+        pageSize: expensePageSize,
         buildingId: activeBuildingId || undefined,
+        search: debouncedExpenseSearch || undefined,
+        status: expenseStatusFilter,
+        dateFrom: expenseDateFrom || undefined,
+        dateTo: expenseDateTo || undefined,
+        sortBy: expenseSort,
       }),
     placeholderData: keepPreviousData,
   });
@@ -224,10 +334,52 @@ export function FinancePage() {
     async (ch: RentChargeRecord, lang: AppLanguage) => {
       try {
         const payload = await financeService.getInvoiceHtml(ch.id, lang);
-        await printPdfViaDesktop(payload, showToast);
+        const saved = await printPdfViaDesktop(payload, showToast);
+        if (saved) {
+          setLastExport({ ...saved, kind: 'pdf' });
+        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('finance:toasts.unableToRenderInvoice'),
+          'error',
+        );
+      }
+    },
+    [showToast, t],
+  );
+
+  const handlePrintBatchNotices = useCallback(
+    async (chargeIds: string[], lang: AppLanguage) => {
+      if (chargeIds.length === 0) return;
+      try {
+        const payload = await financeService.getBatchInvoicesHtml(chargeIds, lang);
+        const saved = await printPdfViaDesktop(payload, showToast);
+        if (saved) {
+          setLastExport({ ...saved, kind: 'pdf' });
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t('finance:toasts.unableToRenderBatchNotices'),
+          'error',
+        );
+      }
+    },
+    [showToast, t],
+  );
+
+  const handleExportOverdueNoticeWord = useCallback(
+    async (ch: RentChargeRecord) => {
+      try {
+        const doc = await reportsService.exportOverdueNoticeWord(ch.leaseId);
+        const saved = await saveExportedDocumentViaDesktop(doc, 'word', showToast, {
+          successMessage: t('finance:toasts.savedOverdueNotice', { fileName: doc.fileName }),
+        });
+        if (saved) {
+          setLastExport({ ...saved, kind: 'word' });
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t('finance:toasts.unableToExportOverdueNotice'),
           'error',
         );
       }
@@ -239,7 +391,10 @@ export function FinancePage() {
     async (entry: PaymentEntryRecord, lang: AppLanguage) => {
       try {
         const payload = await financeService.getReceiptHtml(entry.id, lang);
-        await printPdfViaDesktop(payload, showToast);
+        const saved = await printPdfViaDesktop(payload, showToast);
+        if (saved) {
+          setLastExport({ ...saved, kind: 'pdf' });
+        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('finance:toasts.unableToRenderReceipt'),
@@ -286,6 +441,16 @@ export function FinancePage() {
           );
         },
       },
+      ...(!activeBuildingId
+        ? [
+            {
+              accessorKey: 'buildingName',
+              header: t('finance:columns.building'),
+              truncate: true,
+              maxWidth: 150,
+            } satisfies DataTableColumn<RentChargeRecord, unknown>,
+          ]
+        : []),
       {
         accessorKey: 'leaseNumber',
         header: t('finance:columns.leaseNumber'),
@@ -295,7 +460,22 @@ export function FinancePage() {
         accessorKey: 'tenantName',
         header: t('finance:columns.tenant'),
         truncate: true,
-        maxWidth: 170,
+        maxWidth: 200,
+        cell: (i) => {
+          const ch = i.row.original;
+          return (
+            <Stack spacing={0.15} sx={{ minWidth: 0 }}>
+              <Typography variant="body2" sx={{ fontWeight: 500 }} noWrap>
+                {ch.tenantName}
+              </Typography>
+              {ch.tenantPhone ? (
+                <Typography variant="caption" color="text.secondary" noWrap>
+                  {ch.tenantPhone}
+                </Typography>
+              ) : null}
+            </Stack>
+          );
+        },
       },
       { accessorKey: 'roomNumber', header: t('finance:columns.room') },
       {
@@ -336,6 +516,12 @@ export function FinancePage() {
         cell: (i) => {
           const ch = i.row.original;
           const dueMs = new Date(ch.dueDate).getTime();
+          const daysOverdue =
+            dueMs < startOfTodayMs
+              ? Math.max(1, Math.ceil((startOfTodayMs - dueMs) / MS_PER_DAY))
+              : 0;
+          const daysUntilDue =
+            dueMs > endOfTodayMs ? Math.max(1, Math.ceil((dueMs - endOfTodayMs) / MS_PER_DAY)) : 0;
           return (
             <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
               <StatusChip status={ch.status} />
@@ -344,7 +530,7 @@ export function FinancePage() {
                   size="small"
                   color="error"
                   variant="outlined"
-                  label={t('finance:timing.overdue')}
+                  label={t('finance:timing.overdueDays', { days: daysOverdue })}
                 />
               ) : ch.status === 'OPEN' && dueMs <= endOfTodayMs ? (
                 <Chip
@@ -352,6 +538,13 @@ export function FinancePage() {
                   color="warning"
                   variant="outlined"
                   label={t('finance:timing.dueToday')}
+                />
+              ) : ch.status === 'OPEN' && daysUntilDue <= 10 ? (
+                <Chip
+                  size="small"
+                  color="info"
+                  variant="outlined"
+                  label={t('finance:timing.dueInDays', { days: daysUntilDue })}
                 />
               ) : ch.status === 'OPEN' && dueMs > endOfTodayMs ? (
                 <Chip size="small" variant="outlined" label={t('finance:timing.scheduled')} />
@@ -366,6 +559,7 @@ export function FinancePage() {
         enableSorting: false,
         cell: (info) => {
           const ch = info.row.original;
+          const isOverdue = ch.status === 'OPEN' && new Date(ch.dueDate).getTime() < startOfTodayMs;
           return (
             <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
               <Tooltip title={t('finance:tooltips.viewInvoice')}>
@@ -382,9 +576,25 @@ export function FinancePage() {
               </Tooltip>
               <PrintLanguageMenuButton
                 mode="icon"
-                tooltip={t('finance:tooltips.printInvoice')}
+                tooltip={
+                  ch.status === 'PAID'
+                    ? t('finance:tooltips.printPaidStatementPdf')
+                    : t('finance:tooltips.printNoticePdf')
+                }
                 onSelectLanguage={(lang) => void handlePrintInvoice(ch, lang)}
               />
+              {isOverdue ? (
+                <Tooltip title={t('finance:tooltips.exportOverdueNoticeWord')}>
+                  <IconButton
+                    size="small"
+                    color="warning"
+                    aria-label={t('finance:tooltips.exportOverdueNoticeWord')}
+                    onClick={() => void handleExportOverdueNoticeWord(ch)}
+                  >
+                    <DescriptionOutlinedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              ) : null}
               {ch.status !== 'PAID' && ch.status !== 'VOID' ? (
                 <Button
                   size="small"
@@ -403,9 +613,11 @@ export function FinancePage() {
       },
     ],
     [
+      activeBuildingId,
       dualLocale,
       endOfTodayMs,
       formatMoney,
+      handleExportOverdueNoticeWord,
       handlePrintInvoice,
       renderLeaseNumberLink,
       startOfTodayMs,
@@ -421,6 +633,16 @@ export function FinancePage() {
         header: t('finance:columns.type'),
         cell: (i) => <StatusChip status={i.getValue<PaymentEntryRecord['entryType']>()} />,
       },
+      ...(!activeBuildingId
+        ? [
+            {
+              accessorKey: 'buildingName',
+              header: t('finance:columns.building'),
+              truncate: true,
+              maxWidth: 150,
+            } satisfies DataTableColumn<PaymentEntryRecord, unknown>,
+          ]
+        : []),
       {
         accessorKey: 'tenantName',
         header: t('finance:columns.tenant'),
@@ -509,7 +731,7 @@ export function FinancePage() {
         },
       },
     ],
-    [canAdjust, formatMoney, handlePrintReceipt, renderLeaseNumberLink, t],
+    [activeBuildingId, canAdjust, formatMoney, handlePrintReceipt, renderLeaseNumberLink, t],
   );
 
   const expenseColumns = useMemo<Array<DataTableColumn<ExpenseRecord, unknown>>>(
@@ -576,6 +798,72 @@ export function FinancePage() {
     [canAdjust, formatMoney, t],
   );
 
+  const overview = overviewQuery.data;
+  const leases = leasesQuery.data?.items ?? [];
+  const buildings = buildingsQuery.data ?? [];
+  const charges = useMemo(() => chargesQuery.data?.items ?? [], [chargesQuery.data?.items]);
+  const chargesTotal = chargesQuery.data?.total ?? charges.length;
+  const upcomingReminders = upcomingRemindersQuery.data ?? [];
+  const hasUnpaidCharges =
+    (overview?.openChargeCount ?? 0) + (overview?.scheduledChargeCount ?? 0) > 0 ||
+    charges.some((c) => c.status === 'OPEN' && c.outstandingCents > 0);
+
+  const fallbackCounts = useMemo(() => {
+    let overdue = 0;
+    let dueToday = 0;
+    let dueSoon = 0;
+    let upcoming = 0;
+    let paid = 0;
+    let voidCount = 0;
+    const dueSoonEndMs = endOfTodayMs + 10 * MS_PER_DAY;
+    for (const c of charges) {
+      if (c.status === 'PAID') {
+        paid += 1;
+        continue;
+      }
+      if (c.status === 'VOID') {
+        voidCount += 1;
+        continue;
+      }
+      const dueMs = new Date(c.dueDate).getTime();
+      if (dueMs < startOfTodayMs) {
+        overdue += 1;
+      } else {
+        upcoming += 1;
+        if (dueMs <= endOfTodayMs) dueToday += 1;
+        if (dueMs <= dueSoonEndMs) dueSoon += 1;
+      }
+    }
+    return {
+      all: chargesTotal,
+      overdue,
+      dueToday,
+      dueSoon,
+      upcoming,
+      paid,
+      void: voidCount,
+    };
+  }, [charges, chargesTotal, endOfTodayMs, startOfTodayMs]);
+
+  const counts = chargesQuery.data?.counts ?? fallbackCounts;
+
+  const chargeSummary = useMemo(() => {
+    if (chargesQuery.data?.summary) {
+      return chargesQuery.data.summary;
+    }
+    let totalBilledCents = 0;
+    let totalPaidCents = 0;
+    let totalOutstandingCents = 0;
+    for (const c of charges) {
+      totalBilledCents += c.amountCents;
+      totalPaidCents += c.paidCents;
+      totalOutstandingCents += c.outstandingCents;
+    }
+    return { totalBilledCents, totalPaidCents, totalOutstandingCents };
+  }, [charges, chargesQuery.data?.summary]);
+
+  const selectedChargesArray = useMemo(() => Array.from(selectedChargeIds), [selectedChargeIds]);
+
   if (overviewQuery.isError) {
     return (
       <ErrorState
@@ -590,32 +878,24 @@ export function FinancePage() {
     );
   }
 
-  const overview = overviewQuery.data;
-  const leases = leasesQuery.data?.items ?? [];
-  const buildings = buildingsQuery.data ?? [];
-  const charges = chargesQuery.data?.items ?? [];
-  const upcomingReminders = upcomingRemindersQuery.data ?? [];
-  const hasUnpaidCharges = charges.some((c) => c.status === 'OPEN' && c.outstandingCents > 0);
-
-  const dueCharges = charges.filter(
-    (c) => c.status === 'OPEN' && new Date(c.dueDate).getTime() <= endOfTodayMs,
+  const hasChargeFilters = Boolean(
+    chargeBucket !== 'all' || chargeSearch || chargePeriodMonth || chargeSort !== 'dueDateAsc',
   );
-  const scheduledCharges = charges.filter(
-    (c) => c.status === 'OPEN' && new Date(c.dueDate).getTime() > endOfTodayMs,
+  const hasPaymentFilters = Boolean(
+    paymentSearch ||
+    entryTypeFilter ||
+    paymentMethodFilter ||
+    paymentDateFrom ||
+    paymentDateTo ||
+    paymentSort !== 'paidAtDesc',
   );
-  const paidCharges = charges.filter((c) => c.status === 'PAID');
-  const voidCharges = charges.filter((c) => c.status === 'VOID');
-
-  const filteredCharges =
-    chargeFilter === 'due'
-      ? dueCharges
-      : chargeFilter === 'scheduled'
-        ? scheduledCharges
-        : chargeFilter === 'paid'
-          ? paidCharges
-          : chargeFilter === 'void'
-            ? voidCharges
-            : charges;
+  const hasExpenseFilters = Boolean(
+    expenseSearch ||
+    expenseStatusFilter !== 'all' ||
+    expenseDateFrom ||
+    expenseDateTo ||
+    expenseSort !== 'expenseDateDesc',
+  );
 
   return (
     <Stack spacing={3}>
@@ -656,6 +936,8 @@ export function FinancePage() {
         }
       />
 
+      <ExportResultBanner file={lastExport} onDismiss={() => setLastExport(null)} />
+
       {overviewQuery.isLoading && !overview ? (
         <Skeleton variant="rounded" height={116} />
       ) : overview ? (
@@ -668,9 +950,40 @@ export function FinancePage() {
           variant="outlined"
           icon={<NotificationsActiveOutlinedIcon />}
         >
-          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-            {t('finance:upcomingBanner.title', { count: upcomingReminders.length })}
-          </Typography>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1}
+            sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, mb: 0.5 }}
+          >
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+              {t('finance:upcomingBanner.title', { count: upcomingReminders.length })}
+            </Typography>
+            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => {
+                  setTab('charges');
+                  setChargeBucket('due_soon');
+                  setChargePage(0);
+                }}
+              >
+                {t('finance:batch.viewAllDueSoon', { count: upcomingReminders.length })}
+              </Button>
+              <PrintLanguageMenuButton
+                mode="button"
+                size="small"
+                variant="contained"
+                label={t('finance:batch.printDueSoonNotices')}
+                onSelectLanguage={(lang) =>
+                  void handlePrintBatchNotices(
+                    upcomingReminders.map((r) => r.chargeId),
+                    lang,
+                  )
+                }
+              />
+            </Stack>
+          </Stack>
           <Typography variant="body2" sx={{ mb: 1 }}>
             {t('finance:upcomingBanner.desc')}
           </Typography>
@@ -711,10 +1024,7 @@ export function FinancePage() {
       ) : null}
 
       <Tabs value={tab} onChange={(_e, next: 'charges' | 'ledger' | 'expenses') => setTab(next)}>
-        <Tab
-          value="charges"
-          label={t('finance:tabs.charges', { count: chargesQuery.data?.total ?? 0 })}
-        />
+        <Tab value="charges" label={t('finance:tabs.charges', { count: counts.all })} />
         <Tab
           value="ledger"
           label={t('finance:tabs.ledger', { count: paymentsQuery.data?.total ?? 0 })}
@@ -730,53 +1040,441 @@ export function FinancePage() {
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
             {(
               [
-                ['all', t('finance:filters.all', { count: charges.length })],
-                ['due', t('finance:filters.due', { count: dueCharges.length })],
-                ['scheduled', t('finance:filters.scheduled', { count: scheduledCharges.length })],
-                ['paid', t('finance:filters.paid', { count: paidCharges.length })],
-                ['void', t('finance:filters.void', { count: voidCharges.length })],
+                ['all', t('finance:filters.all', { count: counts.all }), 'primary'],
+                ['overdue', t('finance:filters.overdue', { count: counts.overdue }), 'error'],
+                ['due_today', t('finance:filters.dueToday', { count: counts.dueToday }), 'warning'],
+                ['due_soon', t('finance:filters.dueSoon', { count: counts.dueSoon }), 'info'],
+                ['upcoming', t('finance:filters.upcoming', { count: counts.upcoming }), 'primary'],
+                ['paid', t('finance:filters.paid', { count: counts.paid }), 'success'],
+                ['void', t('finance:filters.void', { count: counts.void }), 'default'],
               ] as const
-            ).map(([key, label]) => (
+            ).map(([key, label, chipColor]) => (
               <Chip
                 key={key}
                 size="small"
                 clickable
                 label={label}
-                color={chargeFilter === key ? 'primary' : 'default'}
-                variant={chargeFilter === key ? 'filled' : 'outlined'}
-                onClick={() => setChargeFilter(key)}
+                color={chargeBucket === key ? chipColor : 'default'}
+                variant={chargeBucket === key ? 'filled' : 'outlined'}
+                onClick={() => {
+                  setChargeBucket(key);
+                  setChargePage(0);
+                  setSelectedChargeIds(new Set());
+                }}
               />
             ))}
           </Stack>
+
+          {selectedChargesArray.length > 0 ? (
+            <Paper
+              variant="outlined"
+              sx={{
+                px: 2,
+                py: 1,
+                borderColor: 'primary.main',
+                bgcolor: 'action.hover',
+              }}
+            >
+              <Stack
+                direction="row"
+                spacing={1.5}
+                sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
+                useFlexGap
+              >
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {t('finance:batch.selectedCount', { count: selectedChargesArray.length })}
+                </Typography>
+                <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+                  <PrintLanguageMenuButton
+                    mode="button"
+                    size="small"
+                    variant="contained"
+                    label={t('finance:batch.printSelectedNotices')}
+                    onSelectLanguage={(lang) =>
+                      void handlePrintBatchNotices(selectedChargesArray, lang)
+                    }
+                  />
+                  <Button
+                    size="small"
+                    color="inherit"
+                    onClick={() => setSelectedChargeIds(new Set())}
+                  >
+                    {t('finance:batch.clearSelection')}
+                  </Button>
+                </Stack>
+              </Stack>
+            </Paper>
+          ) : null}
+
           <DataTable
-            data={filteredCharges}
+            serverMode
+            data={charges}
             columns={chargeColumns}
+            totalCount={chargesTotal}
+            page={chargePage}
+            pageSize={chargePageSize}
+            onPageChange={setChargePage}
+            onPageSizeChange={(nextSize) => {
+              setChargePageSize(nextSize);
+              setChargePage(0);
+            }}
+            searchValue={chargeSearch}
+            onSearchChange={(next) => {
+              setChargeSearch(next);
+              setChargePage(0);
+            }}
+            selectable
+            getRowId={(row) => row.id}
+            selectedIds={selectedChargeIds}
+            onSelectionChange={setSelectedChargeIds}
             loading={chargesQuery.isLoading}
             fetching={chargesQuery.isFetching}
             searchPlaceholder={t('finance:searchCharges')}
+            toolbarExtra={
+              <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+                <TextField
+                  size="small"
+                  type="month"
+                  label={t('finance:controls.billingMonth')}
+                  value={chargePeriodMonth}
+                  onChange={(e) => {
+                    setChargePeriodMonth(e.target.value);
+                    setChargePage(0);
+                  }}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  sx={{ width: 165 }}
+                />
+                <TextField
+                  select
+                  size="small"
+                  label={t('finance:controls.sortBy')}
+                  value={chargeSort}
+                  onChange={(e) => {
+                    setChargeSort(e.target.value as ChargeSortKey);
+                    setChargePage(0);
+                  }}
+                  sx={{ minWidth: 185 }}
+                >
+                  {CHARGE_SORT_KEYS.map((key) => (
+                    <MenuItem key={key} value={key}>
+                      {t(
+                        `finance:controls.${
+                          key === 'dueDateAsc'
+                            ? 'sortDueDateAsc'
+                            : key === 'dueDateDesc'
+                              ? 'sortDueDateDesc'
+                              : key === 'amountDesc'
+                                ? 'sortAmountDesc'
+                                : 'sortTenantAsc'
+                        }`,
+                      )}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                {hasChargeFilters ? (
+                  <Button
+                    size="small"
+                    color="inherit"
+                    onClick={() => {
+                      setChargeBucket('all');
+                      setChargeSearch('');
+                      setDebouncedChargeSearch('');
+                      setChargePeriodMonth('');
+                      setChargeSort('dueDateAsc');
+                      setChargePage(0);
+                      setSelectedChargeIds(new Set());
+                    }}
+                  >
+                    {t('finance:controls.clearFilters')}
+                  </Button>
+                ) : null}
+              </Stack>
+            }
+            summaryBar={
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                {t('finance:summary.chargesBar', {
+                  count: chargesTotal,
+                  billed: formatMoney(chargeSummary.totalBilledCents),
+                  outstanding: formatMoney(chargeSummary.totalOutstandingCents),
+                })}
+              </Typography>
+            }
           />
         </Stack>
       ) : tab === 'ledger' ? (
         <DataTable
+          serverMode
           data={paymentsQuery.data?.items ?? []}
           columns={ledgerColumns}
+          totalCount={paymentsQuery.data?.total ?? 0}
+          page={paymentPage}
+          pageSize={paymentPageSize}
+          onPageChange={setPaymentPage}
+          onPageSizeChange={(nextSize) => {
+            setPaymentPageSize(nextSize);
+            setPaymentPage(0);
+          }}
+          searchValue={paymentSearch}
+          onSearchChange={(next) => {
+            setPaymentSearch(next);
+            setPaymentPage(0);
+          }}
           loading={paymentsQuery.isLoading}
           fetching={paymentsQuery.isFetching}
           searchPlaceholder={t('finance:searchLedger')}
+          toolbarExtra={
+            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+              <TextField
+                select
+                size="small"
+                label={t('finance:controls.entryTypeFilter')}
+                value={entryTypeFilter}
+                onChange={(e) => {
+                  setEntryTypeFilter(e.target.value as LedgerEntryType | '');
+                  setPaymentPage(0);
+                }}
+                sx={{ minWidth: 145 }}
+              >
+                <MenuItem value="">{t('finance:controls.allTypes')}</MenuItem>
+                {LEDGER_ENTRY_TYPES.map((entryType) => (
+                  <MenuItem key={entryType} value={entryType}>
+                    {t(`common:status.${entryType}`, { defaultValue: entryType })}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                select
+                size="small"
+                label={t('finance:controls.paymentMethodFilter')}
+                value={paymentMethodFilter}
+                onChange={(e) => {
+                  setPaymentMethodFilter(e.target.value as PaymentMethod | '');
+                  setPaymentPage(0);
+                }}
+                sx={{ minWidth: 155 }}
+              >
+                <MenuItem value="">{t('finance:controls.allMethods')}</MenuItem>
+                {PAYMENT_METHODS.map((method) => (
+                  <MenuItem key={method} value={method}>
+                    {t(`common:status.${method}`, { defaultValue: method })}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                size="small"
+                type="date"
+                label={t('finance:controls.dateFrom')}
+                value={paymentDateFrom}
+                onChange={(e) => {
+                  setPaymentDateFrom(e.target.value);
+                  setPaymentPage(0);
+                }}
+                slotProps={{ inputLabel: { shrink: true } }}
+                sx={{ width: 150 }}
+              />
+              <TextField
+                size="small"
+                type="date"
+                label={t('finance:controls.dateTo')}
+                value={paymentDateTo}
+                onChange={(e) => {
+                  setPaymentDateTo(e.target.value);
+                  setPaymentPage(0);
+                }}
+                slotProps={{ inputLabel: { shrink: true } }}
+                sx={{ width: 150 }}
+              />
+              <TextField
+                select
+                size="small"
+                label={t('finance:controls.sortBy')}
+                value={paymentSort}
+                onChange={(e) => {
+                  setPaymentSort(e.target.value as PaymentSortKey);
+                  setPaymentPage(0);
+                }}
+                sx={{ minWidth: 165 }}
+              >
+                {PAYMENT_SORT_KEYS.map((key) => (
+                  <MenuItem key={key} value={key}>
+                    {t(
+                      `finance:controls.${
+                        key === 'paidAtAsc'
+                          ? 'sortPaidAtAsc'
+                          : key === 'amountDesc'
+                            ? 'sortAmountDesc'
+                            : 'sortPaidAtDesc'
+                      }`,
+                    )}
+                  </MenuItem>
+                ))}
+              </TextField>
+              {hasPaymentFilters ? (
+                <Button
+                  size="small"
+                  color="inherit"
+                  onClick={() => {
+                    setPaymentSearch('');
+                    setDebouncedPaymentSearch('');
+                    setEntryTypeFilter('');
+                    setPaymentMethodFilter('');
+                    setPaymentDateFrom('');
+                    setPaymentDateTo('');
+                    setPaymentSort('paidAtDesc');
+                    setPaymentPage(0);
+                  }}
+                >
+                  {t('finance:controls.clearFilters')}
+                </Button>
+              ) : null}
+            </Stack>
+          }
+          summaryBar={
+            paymentsQuery.data?.summary ? (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                {t('finance:summary.paymentsBar', {
+                  count: paymentsQuery.data.total,
+                  net: formatMoney(paymentsQuery.data.summary.totalNetAmountCents),
+                  payments: paymentsQuery.data.summary.paymentCount,
+                  deposits: paymentsQuery.data.summary.depositCount,
+                  reversals: paymentsQuery.data.summary.reversalCount,
+                })}
+              </Typography>
+            ) : null
+          }
         />
       ) : (
         <DataTable
+          serverMode
           data={expensesQuery.data?.items ?? []}
           columns={expenseColumns}
+          totalCount={expensesQuery.data?.total ?? 0}
+          page={expensePage}
+          pageSize={expensePageSize}
+          onPageChange={setExpensePage}
+          onPageSizeChange={(nextSize) => {
+            setExpensePageSize(nextSize);
+            setExpensePage(0);
+          }}
+          searchValue={expenseSearch}
+          onSearchChange={(next) => {
+            setExpenseSearch(next);
+            setExpensePage(0);
+          }}
           loading={expensesQuery.isLoading}
           fetching={expensesQuery.isFetching}
           searchPlaceholder={t('finance:searchExpenses')}
+          toolbarExtra={
+            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+              <TextField
+                select
+                size="small"
+                label={t('finance:controls.expenseStatusFilter')}
+                value={expenseStatusFilter}
+                onChange={(e) => {
+                  setExpenseStatusFilter(e.target.value as ExpenseStatusFilter);
+                  setExpensePage(0);
+                }}
+                sx={{ minWidth: 135 }}
+              >
+                {EXPENSE_STATUS_FILTERS.map((st) => (
+                  <MenuItem key={st} value={st}>
+                    {t(
+                      `finance:controls.${
+                        st === 'active'
+                          ? 'activeOnly'
+                          : st === 'voided'
+                            ? 'voidedOnly'
+                            : 'allStatuses'
+                      }`,
+                    )}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                size="small"
+                type="date"
+                label={t('finance:controls.dateFrom')}
+                value={expenseDateFrom}
+                onChange={(e) => {
+                  setExpenseDateFrom(e.target.value);
+                  setExpensePage(0);
+                }}
+                slotProps={{ inputLabel: { shrink: true } }}
+                sx={{ width: 150 }}
+              />
+              <TextField
+                size="small"
+                type="date"
+                label={t('finance:controls.dateTo')}
+                value={expenseDateTo}
+                onChange={(e) => {
+                  setExpenseDateTo(e.target.value);
+                  setExpensePage(0);
+                }}
+                slotProps={{ inputLabel: { shrink: true } }}
+                sx={{ width: 150 }}
+              />
+              <TextField
+                select
+                size="small"
+                label={t('finance:controls.sortBy')}
+                value={expenseSort}
+                onChange={(e) => {
+                  setExpenseSort(e.target.value as ExpenseSortKey);
+                  setExpensePage(0);
+                }}
+                sx={{ minWidth: 165 }}
+              >
+                {EXPENSE_SORT_KEYS.map((key) => (
+                  <MenuItem key={key} value={key}>
+                    {t(
+                      `finance:controls.${
+                        key === 'expenseDateAsc'
+                          ? 'sortExpenseDateAsc'
+                          : key === 'amountDesc'
+                            ? 'sortAmountDesc'
+                            : 'sortExpenseDateDesc'
+                      }`,
+                    )}
+                  </MenuItem>
+                ))}
+              </TextField>
+              {hasExpenseFilters ? (
+                <Button
+                  size="small"
+                  color="inherit"
+                  onClick={() => {
+                    setExpenseSearch('');
+                    setDebouncedExpenseSearch('');
+                    setExpenseStatusFilter('all');
+                    setExpenseDateFrom('');
+                    setExpenseDateTo('');
+                    setExpenseSort('expenseDateDesc');
+                    setExpensePage(0);
+                  }}
+                >
+                  {t('finance:controls.clearFilters')}
+                </Button>
+              ) : null}
+            </Stack>
+          }
+          summaryBar={
+            expensesQuery.data?.summary ? (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                {t('finance:summary.expensesBar', {
+                  count: expensesQuery.data.total,
+                  total: formatMoney(expensesQuery.data.summary.totalActiveAmountCents),
+                })}
+              </Typography>
+            ) : null
+          }
         />
       )}
 
       <RecordPaymentDialog
         open={paymentDialogOpen}
-        charges={charges}
+        charges={unpaidChargesQuery.data?.items ?? charges}
         initialPreset={paymentPreset}
         onClose={() => {
           setPaymentDialogOpen(false);

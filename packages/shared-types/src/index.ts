@@ -33,6 +33,29 @@ export type LeaseStatus = (typeof LEASE_STATUSES)[number];
 export const CHARGE_STATUSES = ['OPEN', 'PAID', 'VOID'] as const;
 export type ChargeStatus = (typeof CHARGE_STATUSES)[number];
 
+export const CHARGE_FILTER_BUCKETS = [
+  'all',
+  'overdue',
+  'due_today',
+  'due_soon',
+  'upcoming',
+  'paid',
+  'void',
+] as const;
+export type ChargeFilterBucket = (typeof CHARGE_FILTER_BUCKETS)[number];
+
+export const CHARGE_SORT_KEYS = ['dueDateAsc', 'dueDateDesc', 'amountDesc', 'tenantAsc'] as const;
+export type ChargeSortKey = (typeof CHARGE_SORT_KEYS)[number];
+
+export const PAYMENT_SORT_KEYS = ['paidAtDesc', 'paidAtAsc', 'amountDesc'] as const;
+export type PaymentSortKey = (typeof PAYMENT_SORT_KEYS)[number];
+
+export const EXPENSE_SORT_KEYS = ['expenseDateDesc', 'expenseDateAsc', 'amountDesc'] as const;
+export type ExpenseSortKey = (typeof EXPENSE_SORT_KEYS)[number];
+
+export const EXPENSE_STATUS_FILTERS = ['all', 'active', 'voided'] as const;
+export type ExpenseStatusFilter = (typeof EXPENSE_STATUS_FILTERS)[number];
+
 export const UTILITY_BILLING_MODES = ['FIXED', 'PER_SQM'] as const;
 export type UtilityBillingMode = (typeof UTILITY_BILLING_MODES)[number];
 
@@ -320,6 +343,7 @@ export interface RentChargeRecord {
   tenantName: string;
   tenantBrandName: string | null;
   tenantTinNumber: string | null;
+  tenantPhone?: string | null;
   periodMonth: string;
   periodStartDate: string | null;
   periodEndDate: string | null;
@@ -351,6 +375,7 @@ export interface PaymentEntryRecord {
   tenantName: string;
   tenantBrandName: string | null;
   tenantTinNumber: string | null;
+  tenantPhone?: string | null;
   chargeId: string | null;
   chargePeriodMonth: string | null;
   relatedEntryId: string | null;
@@ -396,6 +421,46 @@ export interface FinanceOverview {
   openChargeCount: number;
   scheduledFutureCents: number;
   scheduledChargeCount: number;
+}
+
+export interface ChargeFilterCounts {
+  all: number;
+  overdue: number;
+  dueToday: number;
+  dueSoon: number;
+  upcoming: number;
+  paid: number;
+  void: number;
+}
+
+export interface ChargeListSummary {
+  totalBilledCents: number;
+  totalPaidCents: number;
+  totalOutstandingCents: number;
+}
+
+export interface RentChargeListResult extends PaginatedResult<RentChargeRecord> {
+  counts?: ChargeFilterCounts;
+  summary?: ChargeListSummary;
+}
+
+export interface PaymentListSummary {
+  totalNetAmountCents: number;
+  paymentCount: number;
+  depositCount: number;
+  reversalCount: number;
+}
+
+export interface PaymentEntryListResult extends PaginatedResult<PaymentEntryRecord> {
+  summary?: PaymentListSummary;
+}
+
+export interface ExpenseListSummary {
+  totalActiveAmountCents: number;
+}
+
+export interface ExpenseListResult extends PaginatedResult<ExpenseRecord> {
+  summary?: ExpenseListSummary;
 }
 
 export interface CollectionSummaryRow {

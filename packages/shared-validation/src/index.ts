@@ -2,12 +2,19 @@ import {
   ACCRUAL_CALENDAR_MODES,
   ACCRUAL_LITIGATION_SCOPES,
   ACCRUAL_SORT_KEYS,
+  CHARGE_FILTER_BUCKETS,
   CHARGE_LINE_TYPES,
+  CHARGE_SORT_KEYS,
+  CHARGE_STATUSES,
   CREATABLE_ROOM_STATUSES,
+  EXPENSE_SORT_KEYS,
+  EXPENSE_STATUS_FILTERS,
   LEASE_STATUSES,
+  LEDGER_ENTRY_TYPES,
   MANAGEMENT_REPORT_KINDS,
   NOTIFICATION_CHANNELS,
   PAYMENT_METHODS,
+  PAYMENT_SORT_KEYS,
   ROOM_STATUSES,
   ROOM_TYPES,
   USER_ROLES,
@@ -412,6 +419,42 @@ export const ledgerQuerySchema = paginationQuerySchema.extend({
   leaseId: z.string().trim().optional(),
 });
 
+export const chargesQuerySchema = paginationQuerySchema.extend({
+  leaseId: z.string().trim().optional(),
+  bucket: z.enum(CHARGE_FILTER_BUCKETS).default('all'),
+  status: z.enum(CHARGE_STATUSES).optional(),
+  dueSoonDays: z.coerce.number().int().min(1).max(60).default(10),
+  periodMonth: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}$/, 'Period month must be YYYY-MM')
+    .optional(),
+  dueFrom: z.string().trim().optional(),
+  dueTo: z.string().trim().optional(),
+  sortBy: z.enum(CHARGE_SORT_KEYS).default('dueDateAsc'),
+});
+
+export const paymentsQuerySchema = paginationQuerySchema.extend({
+  leaseId: z.string().trim().optional(),
+  entryType: z.enum(LEDGER_ENTRY_TYPES).optional(),
+  paymentMethod: paymentMethodSchema.optional(),
+  dateFrom: z.string().trim().optional(),
+  dateTo: z.string().trim().optional(),
+  sortBy: z.enum(PAYMENT_SORT_KEYS).default('paidAtDesc'),
+});
+
+export const expensesQuerySchema = paginationQuerySchema.extend({
+  category: z.string().trim().optional(),
+  status: z.enum(EXPENSE_STATUS_FILTERS).default('all'),
+  dateFrom: z.string().trim().optional(),
+  dateTo: z.string().trim().optional(),
+  sortBy: z.enum(EXPENSE_SORT_KEYS).default('expenseDateDesc'),
+});
+
+export const batchInvoiceNoticesSchema = z.object({
+  chargeIds: z.array(z.string().trim().min(1)).min(1).max(100),
+});
+
 export const reportFilterSchema = z.object({
   month: z
     .string()
@@ -566,6 +609,10 @@ export type CreateAdjustmentInput = z.infer<typeof createAdjustmentSchema>;
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 export type VoidExpenseInput = z.infer<typeof voidExpenseSchema>;
 export type LedgerQuery = z.infer<typeof ledgerQuerySchema>;
+export type ChargesQuery = z.infer<typeof chargesQuerySchema>;
+export type PaymentsQuery = z.infer<typeof paymentsQuerySchema>;
+export type ExpensesQuery = z.infer<typeof expensesQuerySchema>;
+export type BatchInvoiceNoticesInput = z.infer<typeof batchInvoiceNoticesSchema>;
 export type ReportFilterInput = z.infer<typeof reportFilterSchema>;
 export type ReportKind = z.infer<typeof reportKindSchema>;
 export type ExportDomainReportInput = z.infer<typeof exportDomainReportSchema>;

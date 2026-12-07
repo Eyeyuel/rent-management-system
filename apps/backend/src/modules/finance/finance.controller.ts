@@ -13,21 +13,25 @@ import {
 import type {
   AppLanguage,
   AuthUserSummary,
+  ExpenseListResult,
   ExpenseRecord,
   FinanceOverview,
-  PaginatedResult,
+  PaymentEntryListResult,
   PaymentEntryRecord,
   PdfTemplatePayload,
+  RentChargeListResult,
   RentChargeRecord,
   UpcomingPaymentReminderRecord,
 } from '@rent/shared-types';
 import {
+  batchInvoiceNoticesSchema,
+  chargesQuerySchema,
   createAdjustmentSchema,
   createChargeLineItemSchema,
   createExpenseSchema,
+  expensesQuerySchema,
   financeOverviewQuerySchema,
-  ledgerQuerySchema,
-  paginationQuerySchema,
+  paymentsQuerySchema,
   recordDepositSchema,
   recordPaymentSchema,
   reversePaymentSchema,
@@ -43,8 +47,10 @@ import { FinanceService } from './finance.service.js';
 
 class FinanceOverviewQueryDto extends createZodDto(financeOverviewQuerySchema) {}
 class UpcomingRemindersQueryDto extends createZodDto(upcomingRemindersQuerySchema) {}
-class LedgerQueryDto extends createZodDto(ledgerQuerySchema) {}
-class PaginationQueryDto extends createZodDto(paginationQuerySchema) {}
+class ChargesQueryDto extends createZodDto(chargesQuerySchema) {}
+class PaymentsQueryDto extends createZodDto(paymentsQuerySchema) {}
+class ExpensesQueryDto extends createZodDto(expensesQuerySchema) {}
+class BatchInvoiceNoticesDto extends createZodDto(batchInvoiceNoticesSchema) {}
 class CreateChargeLineItemDto extends createZodDto(createChargeLineItemSchema) {}
 class UpdateChargeLineItemDto extends createZodDto(updateChargeLineItemSchema) {}
 class RecordPaymentDto extends createZodDto(recordPaymentSchema) {}
@@ -64,8 +70,17 @@ export class FinanceController {
   }
 
   @Get('charges')
-  listCharges(@Query() query: LedgerQueryDto): Promise<PaginatedResult<RentChargeRecord>> {
+  listCharges(@Query() query: ChargesQueryDto): Promise<RentChargeListResult> {
     return this.financeService.listCharges(query);
+  }
+
+  @Post('charges/batch-invoice-html')
+  @HttpCode(HttpStatus.OK)
+  getBatchInvoicesHtml(
+    @Body() body: BatchInvoiceNoticesDto,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<PdfTemplatePayload> {
+    return this.financeService.getBatchInvoicesHtml(body.chargeIds, locale);
   }
 
   @Get('charges/:id')
@@ -120,7 +135,7 @@ export class FinanceController {
   }
 
   @Get('payments')
-  listPayments(@Query() query: LedgerQueryDto): Promise<PaginatedResult<PaymentEntryRecord>> {
+  listPayments(@Query() query: PaymentsQueryDto): Promise<PaymentEntryListResult> {
     return this.financeService.listPayments(query);
   }
 
@@ -169,7 +184,7 @@ export class FinanceController {
   }
 
   @Get('expenses')
-  listExpenses(@Query() query: PaginationQueryDto): Promise<PaginatedResult<ExpenseRecord>> {
+  listExpenses(@Query() query: ExpensesQueryDto): Promise<ExpenseListResult> {
     return this.financeService.listExpenses(query);
   }
 

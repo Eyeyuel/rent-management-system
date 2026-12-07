@@ -14,8 +14,10 @@ import type {
   LeaseRecord,
   NotificationLogRecord,
   PaginatedResult,
+  PaymentEntryListResult,
   PaymentEntryRecord,
   PdfTemplatePayload,
+  RentChargeListResult,
   RentChargeRecord,
   ReportsOverview,
   RestoreResult,
@@ -1664,5 +1666,50 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     ]);
     expect((invoiceAmRes.body as PdfTemplatePayload).html).toContain('የኪራይ ክፍያ ማሳሰቢያ');
     expect((invoiceTiRes.body as PdfTemplatePayload).html).toContain('መዘኻኸሪ ክፍሊት ክራይ');
+
+    // Verify server-side charge bucket filters, facet counts, summaries, pagination & batch notices PDF
+    const overduePagedRes = await request(server)
+      .get(`/finance/charges?buildingId=${taxBuilding.id}&bucket=overdue&page=1&pageSize=1`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const overduePaged = overduePagedRes.body as RentChargeListResult;
+    expect(overduePaged.items).toHaveLength(1);
+    expect(overduePaged.items[0]?.tenantPhone).toBeTruthy();
+    expect(overduePaged.counts).toBeDefined();
+    expect(overduePaged.counts!.overdue).toBeGreaterThanOrEqual(1);
+    expect(overduePaged.counts!.paid).toBeGreaterThanOrEqual(1);
+    expect(overduePaged.counts!.void).toBeGreaterThanOrEqual(1);
+    expect(overduePaged.summary).toBeDefined();
+    expect(overduePaged.summary!.totalOutstandingCents).toBeGreaterThan(0);
+
+    const paidFilterRes = await request(server)
+      .get(`/finance/charges?buildingId=${taxBuilding.id}&bucket=paid`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const paidFiltered = paidFilterRes.body as RentChargeListResult;
+    expect(paidFiltered.items.length).toBeGreaterThanOrEqual(1);
+    expect(paidFiltered.items.every((c) => c.status === 'PAID')).toBe(true);
+
+    const cashPaymentsRes = await request(server)
+      .get(`/finance/payments?buildingId=${taxBuilding.id}&entryType=PAYMENT&paymentMethod=CASH`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const cashPayments = cashPaymentsRes.body as PaymentEntryListResult;
+    expect(cashPayments.summary).toBeDefined();
+    expect(cashPayments.summary!.paymentCount).toBeGreaterThanOrEqual(1);
+    expect(cashPayments.summary!.totalNetAmountCents).toBeGreaterThan(0);
+
+    const batchNoticesRes = await request(server)
+      .post('/finance/charges/batch-invoice-html')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ chargeIds: [pastQuarterCharge.id, updatedFutureCharge.id] })
+      .expect(200);
+    const batchPayload = batchNoticesRes.body as PdfTemplatePayload;
+    expect(batchPayload.defaultFileName).toMatch(/^payment-notices-\d{4}-\d{2}-\d{2}-en\.pdf$/);
+    expect(batchPayload.html.match(/<section class="notice-page">/g)).toHaveLength(2);
   }, 30_000);
 });

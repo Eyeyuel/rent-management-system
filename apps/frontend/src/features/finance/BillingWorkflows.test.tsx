@@ -13,8 +13,10 @@ import type {
 import { useLocation } from 'react-router-dom';
 import { vi } from 'vitest';
 import { AppProviders } from '../../app/AppProviders.tsx';
+import { FinancePage } from '../../pages/FinancePage.tsx';
 import { buildingsService } from '../../services/buildings.service.ts';
 import { financeService } from '../../services/finance.service.ts';
+import { reportsService } from '../../services/reports.service.ts';
 import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
 import { useAppStore } from '../../stores/app-store.ts';
 import { BuildingUtilitiesCard } from '../buildings/BuildingUtilitiesCard.tsx';
@@ -920,5 +922,158 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['finance-overview'] });
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['leases'] });
     });
+  });
+
+  it('drives server-side overdue/upcoming filters, Building column, Overdue Word notice, and batch PDF notices in FinancePage', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const prevDesktopApi = window.desktopApi;
+    window.desktopApi = {
+      ...prevDesktopApi!,
+      exportPdfFromHtml: vi.fn().mockResolvedValue({
+        filePath: '/tmp/payment-notices.pdf',
+        fileName: 'payment-notices.pdf',
+        sizeBytes: 2048,
+      }),
+      saveExportedFile: vi.fn().mockResolvedValue({
+        filePath: '/tmp/Overdue-Notice.docx',
+        fileName: 'Overdue-Notice.docx',
+        sizeBytes: 1024,
+      }),
+    };
+
+    try {
+      const overdueCharge: RentChargeRecord = {
+        id: 'ch-overdue',
+        leaseId: 'l-over',
+        leaseNumber: 'LSE-2026-010',
+        roomNumber: '201',
+        buildingName: 'Kirkos Annex',
+        tenantName: 'Mekdes Abebe',
+        tenantBrandName: null,
+        tenantTinNumber: null,
+        tenantPhone: '+251911889900',
+        periodMonth: '2026-10',
+        periodStartDate: '2026-10-01T12:00:00.000Z',
+        periodEndDate: '2026-11-01T12:00:00.000Z',
+        cycleMonths: 1,
+        dueDate: new Date(Date.now() - 8 * 86_400_000).toISOString(),
+        baseRentCents: 1_000_000,
+        utilitiesTotalCents: 0,
+        vatRateBps: 0,
+        vatCents: 0,
+        withholdingRateBps: 0,
+        withholdingCents: 0,
+        amountCents: 1_000_000,
+        paidCents: 0,
+        outstandingCents: 1_000_000,
+        status: 'OPEN',
+        lineItems: [],
+        notes: null,
+        createdAt: '2026-10-01T00:00:00.000Z',
+      };
+
+      vi.spyOn(financeService, 'getOverview').mockResolvedValue({
+        totalBilledCents: 1_000_000,
+        totalCollectedCents: 0,
+        totalOutstandingCents: 1_000_000,
+        totalExpensesCents: 0,
+        netOperatingCents: 0,
+        openChargeCount: 1,
+        scheduledFutureCents: 0,
+        scheduledChargeCount: 0,
+      });
+      const listChargesSpy = vi.spyOn(financeService, 'listCharges').mockResolvedValue({
+        items: [overdueCharge],
+        total: 1,
+        page: 1,
+        pageSize: 25,
+        counts: {
+          all: 14,
+          overdue: 5,
+          dueToday: 1,
+          dueSoon: 3,
+          upcoming: 6,
+          paid: 2,
+          void: 1,
+        },
+        summary: {
+          totalBilledCents: 1_000_000,
+          totalPaidCents: 0,
+          totalOutstandingCents: 1_000_000,
+        },
+      });
+      vi.spyOn(financeService, 'listPayments').mockResolvedValue({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 25,
+      });
+      vi.spyOn(financeService, 'listExpenses').mockResolvedValue({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 25,
+      });
+      vi.spyOn(financeService, 'listUpcomingReminders').mockResolvedValue([]);
+      vi.spyOn(tenantsLeasesService, 'listLeases').mockResolvedValue({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 200,
+      });
+      vi.spyOn(buildingsService, 'listBuildings').mockResolvedValue([]);
+      const batchPdfSpy = vi.spyOn(financeService, 'getBatchInvoicesHtml').mockResolvedValue({
+        html: '<section class="notice-page"></section>',
+        defaultFileName: 'payment-notices-en.pdf',
+      });
+      const overdueWordSpy = vi.spyOn(reportsService, 'exportOverdueNoticeWord').mockResolvedValue({
+        filePath: '/tmp/Overdue-Notice.docx',
+        fileName: 'Overdue-Notice.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        sizeBytes: 1024,
+      });
+
+      const user = userEvent.setup();
+      render(
+        <AppProviders queryClient={queryClient}>
+          <FinancePage />
+        </AppProviders>,
+      );
+
+      expect(await screen.findByText('Kirkos Annex')).toBeInTheDocument();
+      expect(screen.getByText('+251911889900')).toBeInTheDocument();
+      expect(screen.getByText('Overdue (5)')).toBeInTheDocument();
+      expect(screen.getByText('Due Soon (10d) (3)')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /1 matching invoice\(s\) · Billed: ETB 10,000\.00 · Outstanding: ETB 10,000\.00/,
+        ),
+      ).toBeInTheDocument();
+
+      // Clicking Overdue chip triggers backend query with bucket: 'overdue'
+      await user.click(screen.getByRole('button', { name: 'Overdue (5)' }));
+      await waitFor(() => {
+        expect(listChargesSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ bucket: 'overdue', page: 1, pageSize: 25 }),
+        );
+      });
+
+      // Clicking Overdue Word notice exports directly from overdue row
+      await user.click(screen.getByRole('button', { name: /Export Overdue Notice \(Word\)/i }));
+      await waitFor(() => {
+        expect(overdueWordSpy).toHaveBeenCalledWith('l-over');
+      });
+
+      // Selecting the invoice row and printing combined PDF notices
+      await user.click(screen.getByRole('checkbox', { name: /Select row/i }));
+      expect(screen.getByText('1 invoice(s) selected')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /Print Notices PDF/i }));
+      await user.click(await screen.findByRole('menuitem', { name: /English/i }));
+      await waitFor(() => {
+        expect(batchPdfSpy).toHaveBeenCalledWith(['ch-overdue'], 'en');
+      });
+    } finally {
+      window.desktopApi = prevDesktopApi;
+    }
   });
 });

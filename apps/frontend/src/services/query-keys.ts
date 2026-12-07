@@ -22,12 +22,15 @@ export const queryKeys = {
   leases: (buildingId?: string | null) => ['leases', buildingId ?? ''] as const,
   leaseById: (id?: string | null) => ['lease-by-id', id ?? ''] as const,
   financeOverview: (buildingId?: string | null) => ['finance-overview', buildingId ?? ''] as const,
-  financeCharges: (buildingId?: string | null) => ['finance-charges', buildingId ?? ''] as const,
+  financeCharges: (buildingId?: string | null, paramsKey = '') =>
+    ['finance-charges', buildingId ?? '', paramsKey] as const,
   chargeById: (id?: string | null) => ['finance-charge-by-id', id ?? ''] as const,
   upcomingReminders: (buildingId?: string | null, days = 10) =>
     ['upcoming-reminders', buildingId ?? '', days] as const,
-  financePayments: (buildingId?: string | null) => ['finance-payments', buildingId ?? ''] as const,
-  financeExpenses: (buildingId?: string | null) => ['finance-expenses', buildingId ?? ''] as const,
+  financePayments: (buildingId?: string | null, paramsKey = '') =>
+    ['finance-payments', buildingId ?? '', paramsKey] as const,
+  financeExpenses: (buildingId?: string | null, paramsKey = '') =>
+    ['finance-expenses', buildingId ?? '', paramsKey] as const,
   reportsOverview: (filters: ReportFilterInput) =>
     [
       'reports-overview',
