@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
@@ -12,6 +13,7 @@ import type {
   ReportsOverview,
 } from '@rent/shared-types';
 import {
+  buildExportFileName,
   formatCalendarDateRange,
   formatDualCalendarDate,
   formatFloorShortCode,
@@ -22,7 +24,13 @@ import ExcelJS from 'exceljs';
 import { fileTypeFromBuffer } from 'file-type';
 import { getBackendTranslations } from '../common/i18n/backend-i18n.js';
 import { resolveExportsDir, type SampleReportData } from './report-document.types.js';
-import { buildScopeMetaPairs, formatPeriodLabel } from './report-scope-formatter.js';
+import {
+  buildDetailedAccrualFileName,
+  buildDomainReportFileName,
+  buildManagementReportFileName,
+  buildScopeMetaPairs,
+  formatPeriodLabel,
+} from './report-scope-formatter.js';
 
 const XLSX_FALLBACK_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const ZEBRA_FILL_ARGB = 'FFF8FAFC';
@@ -433,14 +441,15 @@ export class ExcelDocumentService {
     fileName: string,
   ): Promise<GeneratedDocumentResult> {
     const exportsDir = resolveExportsDir();
-    await mkdir(exportsDir, { recursive: true });
+    const stageDir = path.join(exportsDir, '.staging', randomUUID());
+    await mkdir(stageDir, { recursive: true });
 
     const rawBuffer = await workbook.xlsx.writeBuffer();
     const buffer = Buffer.from(rawBuffer);
     const detected = await fileTypeFromBuffer(new Uint8Array(buffer));
     const mimeType = detected?.mime ?? XLSX_FALLBACK_MIME;
 
-    const filePath = path.join(exportsDir, fileName);
+    const filePath = path.join(stageDir, fileName);
     await writeFile(filePath, buffer);
 
     return {
@@ -499,8 +508,10 @@ export class ExcelDocumentService {
     totalRow.font = { bold: true };
     sheet.getColumn('amount').numFmt = '#,##0.00';
 
-    const timestamp = data.generatedAt.replaceAll(/[:.]/g, '-');
-    return this.saveWorkbook(workbook, `sample-report-${timestamp}.xlsx`);
+    return this.saveWorkbook(
+      workbook,
+      buildExportFileName(['Sample-Report', data.generatedAt.slice(0, 10), locale], '.xlsx'),
+    );
   }
 
   private populateWorksheet(
@@ -692,8 +703,7 @@ export class ExcelDocumentService {
       );
     });
 
-    const timestamp = overview.generatedAt.replaceAll(/[:.]/g, '-');
-    return this.saveWorkbook(workbook, `${spec.filePrefix}-${timestamp}.xlsx`);
+    return this.saveWorkbook(workbook, buildDomainReportFileName(kind, overview, locale, '.xlsx'));
   }
 
   async generateManagementReportWorkbook(
@@ -719,11 +729,9 @@ export class ExcelDocumentService {
     const scopeSummary = scopeParts.join('   |   ');
 
     const sheets: WorksheetTableSpec[] = [];
-    let filePrefix = 'management-report';
 
     switch (kind) {
       case 'uncollected-accrual': {
-        filePrefix = `uncollected-accrual-${data.asOfDate}`;
         const title = mgmt.uncollectedTitle;
         const subtitle = mgmt.uncollectedSubtitle(data.asOfDate);
 
@@ -791,7 +799,6 @@ export class ExcelDocumentService {
       }
 
       case 'rent-collected': {
-        filePrefix = `rent-collected-${data.collectedFromDate}-to-${data.collectedToDate}`;
         const title = mgmt.collectedTitle;
         const subtitle = mgmt.collectedSubtitle(data.collectedFromDate, data.collectedToDate);
 
@@ -872,7 +879,6 @@ export class ExcelDocumentService {
       }
 
       case 'expected-vs-collected': {
-        filePrefix = `expected-vs-collected-${data.expectedMonth}`;
         const title = mgmt.expectedTitle(data.expectedMonth);
         const subtitle = mgmt.expectedSubtitle;
 
@@ -959,8 +965,7 @@ export class ExcelDocumentService {
       );
     });
 
-    const timestamp = data.generatedAt.replaceAll(/[:.]/g, '-');
-    return this.saveWorkbook(workbook, `${filePrefix}-${locale}-${timestamp}.xlsx`);
+    return this.saveWorkbook(workbook, buildManagementReportFileName(kind, data, locale, '.xlsx'));
   }
 
   async generateDetailedAccrualWorkbook(
@@ -1240,11 +1245,7 @@ export class ExcelDocumentService {
       });
     }
 
-    const timestamp = data.generatedAt.replaceAll(/[:.]/g, '-');
-    return this.saveWorkbook(
-      workbook,
-      `detailed-accrual-${data.asOfDate}-${locale}-${timestamp}.xlsx`,
-    );
+    return this.saveWorkbook(workbook, buildDetailedAccrualFileName(data, locale, '.xlsx'));
   }
 
   /**

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
@@ -10,6 +11,7 @@ import type {
   ManagementReportsOverview,
 } from '@rent/shared-types';
 import {
+  buildExportFileName,
   formatCalendarDateRange,
   formatCents,
   formatDualCalendarDate,
@@ -33,6 +35,10 @@ import { fileTypeFromBuffer } from 'file-type';
 import { getBackendTranslations, getIntlLocale } from '../common/i18n/backend-i18n.js';
 import type { LeaseNoticeData } from '../modules/reports/report-data.service.js';
 import { resolveExportsDir, type SampleReportData } from './report-document.types.js';
+import {
+  buildDetailedAccrualFileName,
+  buildManagementReportFileName,
+} from './report-scope-formatter.js';
 
 const DOCX_FALLBACK_MIME =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -149,13 +155,14 @@ function labeledLine(label: string, value: string): Paragraph {
 export class WordDocumentService {
   private async saveDocx(document: Document, fileName: string): Promise<GeneratedDocumentResult> {
     const exportsDir = resolveExportsDir();
-    await mkdir(exportsDir, { recursive: true });
+    const stageDir = path.join(exportsDir, '.staging', randomUUID());
+    await mkdir(stageDir, { recursive: true });
 
     const buffer = await Packer.toBuffer(document);
     const detected = await fileTypeFromBuffer(new Uint8Array(buffer));
     const mimeType = detected?.mime ?? DOCX_FALLBACK_MIME;
 
-    const filePath = path.join(exportsDir, fileName);
+    const filePath = path.join(stageDir, fileName);
     await writeFile(filePath, buffer);
 
     return {
@@ -207,8 +214,10 @@ export class WordDocumentService {
       ],
     });
 
-    const timestamp = data.generatedAt.replaceAll(/[:.]/g, '-');
-    return this.saveDocx(document, `sample-notice-${timestamp}.docx`);
+    return this.saveDocx(
+      document,
+      buildExportFileName(['Sample-Notice', data.generatedAt.slice(0, 10), locale], '.docx'),
+    );
   }
 
   async generateLeaseAgreement(
@@ -367,8 +376,13 @@ export class WordDocumentService {
       ],
     });
 
-    const stamp = data.generatedAt.slice(0, 10);
-    return this.saveDocx(document, `lease-agreement-${data.leaseNumber}-${stamp}.docx`);
+    return this.saveDocx(
+      document,
+      buildExportFileName(
+        ['Lease-Agreement', data.tenantName, `Rm${data.roomNumber}`, data.leaseNumber, locale],
+        '.docx',
+      ),
+    );
   }
 
   async generateOverdueNotice(
@@ -440,8 +454,19 @@ export class WordDocumentService {
       ],
     });
 
-    const stamp = data.generatedAt.slice(0, 10);
-    return this.saveDocx(document, `overdue-notice-${data.leaseNumber}-${stamp}.docx`);
+    return this.saveDocx(
+      document,
+      buildExportFileName(
+        [
+          'Overdue-Notice',
+          data.tenantName,
+          `Rm${data.roomNumber}`,
+          data.generatedAt.slice(0, 10),
+          locale,
+        ],
+        '.docx',
+      ),
+    );
   }
 
   async generateManagementReportDocument(
@@ -466,7 +491,6 @@ export class WordDocumentService {
 
     let heading = '';
     let subtitle = '';
-    let filePrefix = 'management-report';
     const kpiSummary: Array<[string, string]> = [];
     const sections: Array<{
       title: string;
@@ -479,7 +503,6 @@ export class WordDocumentService {
       case 'uncollected-accrual':
         heading = mgmt.uncollectedTitle;
         subtitle = mgmt.uncollectedSubtitle(data.asOfDate);
-        filePrefix = `uncollected-accrual-${data.asOfDate}`;
         kpiSummary.push(
           [mgmt.kpis.unpaid, fmt(data.uncollected.totalUnpaidCents)],
           [mgmt.kpis.underLitigation, fmt(data.uncollected.totalUnderLitigationCents)],
@@ -527,7 +550,6 @@ export class WordDocumentService {
       case 'rent-collected':
         heading = mgmt.collectedTitle;
         subtitle = mgmt.collectedSubtitle(data.collectedFromDate, data.collectedToDate);
-        filePrefix = `rent-collected-${data.collectedFromDate}-to-${data.collectedToDate}`;
         kpiSummary.push(
           [mgmt.kpis.rentCollected, fmt(data.collected.totalRentCollectedCents)],
           [mgmt.kpis.guaranteeDeposit, fmt(data.collected.totalGuaranteeCents)],
@@ -591,7 +613,6 @@ export class WordDocumentService {
       case 'expected-vs-collected':
         heading = mgmt.expectedTitle(data.expectedMonth);
         subtitle = mgmt.expectedSubtitle;
-        filePrefix = `expected-vs-collected-${data.expectedMonth}`;
         kpiSummary.push(
           [mgmt.kpis.expectedTotal, fmt(data.expected.totalExpectedCents)],
           [mgmt.kpis.collectedAmount, fmt(data.expected.totalCollectedCents)],
@@ -705,8 +726,7 @@ export class WordDocumentService {
       ],
     });
 
-    const timestamp = data.generatedAt.replaceAll(/[:.]/g, '-');
-    return this.saveDocx(document, `${filePrefix}-${locale}-${timestamp}.docx`);
+    return this.saveDocx(document, buildManagementReportFileName(kind, data, locale, '.docx'));
   }
 
   async generateDetailedAccrualDocument(
@@ -972,7 +992,6 @@ export class WordDocumentService {
       ],
     });
 
-    const timestamp = data.generatedAt.replaceAll(/[:.]/g, '-');
-    return this.saveDocx(document, `detailed-accrual-${data.asOfDate}-${locale}-${timestamp}.docx`);
+    return this.saveDocx(document, buildDetailedAccrualFileName(data, locale, '.docx'));
   }
 }

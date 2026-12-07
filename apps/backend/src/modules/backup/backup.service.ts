@@ -4,6 +4,7 @@ import path from 'node:path';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import type { BackupFileEntry, BackupResult, RestoreResult } from '@rent/shared-types';
+import { formatLocalDateTimeStamp } from '@rent/shared-utils';
 import { getBackendConfig } from '../../config/env.js';
 import {
   extractSqliteFilePath,
@@ -77,8 +78,8 @@ export class BackupService {
     await mkdir(targetDir, { recursive: true });
 
     const createdAt = new Date().toISOString();
-    const stamp = createdAt.replaceAll(/[:.]/g, '-');
-    const fileName = `rent-backup-${stamp}.db`;
+    const stamp = formatLocalDateTimeStamp(new Date());
+    const fileName = `Rent-Backup_${stamp}.db`;
     const filePath = path.resolve(targetDir, fileName);
     if (filePath === dbPath) {
       throw new BadRequestException('Backup destination cannot overwrite the live database file');
@@ -151,8 +152,8 @@ export class BackupService {
 
     const backupsDir = this.resolveBackupsDir();
     await mkdir(backupsDir, { recursive: true });
-    const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
-    const safetySnapshotPath = path.join(backupsDir, `app-pre-restore-${stamp}.db`);
+    const stamp = formatLocalDateTimeStamp(new Date());
+    const safetySnapshotPath = path.join(backupsDir, `Rent-Pre-Restore-Backup_${stamp}.db`);
     await this.prisma.$executeRawUnsafe(
       `VACUUM INTO '${escapeSqlStringLiteral(safetySnapshotPath.replaceAll('\\', '/'))}';`,
     );

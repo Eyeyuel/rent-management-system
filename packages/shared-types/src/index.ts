@@ -44,6 +44,15 @@ export const CHARGE_FILTER_BUCKETS = [
 ] as const;
 export type ChargeFilterBucket = (typeof CHARGE_FILTER_BUCKETS)[number];
 
+export const BATCH_NOTICE_CONTEXTS = [
+  'due-soon',
+  'overdue',
+  'due-today',
+  'upcoming',
+  'selected',
+] as const;
+export type BatchNoticeContext = (typeof BATCH_NOTICE_CONTEXTS)[number];
+
 export const CHARGE_SORT_KEYS = ['dueDateAsc', 'dueDateDesc', 'amountDesc', 'tenantAsc'] as const;
 export type ChargeSortKey = (typeof CHARGE_SORT_KEYS)[number];
 

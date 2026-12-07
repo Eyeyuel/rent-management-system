@@ -2,6 +2,7 @@ import {
   ACCRUAL_CALENDAR_MODES,
   ACCRUAL_LITIGATION_SCOPES,
   ACCRUAL_SORT_KEYS,
+  BATCH_NOTICE_CONTEXTS,
   CHARGE_FILTER_BUCKETS,
   CHARGE_LINE_TYPES,
   CHARGE_SORT_KEYS,
@@ -453,6 +454,7 @@ export const expensesQuerySchema = paginationQuerySchema.extend({
 
 export const batchInvoiceNoticesSchema = z.object({
   chargeIds: z.array(z.string().trim().min(1)).min(1).max(100),
+  context: z.enum(BATCH_NOTICE_CONTEXTS).optional(),
 });
 
 export const reportFilterSchema = z.object({

@@ -9,6 +9,7 @@ import type {
   ReportsOverview,
 } from '@rent/shared-types';
 import {
+  buildExportFileName,
   formatCalendarDateRange,
   formatCents,
   formatDualCalendarDate,
@@ -21,7 +22,13 @@ import {
   getIntlLocale,
 } from '../common/i18n/backend-i18n.js';
 import type { SampleReportData } from './report-document.types.js';
-import { buildScopeMetaPairs, formatPeriodLabel } from './report-scope-formatter.js';
+import {
+  buildDetailedAccrualFileName,
+  buildDomainReportFileName,
+  buildManagementReportFileName,
+  buildScopeMetaPairs,
+  formatPeriodLabel,
+} from './report-scope-formatter.js';
 
 function escapeHtml(value: string): string {
   return value
@@ -199,10 +206,12 @@ export class PdfTemplateService {
       footerNote: dict.samplePdfFooter,
     });
 
-    const timestamp = data.generatedAt.replaceAll(/[:.]/g, '-');
     return {
       html,
-      defaultFileName: `sample-statement-${timestamp}.pdf`,
+      defaultFileName: buildExportFileName(
+        ['Sample-Statement', data.generatedAt.slice(0, 10), locale],
+        '.pdf',
+      ),
     };
   }
 
@@ -233,7 +242,7 @@ export class PdfTemplateService {
     switch (kind) {
       case 'collection-summary':
         return {
-          defaultFileName: `rent-collection-${periodLabel.replaceAll(/\s+/g, '')}-${stamp}.pdf`,
+          defaultFileName: buildDomainReportFileName(kind, overview, locale, '.pdf'),
           html: buildPrintableHtmlDocument({
             locale,
             orientation: 'landscape',
@@ -301,7 +310,7 @@ export class PdfTemplateService {
 
       case 'utility-usage':
         return {
-          defaultFileName: `utility-usage-${periodLabel.replaceAll(/\s+/g, '')}-${stamp}.pdf`,
+          defaultFileName: buildDomainReportFileName(kind, overview, locale, '.pdf'),
           html: buildPrintableHtmlDocument({
             locale,
             orientation: 'landscape',
@@ -388,7 +397,7 @@ export class PdfTemplateService {
 
       case 'invoice-tax-detail':
         return {
-          defaultFileName: `invoices-taxes-${periodLabel.replaceAll(/\s+/g, '')}-${stamp}.pdf`,
+          defaultFileName: buildDomainReportFileName(kind, overview, locale, '.pdf'),
           html: buildPrintableHtmlDocument({
             locale,
             orientation: 'landscape',
@@ -452,7 +461,7 @@ export class PdfTemplateService {
 
       case 'overdue-balances':
         return {
-          defaultFileName: `overdue-balances-${periodLabel.replaceAll(/\s+/g, '')}-${stamp}.pdf`,
+          defaultFileName: buildDomainReportFileName(kind, overview, locale, '.pdf'),
           html: buildPrintableHtmlDocument({
             locale,
             orientation: 'landscape',
@@ -508,7 +517,7 @@ export class PdfTemplateService {
 
       case 'building-occupancy':
         return {
-          defaultFileName: `building-occupancy-${stamp}.pdf`,
+          defaultFileName: buildDomainReportFileName(kind, overview, locale, '.pdf'),
           html: buildPrintableHtmlDocument({
             locale,
             orientation: 'landscape',
@@ -587,7 +596,7 @@ export class PdfTemplateService {
 
       case 'account-statement':
         return {
-          defaultFileName: `account-statement-${periodLabel.replaceAll(/\s+/g, '')}-${stamp}.pdf`,
+          defaultFileName: buildDomainReportFileName(kind, overview, locale, '.pdf'),
           html: buildPrintableHtmlDocument({
             locale,
             orientation: 'landscape',
@@ -649,7 +658,7 @@ export class PdfTemplateService {
 
       case 'expense-statement':
         return {
-          defaultFileName: `expense-statement-${periodLabel.replaceAll(/\s+/g, '')}-${stamp}.pdf`,
+          defaultFileName: buildDomainReportFileName(kind, overview, locale, '.pdf'),
           html: buildPrintableHtmlDocument({
             locale,
             orientation: 'landscape',
@@ -727,7 +736,7 @@ export class PdfTemplateService {
           cents === 0 ? '—' : `${cents > 0 ? '+' : '-'}${fmt(Math.abs(cents))}`;
 
         return {
-          defaultFileName: `tenant-roster-${stamp}.pdf`,
+          defaultFileName: buildDomainReportFileName(kind, overview, locale, '.pdf'),
           html: buildPrintableHtmlDocument({
             locale,
             orientation: 'landscape',
@@ -842,7 +851,7 @@ export class PdfTemplateService {
       case 'uncollected-accrual':
         meta.unshift([mgmt.asOfLabel, data.asOfDate]);
         return {
-          defaultFileName: `uncollected-accrual-${data.asOfDate}-${locale}.pdf`,
+          defaultFileName: buildManagementReportFileName(kind, data, locale, '.pdf'),
           html: buildPrintableHtmlDocument({
             locale,
             orientation: 'landscape',
@@ -981,7 +990,7 @@ export class PdfTemplateService {
         }
 
         return {
-          defaultFileName: `rent-collected-${data.collectedFromDate}-to-${data.collectedToDate}-${locale}.pdf`,
+          defaultFileName: buildManagementReportFileName(kind, data, locale, '.pdf'),
           html: buildPrintableHtmlDocument({
             locale,
             orientation: 'landscape',
@@ -1017,7 +1026,7 @@ export class PdfTemplateService {
       case 'expected-vs-collected':
         meta.unshift([mgmt.targetMonthLabel, data.expectedMonth]);
         return {
-          defaultFileName: `expected-vs-collected-${data.expectedMonth}-${locale}.pdf`,
+          defaultFileName: buildManagementReportFileName(kind, data, locale, '.pdf'),
           html: buildPrintableHtmlDocument({
             locale,
             orientation: 'landscape',
@@ -1339,7 +1348,7 @@ export class PdfTemplateService {
 
     return {
       html,
-      defaultFileName: `detailed-accrual-${data.asOfDate}-${locale}.pdf`,
+      defaultFileName: buildDetailedAccrualFileName(data, locale, '.pdf'),
     };
   }
 }

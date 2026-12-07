@@ -140,6 +140,42 @@ export function updateExportPreferences(
   return loadExportPreferences(userDataRoot, fallbackExportsDir);
 }
 
+const WINDOWS_RESERVED_NAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+// eslint-disable-next-line no-control-regex
+const CONTROL_AND_FORBIDDEN_RE = /[\u0000-\u001f\u007f<>:"/\\|?*]+/g;
+
+export function sanitizeDesktopFileName(
+  fileName: string,
+  expectedExt: '.xlsx' | '.docx' | '.pdf',
+): string {
+  const fallbackBase = expectedExt === '.xlsx' ? 'report' : 'document';
+  const rawBaseName = path.basename(fileName.trim() || '');
+  const withoutExt = rawBaseName.toLowerCase().endsWith(expectedExt)
+    ? rawBaseName.slice(0, -expectedExt.length)
+    : rawBaseName;
+
+  let safeBase = withoutExt
+    .normalize('NFC')
+    .trim()
+    .replace(CONTROL_AND_FORBIDDEN_RE, ' ')
+    .replace(/[^\p{L}\p{N}._-]+/gu, '-')
+    .replace(/\.{2,}/g, '.')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[.-]+|[.-]+$/g, '');
+
+  if (safeBase.length > 140) {
+    safeBase = safeBase.slice(0, 140).replace(/^[.-]+|[.-]+$/g, '');
+  }
+
+  if (!safeBase) {
+    safeBase = fallbackBase;
+  } else if (WINDOWS_RESERVED_NAME_RE.test(safeBase)) {
+    safeBase = `file-${safeBase}`;
+  }
+
+  return `${safeBase}${expectedExt}`;
+}
+
 export function ensureExtension(filePath: string, expectedExt: '.xlsx' | '.docx' | '.pdf'): string {
   return filePath.toLowerCase().endsWith(expectedExt) ? filePath : `${filePath}${expectedExt}`;
 }

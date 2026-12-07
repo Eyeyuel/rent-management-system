@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { PaginatedResult, TenantDocumentRecord, TenantRecord } from '@rent/shared-types';
+import { sanitizeUploadedFileName } from '@rent/shared-utils';
 import type {
   CreateTenantInput,
   PaginationQuery,
@@ -33,8 +34,7 @@ const ALLOWED_BINARY_ATTACHMENT_MIMES = new Set([
 const ALLOWED_PLAIN_TEXT_EXTENSIONS = new Set(['.txt', '.csv']);
 
 function sanitizeAttachmentName(fileName: string): string {
-  const base = path.basename(fileName.trim() || 'attachment');
-  return base.replaceAll(/[^a-zA-Z0-9._-]/g, '-');
+  return sanitizeUploadedFileName(fileName, 'attachment');
 }
 
 async function resolveVerifiedAttachmentMime(buffer: Buffer, safeName: string): Promise<string> {

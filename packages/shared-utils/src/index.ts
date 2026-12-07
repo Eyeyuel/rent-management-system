@@ -1,6 +1,7 @@
 import { format, isValid, parseISO } from 'date-fns';
 
 export * from './ethiopian-calendar';
+export * from './filename-utils';
 export * from './lease-schedule';
 export * from './room-numbering';
 

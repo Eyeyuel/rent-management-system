@@ -1,5 +1,6 @@
 import type {
   AppLanguage,
+  BatchNoticeContext,
   ChargeFilterBucket,
   ChargeSortKey,
   ChargeStatus,
@@ -69,11 +70,15 @@ export const financeService = {
     return apiRequest<RentChargeListResult>(`/finance/charges${qs ? `?${qs}` : ''}`);
   },
 
-  getBatchInvoicesHtml(chargeIds: string[], lang?: AppLanguage): Promise<PdfTemplatePayload> {
+  getBatchInvoicesHtml(
+    chargeIds: string[],
+    lang?: AppLanguage,
+    context?: BatchNoticeContext,
+  ): Promise<PdfTemplatePayload> {
     const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
     return apiRequest<PdfTemplatePayload>(`/finance/charges/batch-invoice-html${qs}`, {
       method: 'POST',
-      body: JSON.stringify({ chargeIds }),
+      body: JSON.stringify(context ? { chargeIds, context } : { chargeIds }),
     });
   },
 

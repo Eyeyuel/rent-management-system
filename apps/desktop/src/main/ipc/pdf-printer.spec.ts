@@ -44,6 +44,10 @@ describe('pdf-printer', () => {
     expect(sanitizePdfFileName('../evil/report 01.pdf')).toBe('report-01.pdf');
     expect(sanitizePdfFileName('monthly-summary')).toBe('monthly-summary.pdf');
     expect(sanitizePdfFileName('   ')).toBe('document.pdf');
+    expect(sanitizePdfFileName('Rent-Notice_አበበ-ከበደ_Rm101_2026-12_am.pdf')).toBe(
+      'Rent-Notice_አበበ-ከበደ_Rm101_2026-12_am.pdf',
+    );
+    expect(sanitizePdfFileName('CON.pdf')).toBe('file-CON.pdf');
   });
 
   it('renders HTML via hidden BrowserWindow printToPDF and writes output to disk', async () => {

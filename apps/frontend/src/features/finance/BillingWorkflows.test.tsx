@@ -1070,7 +1070,7 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
       await user.click(screen.getByRole('button', { name: /Print Notices PDF/i }));
       await user.click(await screen.findByRole('menuitem', { name: /English/i }));
       await waitFor(() => {
-        expect(batchPdfSpy).toHaveBeenCalledWith(['ch-overdue'], 'en');
+        expect(batchPdfSpy).toHaveBeenCalledWith(['ch-overdue'], 'en', 'overdue');
       });
     } finally {
       window.desktopApi = prevDesktopApi;

@@ -8,6 +8,7 @@ import {
 import { BRAND_THEME_COLORS } from '@rent/shared-config';
 import type {
   AppLanguage,
+  BatchNoticeContext,
   ChargeFilterCounts,
   ChargeLineItemRecord,
   ExpenseListResult,
@@ -20,7 +21,12 @@ import type {
   RentChargeRecord,
   UpcomingPaymentReminderRecord,
 } from '@rent/shared-types';
-import { formatCents, formatDualCalendarDate, toCents } from '@rent/shared-utils';
+import {
+  buildExportFileName,
+  formatCents,
+  formatDualCalendarDate,
+  toCents,
+} from '@rent/shared-utils';
 import type {
   ChargesQuery,
   CreateAdjustmentInput,
@@ -1346,7 +1352,17 @@ export class FinanceService {
 
     return {
       html,
-      defaultFileName: `receipt-${entry.entryNumber}-${locale}.pdf`,
+      defaultFileName: buildExportFileName(
+        [
+          'Receipt',
+          entry.entryNumber,
+          entry.tenantName,
+          `Rm${entry.roomNumber}`,
+          entry.paidAt.slice(0, 10),
+          locale,
+        ],
+        '.pdf',
+      ),
     };
   }
 
@@ -1630,13 +1646,17 @@ ${bodyHtml}
 
     return {
       html,
-      defaultFileName: `invoice-${charge.leaseNumber}-${charge.periodMonth}-${locale}.pdf`,
+      defaultFileName: buildExportFileName(
+        ['Rent-Notice', charge.tenantName, `Rm${charge.roomNumber}`, charge.periodMonth, locale],
+        '.pdf',
+      ),
     };
   }
 
   async getBatchInvoicesHtml(
     chargeIds: string[],
     locale: AppLanguage = 'en',
+    context?: BatchNoticeContext,
   ): Promise<PdfTemplatePayload> {
     const uniqueIds = Array.from(new Set(chargeIds.map((id) => id.trim()).filter(Boolean)));
     if (uniqueIds.length === 0) {
@@ -1694,9 +1714,49 @@ ${sections}
 </body>
 </html>`;
 
+    const contextLabelMap: Record<BatchNoticeContext, string> = {
+      'due-soon': 'Due-Soon',
+      overdue: 'Overdue',
+      'due-today': 'Due-Today',
+      upcoming: 'Upcoming',
+      selected: 'Selected',
+    };
+    const contextLabel = context ? contextLabelMap[context] : 'Selected';
+    const today = new Date().toISOString().slice(0, 10);
+    const distinctBuildings = Array.from(
+      new Set(orderedRows.map((row) => row.lease.room.building.name.trim()).filter(Boolean)),
+    );
+    const buildingScope = distinctBuildings.length === 1 ? distinctBuildings[0]! : 'All-Buildings';
+    const firstRow = orderedRows[0]!;
+
+    const defaultFileName =
+      orderedRows.length === 1
+        ? buildExportFileName(
+            [
+              'Payment-Notices',
+              contextLabel,
+              firstRow.lease.tenant.fullName,
+              `Rm${firstRow.lease.room.roomNumber}`,
+              today,
+              locale,
+            ],
+            '.pdf',
+          )
+        : buildExportFileName(
+            [
+              'Payment-Notices',
+              contextLabel,
+              `${orderedRows.length}-Notices`,
+              buildingScope,
+              today,
+              locale,
+            ],
+            '.pdf',
+          );
+
     return {
       html,
-      defaultFileName: `payment-notices-${new Date().toISOString().slice(0, 10)}-${locale}.pdf`,
+      defaultFileName,
     };
   }
 

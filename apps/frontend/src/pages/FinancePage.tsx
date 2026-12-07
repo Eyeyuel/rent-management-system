@@ -22,6 +22,7 @@ import {
 } from '@mui/material';
 import {
   type AppLanguage,
+  type BatchNoticeContext,
   type ChargeFilterBucket,
   CHARGE_SORT_KEYS,
   type ChargeSortKey,
@@ -349,10 +350,10 @@ export function FinancePage() {
   );
 
   const handlePrintBatchNotices = useCallback(
-    async (chargeIds: string[], lang: AppLanguage) => {
+    async (chargeIds: string[], lang: AppLanguage, context?: BatchNoticeContext) => {
       if (chargeIds.length === 0) return;
       try {
-        const payload = await financeService.getBatchInvoicesHtml(chargeIds, lang);
+        const payload = await financeService.getBatchInvoicesHtml(chargeIds, lang, context);
         const saved = await printPdfViaDesktop(payload, showToast);
         if (saved) {
           setLastExport({ ...saved, kind: 'pdf' });
@@ -979,6 +980,7 @@ export function FinancePage() {
                   void handlePrintBatchNotices(
                     upcomingReminders.map((r) => r.chargeId),
                     lang,
+                    'due-soon',
                   )
                 }
               />
@@ -1090,9 +1092,19 @@ export function FinancePage() {
                     size="small"
                     variant="contained"
                     label={t('finance:batch.printSelectedNotices')}
-                    onSelectLanguage={(lang) =>
-                      void handlePrintBatchNotices(selectedChargesArray, lang)
-                    }
+                    onSelectLanguage={(lang) => {
+                      const batchContext: BatchNoticeContext =
+                        chargeBucket === 'overdue'
+                          ? 'overdue'
+                          : chargeBucket === 'due_today'
+                            ? 'due-today'
+                            : chargeBucket === 'due_soon'
+                              ? 'due-soon'
+                              : chargeBucket === 'upcoming'
+                                ? 'upcoming'
+                                : 'selected';
+                      void handlePrintBatchNotices(selectedChargesArray, lang, batchContext);
+                    }}
                   />
                   <Button
                     size="small"

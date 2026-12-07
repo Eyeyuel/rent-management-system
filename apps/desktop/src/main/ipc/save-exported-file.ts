@@ -9,20 +9,23 @@ import {
   resolveAutoSaveDir,
   resolveSaveDialogDir,
   resolveUniqueFilePath,
+  sanitizeDesktopFileName,
 } from './export-preferences.js';
 
 export function sanitizeExportFileName(fileName: string, expectedExt: '.xlsx' | '.docx'): string {
-  const fallback = expectedExt === '.xlsx' ? 'report.xlsx' : 'document.docx';
-  const base = path.basename(fileName.trim() || fallback);
-  const safe = base.replace(/[^a-zA-Z0-9._-]/g, '-');
-  return safe.toLowerCase().endsWith(expectedExt) ? safe : `${safe}${expectedExt}`;
+  return sanitizeDesktopFileName(fileName, expectedExt);
 }
 
-function removeFileQuietly(targetPath: string): void {
+function removeFileQuietly(targetPath: string, exportsDir: string): void {
   try {
     fs.rmSync(targetPath, { force: true });
+    const stagingRoot = path.resolve(exportsDir, '.staging');
+    const parentDir = path.dirname(path.resolve(targetPath));
+    if (path.dirname(parentDir) === stagingRoot) {
+      fs.rmdirSync(parentDir);
+    }
   } catch {
-    // Best-effort cleanup of staged file
+    // Best-effort cleanup of staged file and temp directory
   }
 }
 
@@ -73,7 +76,7 @@ export async function saveStagedExportFile(options: {
       : await dialog.showSaveDialog(dialogOptions);
 
     if (result.canceled || !result.filePath) {
-      removeFileQuietly(resolvedSource);
+      removeFileQuietly(resolvedSource, options.exportsDir);
       return null;
     }
 
@@ -96,7 +99,7 @@ export async function saveStagedExportFile(options: {
         : resolvedTarget === resolvedSource;
     if (!isSamePath) {
       fs.copyFileSync(resolvedSource, resolvedTarget);
-      removeFileQuietly(resolvedSource);
+      removeFileQuietly(resolvedSource, options.exportsDir);
     }
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code;

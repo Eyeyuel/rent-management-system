@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SavedDesktopFileResult } from '@rent/shared-types';
 import { BrowserWindow, dialog } from 'electron';
-import { ensureExtension, resolveUniqueFilePath } from './export-preferences.js';
+import {
+  ensureExtension,
+  resolveUniqueFilePath,
+  sanitizeDesktopFileName,
+} from './export-preferences.js';
 
 export function sanitizePdfFileName(fileName: string): string {
-  const base = path.basename(fileName.trim() || 'document.pdf');
-  const safe = base.replace(/[^a-zA-Z0-9._-]/g, '-');
-  return safe.toLowerCase().endsWith('.pdf') ? safe : `${safe}.pdf`;
+  return sanitizeDesktopFileName(fileName, '.pdf');
 }
 
 export async function exportHtmlToPdfFile(options: {

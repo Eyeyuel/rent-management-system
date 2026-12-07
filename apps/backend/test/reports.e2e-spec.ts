@@ -94,7 +94,7 @@ describe('Document Generation Reports (e2e)', () => {
       .expect(200);
 
     const generated = exportRes.body as GeneratedDocumentResult;
-    expect(generated.fileName.endsWith('.xlsx')).toBe(true);
+    expect(generated.fileName).toMatch(/^Sample-Report_\d{4}-\d{2}-\d{2}_en\.xlsx$/);
     expect(fs.existsSync(generated.filePath)).toBe(true);
     expect(generated.sizeBytes).toBeGreaterThan(0);
 
@@ -134,7 +134,7 @@ describe('Document Generation Reports (e2e)', () => {
       .expect(200);
 
     const generated = wordRes.body as GeneratedDocumentResult;
-    expect(generated.fileName.endsWith('.docx')).toBe(true);
+    expect(generated.fileName).toMatch(/^Sample-Notice_\d{4}-\d{2}-\d{2}_en\.docx$/);
     expect(fs.existsSync(generated.filePath)).toBe(true);
 
     const fileBytes = fs.readFileSync(generated.filePath);
@@ -153,7 +153,7 @@ describe('Document Generation Reports (e2e)', () => {
       .expect(200);
 
     const payload = pdfRes.body as PdfTemplatePayload;
-    expect(payload.defaultFileName.endsWith('.pdf')).toBe(true);
+    expect(payload.defaultFileName).toMatch(/^Sample-Statement_\d{4}-\d{2}-\d{2}_en\.pdf$/);
     expect(payload.html).toContain('@page');
     expect(payload.html).toContain('Rent Management System — Sample Statement');
     expect(payload.html).toContain('Reports Admin');
@@ -170,6 +170,7 @@ describe('Document Generation Reports (e2e)', () => {
       .expect(200);
 
     const amPayload = amPdfRes.body as PdfTemplatePayload;
+    expect(amPayload.defaultFileName).toMatch(/^Sample-Statement_\d{4}-\d{2}-\d{2}_am\.pdf$/);
     expect(amPayload.html).toContain('<html lang="am">');
     expect(amPayload.html).toContain('Noto Sans Ethiopic');
     expect(amPayload.html).toContain('የኪራይ አስተዳደር ስርዓት — ናሙና መግለጫ');
@@ -193,6 +194,7 @@ describe('Document Generation Reports (e2e)', () => {
       .expect(200);
 
     const amGenerated = amExcelRes.body as GeneratedDocumentResult;
+    expect(amGenerated.fileName).toMatch(/^Sample-Report_\d{4}-\d{2}-\d{2}_am\.xlsx$/);
     const amWorkbook = new ExcelJS.Workbook();
     await amWorkbook.xlsx.readFile(amGenerated.filePath);
     expect(amWorkbook.getWorksheet('የስርዓት ማጠቃለያ')).toBeDefined();

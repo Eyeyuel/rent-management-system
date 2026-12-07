@@ -103,6 +103,7 @@ describe('Backend i18n & Document Generators', () => {
     };
 
     const tiPdf = pdfService.buildDomainReportHtml('collection-summary', overview, 'Admin', 'ti');
+    expect(tiPdf.defaultFileName).toBe('Rent-Collection_All-Buildings_2026-12_ti.pdf');
     expect(tiPdf.html).toContain('<html lang="ti">');
     expect(tiPdf.html).toContain('Noto Sans Ethiopic');
     expect(tiPdf.html).toContain('ጽማቕ ኣከባብ ክራይ — 2026-12');
@@ -112,6 +113,7 @@ describe('Backend i18n & Document Generators', () => {
       overview,
       'am',
     );
+    expect(amExcel.fileName).toBe('Rent-Collection_All-Buildings_2026-12_am.xlsx');
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.readFile(amExcel.filePath);
     expect(workbook.worksheets[0]?.name).toContain('የኪራይ አሰባሰብ');
@@ -163,6 +165,7 @@ describe('Backend i18n & Document Generators', () => {
     };
 
     const amAgreement = await wordService.generateLeaseAgreement(leaseData, 'am');
+    expect(amAgreement.fileName).toBe('Lease-Agreement_Abebe-Bikila_Rm204_LSE-001_am.docx');
     const agreementBytes = fs.readFileSync(amAgreement.filePath);
     const agreementMime = await fileTypeFromBuffer(new Uint8Array(agreementBytes));
     expect(agreementMime?.mime).toBe(
@@ -170,6 +173,7 @@ describe('Backend i18n & Document Generators', () => {
     );
 
     const tiNotice = await wordService.generateOverdueNotice(leaseData, 'ti');
+    expect(tiNotice.fileName).toBe('Overdue-Notice_Abebe-Bikila_Rm204_2026-12-01_ti.docx');
     const noticeBytes = fs.readFileSync(tiNotice.filePath);
     const noticeMime = await fileTypeFromBuffer(new Uint8Array(noticeBytes));
     expect(noticeMime?.mime).toBe(

@@ -158,6 +158,35 @@ describe('export-preferences & saveStagedExportFile', () => {
     expect(fs.readFileSync(saved!.filePath, 'utf8')).toBe('SECOND');
   });
 
+  it('auto-saves from .staging into exportsDir without spurious (1), preserves Ethiopic names, and cleans temp dir', async () => {
+    updateExportPreferences(userDataDir, exportsDir, {
+      defaultExportDir: exportsDir,
+      askBeforeSaving: false,
+    });
+
+    const stageSubDir = path.join(exportsDir, '.staging', 'stage-123');
+    fs.mkdirSync(stageSubDir, { recursive: true });
+    const fileName = 'Overdue-Notice_አበበ-ከበደ_Rm101_2026-12-07_am.docx';
+    const stagedFile = path.join(stageSubDir, fileName);
+    fs.writeFileSync(stagedFile, 'ETHIOPIC_DOCX', 'utf8');
+
+    const saved = await saveStagedExportFile({
+      sourcePath: stagedFile,
+      defaultFileName: fileName,
+      kind: 'word',
+      userDataRoot: userDataDir,
+      exportsDir,
+      getMainWindow: () => null,
+      isWithinExports: (target) => isWithinAllowedDirectories(target, [exportsDir]),
+      isBlockedExecutable: isBlockedExecutablePath,
+    });
+
+    expect(saved?.filePath).toBe(path.join(exportsDir, fileName));
+    expect(saved?.fileName).toBe(fileName);
+    expect(fs.readFileSync(saved!.filePath, 'utf8')).toBe('ETHIOPIC_DOCX');
+    expect(fs.existsSync(stageSubDir)).toBe(false);
+  });
+
   it('rejects staged paths outside exports directory', async () => {
     const outsideFile = path.join(tempRoot, 'secret.txt');
     fs.writeFileSync(outsideFile, 'secret', 'utf8');

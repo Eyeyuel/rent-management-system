@@ -80,7 +80,7 @@ export class FinanceController {
     @Body() body: BatchInvoiceNoticesDto,
     @RequestLocale() locale: AppLanguage,
   ): Promise<PdfTemplatePayload> {
-    return this.financeService.getBatchInvoicesHtml(body.chargeIds, locale);
+    return this.financeService.getBatchInvoicesHtml(body.chargeIds, locale, body.context);
   }
 
   @Get('charges/:id')

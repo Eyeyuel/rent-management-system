@@ -1639,7 +1639,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
     const invoicePayload = invoiceRes.body as PdfTemplatePayload;
-    expect(invoicePayload.defaultFileName).toContain('2027-01');
+    expect(invoicePayload.defaultFileName).toMatch(/^Rent-Notice_.*_2027-01_en\.pdf$/);
     expect(invoicePayload.html).toContain('RENT PAYMENT NOTICE');
     expect(invoicePayload.html).toContain('Dear ');
     expect(invoicePayload.html).toContain('5 to 10 days');
@@ -1706,10 +1706,12 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .post('/finance/charges/batch-invoice-html')
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ chargeIds: [pastQuarterCharge.id, updatedFutureCharge.id] })
+      .send({ chargeIds: [pastQuarterCharge.id, updatedFutureCharge.id], context: 'due-soon' })
       .expect(200);
     const batchPayload = batchNoticesRes.body as PdfTemplatePayload;
-    expect(batchPayload.defaultFileName).toMatch(/^payment-notices-\d{4}-\d{2}-\d{2}-en\.pdf$/);
+    expect(batchPayload.defaultFileName).toMatch(
+      /^Payment-Notices_Due-Soon_2-Notices_.*_\d{4}-\d{2}-\d{2}_en\.pdf$/,
+    );
     expect(batchPayload.html.match(/<section class="notice-page">/g)).toHaveLength(2);
   }, 30_000);
 });
