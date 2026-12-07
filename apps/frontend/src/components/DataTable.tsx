@@ -127,6 +127,7 @@ export function DataTable<TData extends object>({
     },
     manualFiltering: serverMode,
     manualPagination: serverMode,
+    enableSorting: !serverMode,
     pageCount: serverPageCount,
     onGlobalFilterChange: serverMode ? undefined : setGlobalFilter,
     onSortingChange: setSorting,

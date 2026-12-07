@@ -36,6 +36,7 @@ export const financeEn = {
   controls: {
     billingMonth: 'Billing Month',
     sortBy: 'Sort By',
+    sortPriority: 'Action Priority (Urgent First)',
     sortDueDateAsc: 'Due Date (Earliest)',
     sortDueDateDesc: 'Due Date (Latest)',
     sortAmountDesc: 'Highest Amount',
@@ -58,10 +59,16 @@ export const financeEn = {
   },
   batch: {
     selectedCount: '{{count}} invoice(s) selected',
-    printSelectedNotices: 'Print Notices PDF',
+    selectedPaymentsCount: '{{count}} ledger entry/entries selected',
+    printSelectedNotices: 'Combined PDF (1 file)',
+    exportSeparatePdfs: 'Separate PDFs',
+    exportOverdueWords: 'Overdue Notices (Word)',
+    exportSeparateReceipts: 'Separate Receipts (PDF)',
+    printCombinedReceipts: 'Combined Receipts (PDF)',
     clearSelection: 'Clear Selection',
     viewAllDueSoon: 'View All Due Soon ({{count}})',
-    printDueSoonNotices: 'Print Due Soon Notices PDF',
+    printDueSoonNotices: 'Combined Due Soon PDF',
+    exportDueSoonSeparatePdfs: 'Separate Due Soon PDFs',
   },
   summary: {
     chargesBar: '{{count}} matching invoice(s) · Billed: {{billed}} · Outstanding: {{outstanding}}',
@@ -117,7 +124,8 @@ export const financeEn = {
   toasts: {
     unableToRenderReceipt: 'Unable to render receipt',
     unableToRenderInvoice: 'Unable to render invoice',
-    unableToRenderBatchNotices: 'Unable to prepare combined payment notices PDF',
+    unableToRenderBatchNotices: 'Unable to prepare payment notices PDF',
+    unableToRenderBatchReceipts: 'Unable to prepare payment receipts PDF',
     savedOverdueNotice: 'Saved overdue notice {{fileName}}',
     unableToExportOverdueNotice: 'Unable to export overdue notice',
     lineAdded: 'Charge line item added',

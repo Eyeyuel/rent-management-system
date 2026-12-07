@@ -50,7 +50,8 @@ export function ExportResultBanner({ file, onDismiss }: ExportResultBannerProps)
     return null;
   }
 
-  const folderPath = getParentDir(file.filePath);
+  const folderPath = file.folderPath || getParentDir(file.filePath);
+  const isBatch = Boolean(file.fileCount && file.fileCount > 1);
 
   return (
     <Paper
@@ -85,7 +86,7 @@ export function ExportResultBanner({ file, onDismiss }: ExportResultBannerProps)
                 </Typography>
               ) : null}
             </Stack>
-            <Tooltip title={file.filePath}>
+            <Tooltip title={isBatch ? folderPath : file.filePath}>
               <Typography
                 variant="caption"
                 color="text.secondary"
@@ -99,24 +100,38 @@ export function ExportResultBanner({ file, onDismiss }: ExportResultBannerProps)
         </Stack>
 
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
-          <Button
-            size="small"
-            variant="outlined"
-            color="inherit"
-            startIcon={<LaunchOutlinedIcon fontSize="small" />}
-            onClick={() => void openLocalPathViaDesktop(file.filePath, showToast)}
-          >
-            {t('health:openFile')}
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            color="inherit"
-            startIcon={<FolderOpenOutlinedIcon fontSize="small" />}
-            onClick={() => void showInFolderViaDesktop(file.filePath, showToast)}
-          >
-            {t('health:showInFolder')}
-          </Button>
+          {isBatch ? (
+            <Button
+              size="small"
+              variant="outlined"
+              color="inherit"
+              startIcon={<FolderOpenOutlinedIcon fontSize="small" />}
+              onClick={() => void openLocalPathViaDesktop(folderPath, showToast)}
+            >
+              {t('health:openFolder')}
+            </Button>
+          ) : (
+            <>
+              <Button
+                size="small"
+                variant="outlined"
+                color="inherit"
+                startIcon={<LaunchOutlinedIcon fontSize="small" />}
+                onClick={() => void openLocalPathViaDesktop(file.filePath, showToast)}
+              >
+                {t('health:openFile')}
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                color="inherit"
+                startIcon={<FolderOpenOutlinedIcon fontSize="small" />}
+                onClick={() => void showInFolderViaDesktop(file.filePath, showToast)}
+              >
+                {t('health:showInFolder')}
+              </Button>
+            </>
+          )}
           <IconButton
             size="small"
             aria-label={t('common:actions.close', { defaultValue: 'Close' })}

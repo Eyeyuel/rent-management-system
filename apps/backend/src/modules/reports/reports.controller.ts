@@ -11,6 +11,7 @@ import {
 import type {
   AppLanguage,
   AuthUserSummary,
+  BatchGeneratedDocumentsResult,
   DetailedAccrualReport,
   ExcelInspectionResult,
   GeneratedDocumentResult,
@@ -19,6 +20,7 @@ import type {
   ReportsOverview,
 } from '@rent/shared-types';
 import {
+  batchLeaseDocumentsSchema,
   detailedAccrualFilterSchema,
   exportDomainReportSchema,
   exportManagementReportSchema,
@@ -48,6 +50,7 @@ class ManagementReportFilterDto extends createZodDto(managementReportFilterSchem
 class ExportManagementReportDto extends createZodDto(exportManagementReportSchema) {}
 class DetailedAccrualFilterDto extends createZodDto(detailedAccrualFilterSchema) {}
 class LeaseDocumentDto extends createZodDto(leaseDocumentSchema) {}
+class BatchLeaseDocumentsDto extends createZodDto(batchLeaseDocumentsSchema) {}
 
 @Controller('reports')
 export class ReportsController {
@@ -216,6 +219,25 @@ export class ReportsController {
     return this.wordDocumentService.generateLeaseAgreement(data, locale);
   }
 
+  @Post('lease-agreement-word/batch')
+  @HttpCode(HttpStatus.OK)
+  async exportBatchLeaseAgreementsWord(
+    @Body() body: BatchLeaseDocumentsDto,
+    @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<BatchGeneratedDocumentsResult> {
+    const uniqueLeaseIds = Array.from(
+      new Set(body.leaseIds.map((id) => id.trim()).filter(Boolean)),
+    );
+    const actor = user.fullName || user.username;
+    const items: GeneratedDocumentResult[] = [];
+    for (const leaseId of uniqueLeaseIds) {
+      const data = await this.reportDataService.getLeaseNoticeData(leaseId, actor);
+      items.push(await this.wordDocumentService.generateLeaseAgreement(data, locale));
+    }
+    return { items };
+  }
+
   @Post('overdue-notice-word')
   @HttpCode(HttpStatus.OK)
   async exportOverdueNoticeWord(
@@ -228,6 +250,25 @@ export class ReportsController {
       user.fullName || user.username,
     );
     return this.wordDocumentService.generateOverdueNotice(data, locale);
+  }
+
+  @Post('overdue-notice-word/batch')
+  @HttpCode(HttpStatus.OK)
+  async exportBatchOverdueNoticesWord(
+    @Body() body: BatchLeaseDocumentsDto,
+    @CurrentUser() user: AuthUserSummary,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<BatchGeneratedDocumentsResult> {
+    const uniqueLeaseIds = Array.from(
+      new Set(body.leaseIds.map((id) => id.trim()).filter(Boolean)),
+    );
+    const actor = user.fullName || user.username;
+    const items: GeneratedDocumentResult[] = [];
+    for (const leaseId of uniqueLeaseIds) {
+      const data = await this.reportDataService.getLeaseNoticeData(leaseId, actor);
+      items.push(await this.wordDocumentService.generateOverdueNotice(data, locale));
+    }
+    return { items };
   }
 
   @Post('sample-excel')

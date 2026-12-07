@@ -1,5 +1,6 @@
 import type {
   AppLanguage,
+  BatchGeneratedDocumentsResult,
   DetailedAccrualReport,
   ExcelInspectionResult,
   GeneratedDocumentResult,
@@ -164,17 +165,41 @@ export const reportsService = {
     });
   },
 
-  exportLeaseAgreementWord(leaseId: string): Promise<GeneratedDocumentResult> {
-    return apiRequest<GeneratedDocumentResult>('/reports/lease-agreement-word', {
+  exportLeaseAgreementWord(leaseId: string, lang?: AppLanguage): Promise<GeneratedDocumentResult> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<GeneratedDocumentResult>(`/reports/lease-agreement-word${qs}`, {
       method: 'POST',
       body: JSON.stringify({ leaseId }),
     });
   },
 
-  exportOverdueNoticeWord(leaseId: string): Promise<GeneratedDocumentResult> {
-    return apiRequest<GeneratedDocumentResult>('/reports/overdue-notice-word', {
+  exportBatchLeaseAgreementsWord(
+    leaseIds: string[],
+    lang?: AppLanguage,
+  ): Promise<BatchGeneratedDocumentsResult> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<BatchGeneratedDocumentsResult>(`/reports/lease-agreement-word/batch${qs}`, {
+      method: 'POST',
+      body: JSON.stringify({ leaseIds }),
+    });
+  },
+
+  exportOverdueNoticeWord(leaseId: string, lang?: AppLanguage): Promise<GeneratedDocumentResult> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<GeneratedDocumentResult>(`/reports/overdue-notice-word${qs}`, {
       method: 'POST',
       body: JSON.stringify({ leaseId }),
+    });
+  },
+
+  exportBatchOverdueNoticesWord(
+    leaseIds: string[],
+    lang?: AppLanguage,
+  ): Promise<BatchGeneratedDocumentsResult> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<BatchGeneratedDocumentsResult>(`/reports/overdue-notice-word/batch${qs}`, {
+      method: 'POST',
+      body: JSON.stringify({ leaseIds }),
     });
   },
 

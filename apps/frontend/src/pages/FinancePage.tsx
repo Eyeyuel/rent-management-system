@@ -11,7 +11,6 @@ import {
   Chip,
   IconButton,
   MenuItem,
-  Paper,
   Skeleton,
   Stack,
   Tab,
@@ -48,6 +47,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import {
+  BatchSelectionBar,
   ConfirmReasonDialog,
   DataTable,
   type DataTableColumn,
@@ -86,7 +86,9 @@ import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
 import {
   type ExportedFileNotice,
+  printBatchPdfsViaDesktop,
   printPdfViaDesktop,
+  saveBatchExportedDocumentsViaDesktop,
   saveExportedDocumentViaDesktop,
 } from '../utils/desktop-files.ts';
 
@@ -120,10 +122,12 @@ export function FinancePage() {
   const [chargeSearch, setChargeSearch] = useState('');
   const [debouncedChargeSearch, setDebouncedChargeSearch] = useState('');
   const [chargePeriodMonth, setChargePeriodMonth] = useState('');
-  const [chargeSort, setChargeSort] = useState<ChargeSortKey>('dueDateAsc');
+  const [chargeSort, setChargeSort] = useState<ChargeSortKey>('priority');
   const [chargePage, setChargePage] = useState(0);
   const [chargePageSize, setChargePageSize] = useState(25);
   const [selectedChargeIds, setSelectedChargeIds] = useState<Set<string>>(() => new Set());
+  const [selectedPaymentIds, setSelectedPaymentIds] = useState<Set<string>>(() => new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
 
   // Tab 2: Payment History server filters
   const [paymentSearch, setPaymentSearch] = useState('');
@@ -216,6 +220,7 @@ export function FinancePage() {
     setPaymentPage(0);
     setExpensePage(0);
     setSelectedChargeIds(new Set());
+    setSelectedPaymentIds(new Set());
   }
 
   const chargeParamsKey = `${chargeBucket}|${debouncedChargeSearch}|${chargePeriodMonth}|${chargeSort}|${chargePage}|${chargePageSize}`;
@@ -352,6 +357,7 @@ export function FinancePage() {
   const handlePrintBatchNotices = useCallback(
     async (chargeIds: string[], lang: AppLanguage, context?: BatchNoticeContext) => {
       if (chargeIds.length === 0) return;
+      setBatchBusy(true);
       try {
         const payload = await financeService.getBatchInvoicesHtml(chargeIds, lang, context);
         const saved = await printPdfViaDesktop(payload, showToast);
@@ -363,6 +369,102 @@ export function FinancePage() {
           err instanceof Error ? err.message : t('finance:toasts.unableToRenderBatchNotices'),
           'error',
         );
+      } finally {
+        setBatchBusy(false);
+      }
+    },
+    [showToast, t],
+  );
+
+  const handlePrintBatchSeparatePdfs = useCallback(
+    async (chargeIds: string[], lang: AppLanguage, folderPrefix: string) => {
+      if (chargeIds.length === 0) return;
+      setBatchBusy(true);
+      try {
+        const result = await financeService.getBatchInvoiceItems(chargeIds, lang);
+        const saved = await printBatchPdfsViaDesktop(result.items, showToast, {
+          batchFolderName: `${folderPrefix}_${new Date().toISOString().slice(0, 10)}`,
+        });
+        if (saved) {
+          setLastExport(saved);
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t('finance:toasts.unableToRenderBatchNotices'),
+          'error',
+        );
+      } finally {
+        setBatchBusy(false);
+      }
+    },
+    [showToast, t],
+  );
+
+  const handleExportBatchOverdueWords = useCallback(
+    async (leaseIds: string[], lang: AppLanguage) => {
+      if (leaseIds.length === 0) return;
+      setBatchBusy(true);
+      try {
+        const result = await reportsService.exportBatchOverdueNoticesWord(leaseIds, lang);
+        const saved = await saveBatchExportedDocumentsViaDesktop(result.items, 'word', showToast, {
+          batchFolderName: `Overdue-Notices_${new Date().toISOString().slice(0, 10)}`,
+        });
+        if (saved) {
+          setLastExport(saved);
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t('finance:toasts.unableToExportOverdueNotice'),
+          'error',
+        );
+      } finally {
+        setBatchBusy(false);
+      }
+    },
+    [showToast, t],
+  );
+
+  const handleExportBatchReceiptSeparatePdfs = useCallback(
+    async (paymentIds: string[], lang: AppLanguage) => {
+      if (paymentIds.length === 0) return;
+      setBatchBusy(true);
+      try {
+        const result = await financeService.getBatchReceiptItems(paymentIds, lang);
+        const saved = await printBatchPdfsViaDesktop(result.items, showToast, {
+          batchFolderName: `Payment-Receipts_${new Date().toISOString().slice(0, 10)}`,
+        });
+        if (saved) {
+          setLastExport(saved);
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t('finance:toasts.unableToRenderBatchReceipts'),
+          'error',
+        );
+      } finally {
+        setBatchBusy(false);
+      }
+    },
+    [showToast, t],
+  );
+
+  const handlePrintBatchReceiptsCombined = useCallback(
+    async (paymentIds: string[], lang: AppLanguage) => {
+      if (paymentIds.length === 0) return;
+      setBatchBusy(true);
+      try {
+        const payload = await financeService.getBatchReceiptsHtml(paymentIds, lang);
+        const saved = await printPdfViaDesktop(payload, showToast);
+        if (saved) {
+          setLastExport({ ...saved, kind: 'pdf' });
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t('finance:toasts.unableToRenderBatchReceipts'),
+          'error',
+        );
+      } finally {
+        setBatchBusy(false);
       }
     },
     [showToast, t],
@@ -864,6 +966,23 @@ export function FinancePage() {
   }, [charges, chargesQuery.data?.summary]);
 
   const selectedChargesArray = useMemo(() => Array.from(selectedChargeIds), [selectedChargeIds]);
+  const selectedPaymentsArray = useMemo(() => Array.from(selectedPaymentIds), [selectedPaymentIds]);
+  const selectedOverdueLeaseIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          charges
+            .filter(
+              (c) =>
+                selectedChargeIds.has(c.id) &&
+                c.status === 'OPEN' &&
+                new Date(c.dueDate).getTime() < startOfTodayMs,
+            )
+            .map((c) => c.leaseId),
+        ),
+      ),
+    [charges, selectedChargeIds, startOfTodayMs],
+  );
 
   if (overviewQuery.isError) {
     return (
@@ -880,7 +999,7 @@ export function FinancePage() {
   }
 
   const hasChargeFilters = Boolean(
-    chargeBucket !== 'all' || chargeSearch || chargePeriodMonth || chargeSort !== 'dueDateAsc',
+    chargeBucket !== 'all' || chargeSearch || chargePeriodMonth || chargeSort !== 'priority',
   );
   const hasPaymentFilters = Boolean(
     paymentSearch ||
@@ -975,6 +1094,21 @@ export function FinancePage() {
                 mode="button"
                 size="small"
                 variant="contained"
+                disabled={batchBusy}
+                label={t('finance:batch.exportDueSoonSeparatePdfs')}
+                onSelectLanguage={(lang) =>
+                  void handlePrintBatchSeparatePdfs(
+                    upcomingReminders.map((r) => r.chargeId),
+                    lang,
+                    'Rent-Notices_Due-Soon',
+                  )
+                }
+              />
+              <PrintLanguageMenuButton
+                mode="button"
+                size="small"
+                variant="outlined"
+                disabled={batchBusy}
                 label={t('finance:batch.printDueSoonNotices')}
                 onSelectLanguage={(lang) =>
                   void handlePrintBatchNotices(
@@ -1068,54 +1202,69 @@ export function FinancePage() {
           </Stack>
 
           {selectedChargesArray.length > 0 ? (
-            <Paper
-              variant="outlined"
-              sx={{
-                px: 2,
-                py: 1,
-                borderColor: 'primary.main',
-                bgcolor: 'action.hover',
-              }}
+            <BatchSelectionBar
+              selectedLabel={t('finance:batch.selectedCount', {
+                count: selectedChargesArray.length,
+              })}
+              clearLabel={t('finance:batch.clearSelection')}
+              busy={batchBusy}
+              onClear={() => setSelectedChargeIds(new Set())}
             >
-              <Stack
-                direction="row"
-                spacing={1.5}
-                sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
-                useFlexGap
-              >
-                <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  {t('finance:batch.selectedCount', { count: selectedChargesArray.length })}
-                </Typography>
-                <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
-                  <PrintLanguageMenuButton
-                    mode="button"
-                    size="small"
-                    variant="contained"
-                    label={t('finance:batch.printSelectedNotices')}
-                    onSelectLanguage={(lang) => {
-                      const batchContext: BatchNoticeContext =
-                        chargeBucket === 'overdue'
-                          ? 'overdue'
-                          : chargeBucket === 'due_today'
-                            ? 'due-today'
-                            : chargeBucket === 'due_soon'
-                              ? 'due-soon'
-                              : chargeBucket === 'upcoming'
-                                ? 'upcoming'
-                                : 'selected';
-                      void handlePrintBatchNotices(selectedChargesArray, lang, batchContext);
-                    }}
-                  />
-                  <Button
-                    size="small"
-                    color="inherit"
-                    onClick={() => setSelectedChargeIds(new Set())}
-                  >
-                    {t('finance:batch.clearSelection')}
-                  </Button>
-                </Stack>
-              </Stack>
-            </Paper>
+              <PrintLanguageMenuButton
+                mode="button"
+                size="small"
+                variant="contained"
+                disabled={batchBusy}
+                label={t('finance:batch.exportSeparatePdfs')}
+                onSelectLanguage={(lang) =>
+                  void handlePrintBatchSeparatePdfs(
+                    selectedChargesArray,
+                    lang,
+                    chargeBucket === 'overdue'
+                      ? 'Rent-Notices_Overdue'
+                      : chargeBucket === 'due_today'
+                        ? 'Rent-Notices_Due-Today'
+                        : chargeBucket === 'due_soon'
+                          ? 'Rent-Notices_Due-Soon'
+                          : 'Rent-Notices_Selected',
+                  )
+                }
+              />
+              <PrintLanguageMenuButton
+                mode="button"
+                size="small"
+                variant="outlined"
+                disabled={batchBusy}
+                label={t('finance:batch.printSelectedNotices')}
+                onSelectLanguage={(lang) => {
+                  const batchContext: BatchNoticeContext =
+                    chargeBucket === 'overdue'
+                      ? 'overdue'
+                      : chargeBucket === 'due_today'
+                        ? 'due-today'
+                        : chargeBucket === 'due_soon'
+                          ? 'due-soon'
+                          : chargeBucket === 'upcoming'
+                            ? 'upcoming'
+                            : 'selected';
+                  void handlePrintBatchNotices(selectedChargesArray, lang, batchContext);
+                }}
+              />
+              {selectedOverdueLeaseIds.length > 0 ? (
+                <PrintLanguageMenuButton
+                  mode="button"
+                  size="small"
+                  variant="outlined"
+                  color="error"
+                  disabled={batchBusy}
+                  startIcon={<DescriptionOutlinedIcon fontSize="small" />}
+                  label={t('finance:batch.exportOverdueWords')}
+                  onSelectLanguage={(lang) =>
+                    void handleExportBatchOverdueWords(selectedOverdueLeaseIds, lang)
+                  }
+                />
+              ) : null}
+            </BatchSelectionBar>
           ) : null}
 
           <DataTable
@@ -1165,19 +1314,21 @@ export function FinancePage() {
                     setChargeSort(e.target.value as ChargeSortKey);
                     setChargePage(0);
                   }}
-                  sx={{ minWidth: 185 }}
+                  sx={{ minWidth: 230 }}
                 >
                   {CHARGE_SORT_KEYS.map((key) => (
                     <MenuItem key={key} value={key}>
                       {t(
                         `finance:controls.${
-                          key === 'dueDateAsc'
-                            ? 'sortDueDateAsc'
-                            : key === 'dueDateDesc'
-                              ? 'sortDueDateDesc'
-                              : key === 'amountDesc'
-                                ? 'sortAmountDesc'
-                                : 'sortTenantAsc'
+                          key === 'priority'
+                            ? 'sortPriority'
+                            : key === 'dueDateAsc'
+                              ? 'sortDueDateAsc'
+                              : key === 'dueDateDesc'
+                                ? 'sortDueDateDesc'
+                                : key === 'amountDesc'
+                                  ? 'sortAmountDesc'
+                                  : 'sortTenantAsc'
                         }`,
                       )}
                     </MenuItem>
@@ -1192,7 +1343,7 @@ export function FinancePage() {
                       setChargeSearch('');
                       setDebouncedChargeSearch('');
                       setChargePeriodMonth('');
-                      setChargeSort('dueDateAsc');
+                      setChargeSort('priority');
                       setChargePage(0);
                       setSelectedChargeIds(new Set());
                     }}
@@ -1214,147 +1365,190 @@ export function FinancePage() {
           />
         </Stack>
       ) : tab === 'ledger' ? (
-        <DataTable
-          serverMode
-          data={paymentsQuery.data?.items ?? []}
-          columns={ledgerColumns}
-          totalCount={paymentsQuery.data?.total ?? 0}
-          page={paymentPage}
-          pageSize={paymentPageSize}
-          onPageChange={setPaymentPage}
-          onPageSizeChange={(nextSize) => {
-            setPaymentPageSize(nextSize);
-            setPaymentPage(0);
-          }}
-          searchValue={paymentSearch}
-          onSearchChange={(next) => {
-            setPaymentSearch(next);
-            setPaymentPage(0);
-          }}
-          loading={paymentsQuery.isLoading}
-          fetching={paymentsQuery.isFetching}
-          searchPlaceholder={t('finance:searchLedger')}
-          toolbarExtra={
-            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
-              <TextField
-                select
+        <Stack spacing={1.5}>
+          {selectedPaymentsArray.length > 0 ? (
+            <BatchSelectionBar
+              selectedLabel={t('finance:batch.selectedPaymentsCount', {
+                count: selectedPaymentsArray.length,
+              })}
+              clearLabel={t('finance:batch.clearSelection')}
+              busy={batchBusy}
+              onClear={() => setSelectedPaymentIds(new Set())}
+            >
+              <PrintLanguageMenuButton
+                mode="button"
                 size="small"
-                label={t('finance:controls.entryTypeFilter')}
-                value={entryTypeFilter}
-                onChange={(e) => {
-                  setEntryTypeFilter(e.target.value as LedgerEntryType | '');
-                  setPaymentPage(0);
-                }}
-                sx={{ minWidth: 145 }}
-              >
-                <MenuItem value="">{t('finance:controls.allTypes')}</MenuItem>
-                {LEDGER_ENTRY_TYPES.map((entryType) => (
-                  <MenuItem key={entryType} value={entryType}>
-                    {t(`common:status.${entryType}`, { defaultValue: entryType })}
-                  </MenuItem>
-                ))}
-              </TextField>
-              <TextField
-                select
-                size="small"
-                label={t('finance:controls.paymentMethodFilter')}
-                value={paymentMethodFilter}
-                onChange={(e) => {
-                  setPaymentMethodFilter(e.target.value as PaymentMethod | '');
-                  setPaymentPage(0);
-                }}
-                sx={{ minWidth: 155 }}
-              >
-                <MenuItem value="">{t('finance:controls.allMethods')}</MenuItem>
-                {PAYMENT_METHODS.map((method) => (
-                  <MenuItem key={method} value={method}>
-                    {t(`common:status.${method}`, { defaultValue: method })}
-                  </MenuItem>
-                ))}
-              </TextField>
-              <TextField
-                size="small"
-                type="date"
-                label={t('finance:controls.dateFrom')}
-                value={paymentDateFrom}
-                onChange={(e) => {
-                  setPaymentDateFrom(e.target.value);
-                  setPaymentPage(0);
-                }}
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={{ width: 150 }}
+                variant="contained"
+                disabled={batchBusy}
+                label={t('finance:batch.exportSeparateReceipts')}
+                onSelectLanguage={(lang) =>
+                  void handleExportBatchReceiptSeparatePdfs(selectedPaymentsArray, lang)
+                }
               />
-              <TextField
+              <PrintLanguageMenuButton
+                mode="button"
                 size="small"
-                type="date"
-                label={t('finance:controls.dateTo')}
-                value={paymentDateTo}
-                onChange={(e) => {
-                  setPaymentDateTo(e.target.value);
-                  setPaymentPage(0);
-                }}
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={{ width: 150 }}
+                variant="outlined"
+                disabled={batchBusy}
+                label={t('finance:batch.printCombinedReceipts')}
+                onSelectLanguage={(lang) =>
+                  void handlePrintBatchReceiptsCombined(selectedPaymentsArray, lang)
+                }
               />
-              <TextField
-                select
-                size="small"
-                label={t('finance:controls.sortBy')}
-                value={paymentSort}
-                onChange={(e) => {
-                  setPaymentSort(e.target.value as PaymentSortKey);
-                  setPaymentPage(0);
-                }}
-                sx={{ minWidth: 165 }}
-              >
-                {PAYMENT_SORT_KEYS.map((key) => (
-                  <MenuItem key={key} value={key}>
-                    {t(
-                      `finance:controls.${
-                        key === 'paidAtAsc'
-                          ? 'sortPaidAtAsc'
-                          : key === 'amountDesc'
-                            ? 'sortAmountDesc'
-                            : 'sortPaidAtDesc'
-                      }`,
-                    )}
-                  </MenuItem>
-                ))}
-              </TextField>
-              {hasPaymentFilters ? (
-                <Button
+            </BatchSelectionBar>
+          ) : null}
+          <DataTable
+            serverMode
+            data={paymentsQuery.data?.items ?? []}
+            columns={ledgerColumns}
+            totalCount={paymentsQuery.data?.total ?? 0}
+            page={paymentPage}
+            pageSize={paymentPageSize}
+            onPageChange={setPaymentPage}
+            onPageSizeChange={(nextSize) => {
+              setPaymentPageSize(nextSize);
+              setPaymentPage(0);
+            }}
+            searchValue={paymentSearch}
+            onSearchChange={(next) => {
+              setPaymentSearch(next);
+              setPaymentPage(0);
+              setSelectedPaymentIds(new Set());
+            }}
+            selectable
+            getRowId={(row) => row.id}
+            selectedIds={selectedPaymentIds}
+            onSelectionChange={setSelectedPaymentIds}
+            loading={paymentsQuery.isLoading}
+            fetching={paymentsQuery.isFetching}
+            searchPlaceholder={t('finance:searchLedger')}
+            toolbarExtra={
+              <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+                <TextField
+                  select
                   size="small"
-                  color="inherit"
-                  onClick={() => {
-                    setPaymentSearch('');
-                    setDebouncedPaymentSearch('');
-                    setEntryTypeFilter('');
-                    setPaymentMethodFilter('');
-                    setPaymentDateFrom('');
-                    setPaymentDateTo('');
-                    setPaymentSort('paidAtDesc');
+                  label={t('finance:controls.entryTypeFilter')}
+                  value={entryTypeFilter}
+                  onChange={(e) => {
+                    setEntryTypeFilter(e.target.value as LedgerEntryType | '');
+                    setPaymentPage(0);
+                    setSelectedPaymentIds(new Set());
+                  }}
+                  sx={{ minWidth: 145 }}
+                >
+                  <MenuItem value="">{t('finance:controls.allTypes')}</MenuItem>
+                  {LEDGER_ENTRY_TYPES.map((entryType) => (
+                    <MenuItem key={entryType} value={entryType}>
+                      {t(`common:status.${entryType}`, { defaultValue: entryType })}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  select
+                  size="small"
+                  label={t('finance:controls.paymentMethodFilter')}
+                  value={paymentMethodFilter}
+                  onChange={(e) => {
+                    setPaymentMethodFilter(e.target.value as PaymentMethod | '');
+                    setPaymentPage(0);
+                    setSelectedPaymentIds(new Set());
+                  }}
+                  sx={{ minWidth: 155 }}
+                >
+                  <MenuItem value="">{t('finance:controls.allMethods')}</MenuItem>
+                  {PAYMENT_METHODS.map((method) => (
+                    <MenuItem key={method} value={method}>
+                      {t(`common:status.${method}`, { defaultValue: method })}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  size="small"
+                  type="date"
+                  label={t('finance:controls.dateFrom')}
+                  value={paymentDateFrom}
+                  onChange={(e) => {
+                    setPaymentDateFrom(e.target.value);
+                    setPaymentPage(0);
+                    setSelectedPaymentIds(new Set());
+                  }}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  sx={{ width: 150 }}
+                />
+                <TextField
+                  size="small"
+                  type="date"
+                  label={t('finance:controls.dateTo')}
+                  value={paymentDateTo}
+                  onChange={(e) => {
+                    setPaymentDateTo(e.target.value);
+                    setPaymentPage(0);
+                    setSelectedPaymentIds(new Set());
+                  }}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  sx={{ width: 150 }}
+                />
+                <TextField
+                  select
+                  size="small"
+                  label={t('finance:controls.sortBy')}
+                  value={paymentSort}
+                  onChange={(e) => {
+                    setPaymentSort(e.target.value as PaymentSortKey);
                     setPaymentPage(0);
                   }}
+                  sx={{ minWidth: 165 }}
                 >
-                  {t('finance:controls.clearFilters')}
-                </Button>
-              ) : null}
-            </Stack>
-          }
-          summaryBar={
-            paymentsQuery.data?.summary ? (
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                {t('finance:summary.paymentsBar', {
-                  count: paymentsQuery.data.total,
-                  net: formatMoney(paymentsQuery.data.summary.totalNetAmountCents),
-                  payments: paymentsQuery.data.summary.paymentCount,
-                  deposits: paymentsQuery.data.summary.depositCount,
-                  reversals: paymentsQuery.data.summary.reversalCount,
-                })}
-              </Typography>
-            ) : null
-          }
-        />
+                  {PAYMENT_SORT_KEYS.map((key) => (
+                    <MenuItem key={key} value={key}>
+                      {t(
+                        `finance:controls.${
+                          key === 'paidAtAsc'
+                            ? 'sortPaidAtAsc'
+                            : key === 'amountDesc'
+                              ? 'sortAmountDesc'
+                              : 'sortPaidAtDesc'
+                        }`,
+                      )}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                {hasPaymentFilters ? (
+                  <Button
+                    size="small"
+                    color="inherit"
+                    onClick={() => {
+                      setPaymentSearch('');
+                      setDebouncedPaymentSearch('');
+                      setEntryTypeFilter('');
+                      setPaymentMethodFilter('');
+                      setPaymentDateFrom('');
+                      setPaymentDateTo('');
+                      setPaymentSort('paidAtDesc');
+                      setPaymentPage(0);
+                      setSelectedPaymentIds(new Set());
+                    }}
+                  >
+                    {t('finance:controls.clearFilters')}
+                  </Button>
+                ) : null}
+              </Stack>
+            }
+            summaryBar={
+              paymentsQuery.data?.summary ? (
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                  {t('finance:summary.paymentsBar', {
+                    count: paymentsQuery.data.total,
+                    net: formatMoney(paymentsQuery.data.summary.totalNetAmountCents),
+                    payments: paymentsQuery.data.summary.paymentCount,
+                    deposits: paymentsQuery.data.summary.depositCount,
+                    reversals: paymentsQuery.data.summary.reversalCount,
+                  })}
+                </Typography>
+              ) : null
+            }
+          />
+        </Stack>
       ) : (
         <DataTable
           serverMode

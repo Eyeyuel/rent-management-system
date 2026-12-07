@@ -1,3 +1,4 @@
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import {
@@ -11,15 +12,18 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import type { AppLanguage } from '@rent/shared-types';
 import type { ReportFilterInput, ReportKind } from '@rent/shared-validation';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  BatchSelectionBar,
   DataTable,
   ErrorState,
   ExportResultBanner,
   PageHeader,
+  PrintLanguageMenuButton,
   useToast,
 } from '../components/index.ts';
 import { ReportsFilterBar } from '../features/reports/ReportsFilterBar.tsx';
@@ -44,6 +48,7 @@ import { useAppStore } from '../stores/app-store.ts';
 import {
   type ExportedFileNotice,
   printPdfViaDesktop,
+  saveBatchExportedDocumentsViaDesktop,
   saveExportedDocumentViaDesktop,
 } from '../utils/desktop-files.ts';
 
@@ -79,7 +84,22 @@ export function ReportsPage() {
   const [expenseView, setExpenseView] = useState<'ledger' | 'categories'>('ledger');
   const [rosterView, setRosterView] = useState<'roster' | 'renewals'>('roster');
   const [busy, setBusy] = useState<'excel' | 'pdf' | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [selectedOverdueLeaseIds, setSelectedOverdueLeaseIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [prevBuildingId, setPrevBuildingId] = useState(activeBuildingId);
+  const [prevKind, setPrevKind] = useState(kind);
   const [lastFile, setLastFile] = useState<ExportedFileNotice | null>(null);
+
+  if (prevBuildingId !== activeBuildingId) {
+    setPrevBuildingId(activeBuildingId);
+    setSelectedOverdueLeaseIds(new Set());
+  }
+  if (prevKind !== kind) {
+    setPrevKind(kind);
+    setSelectedOverdueLeaseIds(new Set());
+  }
 
   const overviewQuery = useQuery({
     queryKey: queryKeys.reportsOverview(filters),
@@ -160,6 +180,33 @@ export function ReportsPage() {
     [showToast, t],
   );
 
+  const handleBatchOverdueWordNotices = useCallback(
+    async (leaseIds: string[], lang: AppLanguage) => {
+      if (leaseIds.length === 0) return;
+      setBatchBusy(true);
+      try {
+        const result = await reportsService.exportBatchOverdueNoticesWord(leaseIds, lang);
+        const saved = await saveBatchExportedDocumentsViaDesktop(result.items, 'word', showToast, {
+          batchFolderName: `Overdue-Notices_${new Date().toISOString().slice(0, 10)}`,
+          successMessage: t('reports:toasts.generatedBatchWordNotices', {
+            count: result.items.length,
+          }),
+        });
+        if (saved) {
+          setLastFile(saved);
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t('reports:toasts.exportWordNoticeError'),
+          'error',
+        );
+      } finally {
+        setBatchBusy(false);
+      }
+    },
+    [showToast, t],
+  );
+
   const handleLeaseAgreementWord = useCallback(
     async (leaseId: string) => {
       try {
@@ -232,6 +279,11 @@ export function ReportsPage() {
         formatMoney,
       ),
     [formatMoney, handleLeaseAgreementWord, t],
+  );
+
+  const selectedOverdueArray = useMemo(
+    () => Array.from(selectedOverdueLeaseIds),
+    [selectedOverdueLeaseIds],
   );
 
   if (overviewQuery.isError) {
@@ -412,13 +464,42 @@ export function ReportsPage() {
           minBodyHeight={300}
         />
       ) : kind === 'overdue-balances' ? (
-        <DataTable
-          data={overview?.overdueBalances ?? []}
-          columns={overdueCols}
-          loading={overviewQuery.isLoading}
-          fetching={overviewQuery.isFetching}
-          minBodyHeight={300}
-        />
+        <Stack spacing={1.5}>
+          {selectedOverdueArray.length > 0 ? (
+            <BatchSelectionBar
+              selectedLabel={t('reports:batch.selectedOverdueCount', {
+                count: selectedOverdueArray.length,
+              })}
+              clearLabel={t('reports:batch.clearSelection')}
+              busy={batchBusy}
+              onClear={() => setSelectedOverdueLeaseIds(new Set())}
+            >
+              <PrintLanguageMenuButton
+                mode="button"
+                size="small"
+                variant="contained"
+                color="error"
+                disabled={batchBusy}
+                startIcon={<DescriptionOutlinedIcon fontSize="small" />}
+                label={t('reports:batch.exportWordNotices')}
+                onSelectLanguage={(lang) =>
+                  void handleBatchOverdueWordNotices(selectedOverdueArray, lang)
+                }
+              />
+            </BatchSelectionBar>
+          ) : null}
+          <DataTable
+            data={overview?.overdueBalances ?? []}
+            columns={overdueCols}
+            selectable
+            getRowId={(row) => row.leaseId}
+            selectedIds={selectedOverdueLeaseIds}
+            onSelectionChange={setSelectedOverdueLeaseIds}
+            loading={overviewQuery.isLoading}
+            fetching={overviewQuery.isFetching}
+            minBodyHeight={300}
+          />
+        </Stack>
       ) : kind === 'expense-statement' ? (
         <Stack spacing={1.5}>
           <Stack

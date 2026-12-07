@@ -18,19 +18,22 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import type { LeaseRecord, TenantRecord } from '@rent/shared-types';
+import type { AppLanguage, LeaseRecord, TenantRecord } from '@rent/shared-types';
 import { formatDualCalendarDate } from '@rent/shared-utils';
 import { terminateLeaseSchema } from '@rent/shared-validation';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  BatchSelectionBar,
   ConfirmDeleteDialog,
   ConfirmReasonDialog,
   DataTable,
   type DataTableColumn,
   ErrorState,
+  ExportResultBanner,
   PageHeader,
+  PrintLanguageMenuButton,
   StatusChip,
   useToast,
 } from '../components/index.ts';
@@ -54,7 +57,11 @@ import { reportsService } from '../services/reports.service.ts';
 import { tenantsLeasesService } from '../services/tenants-leases.service.ts';
 import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
-import { saveExportedDocumentViaDesktop } from '../utils/desktop-files.ts';
+import {
+  type ExportedFileNotice,
+  saveBatchExportedDocumentsViaDesktop,
+  saveExportedDocumentViaDesktop,
+} from '../utils/desktop-files.ts';
 
 export function TenantsLeasesPage() {
   const { t } = useTranslation(['tenants', 'common']);
@@ -80,6 +87,15 @@ export function TenantsLeasesPage() {
   const [deleteTenantTarget, setDeleteTenantTarget] = useState<TenantRecord | null>(null);
   const [detailsLeaseId, setDetailsLeaseId] = useState<string | null>(null);
   const [inspectChargeId, setInspectChargeId] = useState<string | null>(null);
+  const [prevBuildingId, setPrevBuildingId] = useState(activeBuildingId);
+  const [selectedLeaseIds, setSelectedLeaseIds] = useState<Set<string>>(() => new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [lastExport, setLastExport] = useState<ExportedFileNotice | null>(null);
+
+  if (prevBuildingId !== activeBuildingId) {
+    setPrevBuildingId(activeBuildingId);
+    setSelectedLeaseIds(new Set());
+  }
 
   const buildingsQuery = useQuery({
     queryKey: queryKeys.buildings,
@@ -144,14 +160,44 @@ export function TenantsLeasesPage() {
     async (lease: LeaseRecord) => {
       try {
         const doc = await reportsService.exportLeaseAgreementWord(lease.id);
-        await saveExportedDocumentViaDesktop(doc, 'word', showToast, {
+        const saved = await saveExportedDocumentViaDesktop(doc, 'word', showToast, {
           successMessage: t('tenants:toasts.savedWordAgreement', { fileName: doc.fileName }),
         });
+        if (saved) {
+          setLastExport({ ...saved, kind: 'word' });
+        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('tenants:toasts.exportAgreementError'),
           'error',
         );
+      }
+    },
+    [showToast, t],
+  );
+
+  const handleBatchWordAgreements = useCallback(
+    async (leaseIds: string[], lang: AppLanguage) => {
+      if (leaseIds.length === 0) return;
+      setBatchBusy(true);
+      try {
+        const result = await reportsService.exportBatchLeaseAgreementsWord(leaseIds, lang);
+        const saved = await saveBatchExportedDocumentsViaDesktop(result.items, 'word', showToast, {
+          batchFolderName: `Lease-Agreements_${new Date().toISOString().slice(0, 10)}`,
+          successMessage: t('tenants:toasts.savedBatchWordAgreements', {
+            count: result.items.length,
+          }),
+        });
+        if (saved) {
+          setLastExport(saved);
+        }
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t('tenants:toasts.exportAgreementError'),
+          'error',
+        );
+      } finally {
+        setBatchBusy(false);
       }
     },
     [showToast, t],
@@ -463,6 +509,8 @@ export function TenantsLeasesPage() {
     [canTerminate, formatMoney, handleWordAgreement, language, t],
   );
 
+  const selectedLeasesArray = useMemo(() => Array.from(selectedLeaseIds), [selectedLeaseIds]);
+
   if (tenantsQuery.isError) {
     return (
       <ErrorState
@@ -521,6 +569,8 @@ export function TenantsLeasesPage() {
         }
       />
 
+      <ExportResultBanner file={lastExport} onDismiss={() => setLastExport(null)} />
+
       {requiresRoomFirst ? (
         <Alert severity="info" variant="outlined">
           <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
@@ -546,15 +596,43 @@ export function TenantsLeasesPage() {
           emptyDescription={t('tenants:noTenantsDesc')}
         />
       ) : (
-        <DataTable
-          data={leases}
-          columns={leaseColumns}
-          loading={leasesQuery.isLoading}
-          fetching={leasesQuery.isFetching}
-          searchPlaceholder={t('tenants:searchLeases')}
-          emptyTitle={t('tenants:noLeasesTitle')}
-          emptyDescription={t('tenants:noLeasesDesc')}
-        />
+        <Stack spacing={1.5}>
+          {selectedLeasesArray.length > 0 ? (
+            <BatchSelectionBar
+              selectedLabel={t('tenants:batch.selectedLeasesCount', {
+                count: selectedLeasesArray.length,
+              })}
+              clearLabel={t('tenants:batch.clearSelection')}
+              busy={batchBusy}
+              onClear={() => setSelectedLeaseIds(new Set())}
+            >
+              <PrintLanguageMenuButton
+                mode="button"
+                size="small"
+                variant="contained"
+                disabled={batchBusy}
+                startIcon={<DescriptionOutlinedIcon fontSize="small" />}
+                label={t('tenants:batch.exportWordAgreements')}
+                onSelectLanguage={(lang) =>
+                  void handleBatchWordAgreements(selectedLeasesArray, lang)
+                }
+              />
+            </BatchSelectionBar>
+          ) : null}
+          <DataTable
+            data={leases}
+            columns={leaseColumns}
+            selectable
+            getRowId={(row) => row.id}
+            selectedIds={selectedLeaseIds}
+            onSelectionChange={setSelectedLeaseIds}
+            loading={leasesQuery.isLoading}
+            fetching={leasesQuery.isFetching}
+            searchPlaceholder={t('tenants:searchLeases')}
+            emptyTitle={t('tenants:noLeasesTitle')}
+            emptyDescription={t('tenants:noLeasesDesc')}
+          />
+        </Stack>
       )}
 
       <TenantFormDialog

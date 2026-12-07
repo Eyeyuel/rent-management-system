@@ -6,6 +6,7 @@ import { Test } from '@nestjs/testing';
 import { API_HEADERS } from '@rent/shared-config';
 import type {
   BackupResult,
+  BatchPdfPayloadsResult,
   BuildingDashboardOverview,
   BuildingRecord,
   ExpenseRecord,
@@ -1667,6 +1668,26 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     expect((invoiceAmRes.body as PdfTemplatePayload).html).toContain('የኪራይ ክፍያ ማሳሰቢያ');
     expect((invoiceTiRes.body as PdfTemplatePayload).html).toContain('መዘኻኸሪ ክፍሊት ክራይ');
 
+    // Verify default Action Priority sort places all OPEN charges (dueDate asc) before PAID and VOID
+    const priorityChargesRes = await request(server)
+      .get(`/finance/charges?buildingId=${taxBuilding.id}&page=1&pageSize=50`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const priorityCharges = (priorityChargesRes.body as RentChargeListResult).items;
+    const statusRanks = priorityCharges.map((c) =>
+      c.status === 'OPEN' ? 0 : c.status === 'PAID' ? 1 : 2,
+    );
+    for (let idx = 1; idx < statusRanks.length; idx += 1) {
+      expect(statusRanks[idx]!).toBeGreaterThanOrEqual(statusRanks[idx - 1]!);
+    }
+    const openDates = priorityCharges
+      .filter((c) => c.status === 'OPEN')
+      .map((c) => new Date(c.dueDate).getTime());
+    for (let idx = 1; idx < openDates.length; idx += 1) {
+      expect(openDates[idx]!).toBeGreaterThanOrEqual(openDates[idx - 1]!);
+    }
+
     // Verify server-side charge bucket filters, facet counts, summaries, pagination & batch notices PDF
     const overduePagedRes = await request(server)
       .get(`/finance/charges?buildingId=${taxBuilding.id}&bucket=overdue&page=1&pageSize=1`)
@@ -1713,5 +1734,38 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       /^Payment-Notices_Due-Soon_2-Notices_.*_\d{4}-\d{2}-\d{2}_en\.pdf$/,
     );
     expect(batchPayload.html.match(/<section class="notice-page">/g)).toHaveLength(2);
+
+    const batchItemsRes = await request(server)
+      .post('/finance/charges/batch-invoice-items?lang=am')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ chargeIds: [pastQuarterCharge.id, updatedFutureCharge.id] })
+      .expect(200);
+    const batchItems = batchItemsRes.body as BatchPdfPayloadsResult;
+    expect(batchItems.items).toHaveLength(2);
+    expect(batchItems.items[0]!.defaultFileName).toMatch(/^Rent-Notice_.*_am\.pdf$/);
+    expect(batchItems.items[0]!.html).toContain('የኪራይ ክፍያ ማሳሰቢያ');
+
+    const paymentIds = cashPayments.items.map((p) => p.id);
+    const batchReceiptItemsRes = await request(server)
+      .post('/finance/payments/batch-receipt-items')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ paymentIds })
+      .expect(200);
+    const batchReceiptItems = batchReceiptItemsRes.body as BatchPdfPayloadsResult;
+    expect(batchReceiptItems.items).toHaveLength(paymentIds.length);
+    expect(batchReceiptItems.items[0]!.defaultFileName).toMatch(/^Receipt_.*_en\.pdf$/);
+
+    const batchReceiptsCombinedRes = await request(server)
+      .post('/finance/payments/batch-receipt-html')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ paymentIds })
+      .expect(200);
+    const batchReceiptsCombined = batchReceiptsCombinedRes.body as PdfTemplatePayload;
+    expect(batchReceiptsCombined.html.match(/<section class="receipt-page">/g)).toHaveLength(
+      paymentIds.length,
+    );
   }, 30_000);
 });

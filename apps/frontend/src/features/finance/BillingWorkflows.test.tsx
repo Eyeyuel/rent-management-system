@@ -934,6 +934,17 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
         fileName: 'payment-notices.pdf',
         sizeBytes: 2048,
       }),
+      exportBatchPdfsFromHtml: vi.fn().mockResolvedValue({
+        folderPath: '/tmp/Rent-Notices_Overdue',
+        files: [
+          {
+            filePath: '/tmp/Rent-Notices_Overdue/Rent-Notice_Mekdes-Abebe_Rm201_2026-10_en.pdf',
+            fileName: 'Rent-Notice_Mekdes-Abebe_Rm201_2026-10_en.pdf',
+            sizeBytes: 2048,
+          },
+        ],
+        totalSizeBytes: 2048,
+      }),
       saveExportedFile: vi.fn().mockResolvedValue({
         filePath: '/tmp/Overdue-Notice.docx',
         fileName: 'Overdue-Notice.docx',
@@ -1026,6 +1037,14 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
         html: '<section class="notice-page"></section>',
         defaultFileName: 'payment-notices-en.pdf',
       });
+      const batchItemsSpy = vi.spyOn(financeService, 'getBatchInvoiceItems').mockResolvedValue({
+        items: [
+          {
+            html: '<section class="notice-page"></section>',
+            defaultFileName: 'Rent-Notice_Mekdes-Abebe_Rm201_2026-10_en.pdf',
+          },
+        ],
+      });
       const overdueWordSpy = vi.spyOn(reportsService, 'exportOverdueNoticeWord').mockResolvedValue({
         filePath: '/tmp/Overdue-Notice.docx',
         fileName: 'Overdue-Notice.docx',
@@ -1042,6 +1061,9 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
 
       expect(await screen.findByText('Kirkos Annex')).toBeInTheDocument();
       expect(screen.getByText('+251911889900')).toBeInTheDocument();
+      expect(listChargesSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ bucket: 'all', sortBy: 'priority', page: 1, pageSize: 25 }),
+      );
       expect(screen.getByText('Overdue (5)')).toBeInTheDocument();
       expect(screen.getByText('Due Soon (10d) (3)')).toBeInTheDocument();
       expect(
@@ -1064,10 +1086,17 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
         expect(overdueWordSpy).toHaveBeenCalledWith('l-over');
       });
 
-      // Selecting the invoice row and printing combined PDF notices
+      // Selecting the invoice row and exporting separate & combined PDF notices
       await user.click(screen.getByRole('checkbox', { name: /Select row/i }));
       expect(screen.getByText('1 invoice(s) selected')).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /Print Notices PDF/i }));
+      await user.click(screen.getByRole('button', { name: /Separate PDFs/i }));
+      await user.click(await screen.findByRole('menuitem', { name: /English/i }));
+      await waitFor(() => {
+        expect(batchItemsSpy).toHaveBeenCalledWith(['ch-overdue'], 'en');
+        expect(window.desktopApi!.exportBatchPdfsFromHtml).toHaveBeenCalledTimes(1);
+      });
+
+      await user.click(screen.getByRole('button', { name: /Combined PDF \(1 file\)/i }));
       await user.click(await screen.findByRole('menuitem', { name: /English/i }));
       await waitFor(() => {
         expect(batchPdfSpy).toHaveBeenCalledWith(['ch-overdue'], 'en', 'overdue');

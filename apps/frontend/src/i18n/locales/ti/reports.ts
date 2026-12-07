@@ -55,9 +55,15 @@ export const reportsTi: DeepWidenString<typeof reportsEn> = {
     exportExcelError: 'Excel ምውጻእ ኣይተዓወተን',
     exportPdfError: 'PDF ምውጻእ ኣይተዓወተን',
     generatedWordNotice: 'መጠንቀቕታ Word ተፈጢሩ: {{fileName}}',
+    generatedBatchWordNotices: '{{count}} መጠንቀቕታታት Word ተዓቂቦም',
     exportWordNoticeError: 'መጠንቀቕታ Word ምውጻእ ኣይተዓወተን',
     generatedWordAgreement: 'ስምምዕ ውዕል Word ተፈጢሩ: {{fileName}}',
     exportWordAgreementError: 'ስምምዕ ውዕል Word ምውጻእ ኣይተዓወተን',
+  },
+  batch: {
+    selectedOverdueCount: '{{count}} ዝሓለፎም ሒሳብ(ባት) ተመሪጾም',
+    exportWordNotices: 'ዝሓለፎም መጠንቀቕታታት ኣውጽእ (Word)',
+    clearSelection: 'ምርጫ ኣጽሪ',
   },
   tabs: {
     collectionSummary: 'ኣከባብ ክራይ',

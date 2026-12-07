@@ -59,7 +59,7 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
-test.describe('Packaged Electron Desktop Smoke & Upgrade Verification', () => {
+test.describe.serial('Packaged Electron Desktop Smoke & Upgrade Verification', () => {
   let userDataRoot: string;
 
   test.beforeAll(() => {
@@ -74,7 +74,7 @@ test.describe('Packaged Electron Desktop Smoke & Upgrade Verification', () => {
 
   test.afterAll(() => {
     if (userDataRoot) {
-      fs.rmSync(userDataRoot, { recursive: true, force: true });
+      fs.rmSync(userDataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
 
@@ -87,99 +87,111 @@ test.describe('Packaged Electron Desktop Smoke & Upgrade Verification', () => {
       env: buildElectronGuiEnv(userDataRoot),
     });
 
+    let appClosed = false;
+    let backendConfig: { apiBaseUrl: string; apiToken: string };
     const electronPid = electronApp.process().pid;
-    expect(electronPid).toBeDefined();
 
-    const window = await electronApp.firstWindow();
-    await expect(
-      window.getByRole('heading', { level: 1, name: 'Initial Admin Setup' }),
-    ).toBeVisible();
+    try {
+      expect(electronPid).toBeDefined();
 
-    await window.locator('#setup-fullname').fill('Packaged Admin');
-    await window.locator('#setup-username').fill('admin');
-    await window.locator('#setup-password').fill('StrongPassword123');
-    await window.getByRole('button', { name: /Create Admin Account/i }).click();
+      const window = await electronApp.firstWindow();
+      await expect(
+        window.getByRole('heading', { level: 1, name: 'Initial Admin Setup' }),
+      ).toBeVisible();
 
-    await expect(
-      window.getByRole('heading', { level: 1, name: /Add Your First Building/i }),
-    ).toBeVisible();
-    await window.getByLabel(/Building Name/i).fill('Smoke Tower');
-    await window.getByLabel(/Building Code/i).fill('SMK-1');
-    await window.getByLabel(/Address/i).fill('Bole, Addis Ababa');
-    await window.getByRole('button', { name: /Save & Continue/i }).click();
+      await window.locator('#setup-fullname').fill('Packaged Admin');
+      await window.locator('#setup-username').fill('admin');
+      await window.locator('#setup-password').fill('StrongPassword123');
+      await window.getByRole('button', { name: /Create Admin Account/i }).click();
 
-    const settingsNav = window.getByRole('link', { name: /Backups & Settings/i });
-    await expect(settingsNav).toBeVisible();
-    await settingsNav.click();
-    await expect(window.getByText('Export & Download Location')).toBeVisible();
-    await window.getByRole('tab', { name: /System Status/i }).click();
+      await expect(
+        window.getByRole('heading', { level: 1, name: /Add Your First Building/i }),
+      ).toBeVisible();
+      await window.getByLabel(/Building Name/i).fill('Smoke Tower');
+      await window.getByLabel(/Building Code/i).fill('SMK-1');
+      await window.getByLabel(/Address/i).fill('Bole, Addis Ababa');
+      await window.getByRole('button', { name: /Save & Continue/i }).click();
 
-    await expect(window.getByRole('heading', { level: 1, name: 'System Status' })).toBeVisible();
-    await expect(window.getByText('API: OK')).toBeVisible();
-    await expect(window.getByText('DB: connected')).toBeVisible();
+      const settingsNav = window.getByRole('link', { name: /Backups & Settings/i });
+      await expect(settingsNav).toBeVisible();
+      await settingsNav.click();
+      await expect(window.getByText('Export & Download Location')).toBeVisible();
+      await window.getByRole('tab', { name: /System Status/i }).click();
 
-    const backendConfig = await window.evaluate(() => {
-      const w = globalThis as unknown as {
-        desktopApi?: { getBackendConfig: () => Promise<{ apiBaseUrl: string; apiToken: string }> };
-      };
-      return w.desktopApi!.getBackendConfig();
-    });
+      await expect(window.getByRole('heading', { level: 1, name: 'System Status' })).toBeVisible();
+      await expect(window.getByText('API: OK')).toBeVisible();
+      await expect(window.getByText('DB: connected')).toBeVisible();
 
-    const dbFile = path.join(userDataRoot, 'database', 'app.db');
-    expect(fs.existsSync(dbFile)).toBe(true);
-
-    const savedExportsDir = path.join(userDataRoot, 'saved-exports');
-
-    await electronApp.evaluate(({ dialog }, destDir) => {
-      const g = globalThis as unknown as { __saveDialogDefaultPaths?: string[] };
-      g.__saveDialogDefaultPaths = [];
-      const sep = process.platform === 'win32' ? '\\' : '/';
-      (
-        dialog as unknown as {
-          showSaveDialog: (
-            winOrOpts: { defaultPath?: string },
-            maybeOpts?: { defaultPath?: string },
-          ) => Promise<{ canceled: boolean; filePath: string }>;
-        }
-      ).showSaveDialog = async (winOrOpts, maybeOpts) => {
-        const opts = maybeOpts ?? winOrOpts ?? {};
-        const defaultPath = typeof opts.defaultPath === 'string' ? opts.defaultPath : '';
-        if (defaultPath) {
-          g.__saveDialogDefaultPaths?.push(defaultPath);
-        }
-        const fileName = defaultPath.split(/[\\/]/).pop() || 'export.bin';
-        return {
-          canceled: false,
-          filePath: `${destDir}${sep}${fileName}`,
+      backendConfig = await window.evaluate(() => {
+        const w = globalThis as unknown as {
+          desktopApi?: {
+            getBackendConfig: () => Promise<{ apiBaseUrl: string; apiToken: string }>;
+          };
         };
-      };
-    }, savedExportsDir);
+        return w.desktopApi!.getBackendConfig();
+      });
 
-    await window.getByRole('button', { name: /Export Sample Excel/i }).click();
-    await expect(window.getByText(/Saved: sample-report-.*\.xlsx/i)).toBeVisible();
-    await expect(
-      window.getByText(/Excel Inspection: sheets \[System Summary\], rows: 5/i),
-    ).toBeVisible();
+      const dbFile = path.join(userDataRoot, 'database', 'app.db');
+      expect(fs.existsSync(dbFile)).toBe(true);
 
-    await window.getByRole('button', { name: /Export Sample Word/i }).click();
-    await expect(window.getByText(/Saved: sample-notice-.*\.docx/i)).toBeVisible();
+      const savedExportsDir = path.join(userDataRoot, 'saved-exports');
 
-    const saveDialogPaths = await electronApp.evaluate(() => {
-      const g = globalThis as unknown as { __saveDialogDefaultPaths?: string[] };
-      return g.__saveDialogDefaultPaths ?? [];
-    });
-    expect(saveDialogPaths.some((p) => p.endsWith('.xlsx'))).toBe(true);
-    expect(saveDialogPaths.some((p) => p.endsWith('.docx'))).toBe(true);
+      await electronApp.evaluate(({ dialog }, destDir) => {
+        const g = globalThis as unknown as { __saveDialogDefaultPaths?: string[] };
+        g.__saveDialogDefaultPaths = [];
+        const sep = process.platform === 'win32' ? '\\' : '/';
+        (
+          dialog as unknown as {
+            showSaveDialog: (
+              winOrOpts: { defaultPath?: string },
+              maybeOpts?: { defaultPath?: string },
+            ) => Promise<{ canceled: boolean; filePath: string }>;
+          }
+        ).showSaveDialog = async (winOrOpts, maybeOpts) => {
+          const opts = maybeOpts ?? winOrOpts ?? {};
+          const defaultPath = typeof opts.defaultPath === 'string' ? opts.defaultPath : '';
+          if (defaultPath) {
+            g.__saveDialogDefaultPaths?.push(defaultPath);
+          }
+          const fileName = defaultPath.split(/[\\/]/).pop() || 'export.bin';
+          return {
+            canceled: false,
+            filePath: `${destDir}${sep}${fileName}`,
+          };
+        };
+      }, savedExportsDir);
 
-    const savedFiles = fs.readdirSync(savedExportsDir);
-    expect(savedFiles.some((name) => name.endsWith('.xlsx'))).toBe(true);
-    expect(savedFiles.some((name) => name.endsWith('.docx'))).toBe(true);
+      await window.getByRole('button', { name: /Export Sample Excel/i }).click();
+      await expect(window.getByText(/Saved: Sample-Report_.*\.xlsx/i)).toBeVisible();
+      await expect(
+        window.getByText(/Excel Inspection: sheets \[System Summary\], rows: 5/i),
+      ).toBeVisible();
 
-    const stagedFiles = fs.readdirSync(path.join(userDataRoot, 'exports'));
-    expect(stagedFiles.some((name) => name.endsWith('.xlsx'))).toBe(false);
-    expect(stagedFiles.some((name) => name.endsWith('.docx'))).toBe(false);
+      await window.getByRole('button', { name: /Export Sample Word/i }).click();
+      await expect(window.getByText(/Saved: Sample-Notice_.*\.docx/i)).toBeVisible();
 
-    await electronApp.close();
+      const saveDialogPaths = await electronApp.evaluate(() => {
+        const g = globalThis as unknown as { __saveDialogDefaultPaths?: string[] };
+        return g.__saveDialogDefaultPaths ?? [];
+      });
+      expect(saveDialogPaths.some((p) => p.endsWith('.xlsx'))).toBe(true);
+      expect(saveDialogPaths.some((p) => p.endsWith('.docx'))).toBe(true);
+
+      const savedFiles = fs.readdirSync(savedExportsDir);
+      expect(savedFiles.some((name) => name.endsWith('.xlsx'))).toBe(true);
+      expect(savedFiles.some((name) => name.endsWith('.docx'))).toBe(true);
+
+      const stagedFiles = fs.readdirSync(path.join(userDataRoot, 'exports'));
+      expect(stagedFiles.some((name) => name.endsWith('.xlsx'))).toBe(false);
+      expect(stagedFiles.some((name) => name.endsWith('.docx'))).toBe(false);
+
+      await electronApp.close();
+      appClosed = true;
+    } finally {
+      if (!appClosed) {
+        await electronApp.close().catch(() => {});
+      }
+    }
 
     if (electronPid !== undefined) {
       await expect.poll(() => isProcessAlive(electronPid), { timeout: 10_000 }).toBe(false);
@@ -256,22 +268,24 @@ test.describe('Packaged Electron Desktop Smoke & Upgrade Verification', () => {
       env: buildElectronGuiEnv(userDataRoot),
     });
 
-    const window = await electronApp.firstWindow();
-    await expect(window.getByRole('heading', { level: 1, name: 'Sign In' })).toBeVisible();
+    try {
+      const window = await electronApp.firstWindow();
+      await expect(window.getByRole('heading', { level: 1, name: 'Sign In' })).toBeVisible();
 
-    await window.locator('#login-username').fill('admin');
-    await window.locator('#login-password').fill('StrongPassword123');
-    await window.getByRole('button', { name: /Sign In/i }).click();
+      await window.locator('#login-username').fill('admin');
+      await window.locator('#login-password').fill('StrongPassword123');
+      await window.getByRole('button', { name: /Sign In/i }).click();
 
-    const settingsNavAfterLogin = window.getByRole('link', { name: /Backups & Settings/i });
-    await expect(settingsNavAfterLogin).toBeVisible();
-    await settingsNavAfterLogin.click();
-    await window.getByRole('tab', { name: /System Status/i }).click();
+      const settingsNavAfterLogin = window.getByRole('link', { name: /Backups & Settings/i });
+      await expect(settingsNavAfterLogin).toBeVisible();
+      await settingsNavAfterLogin.click();
+      await window.getByRole('tab', { name: /System Status/i }).click();
 
-    await expect(window.getByRole('heading', { level: 1, name: 'System Status' })).toBeVisible();
-    await expect(window.getByText('API: OK')).toBeVisible();
-    await expect(window.getByText('DB: connected')).toBeVisible();
-
-    await electronApp.close();
+      await expect(window.getByRole('heading', { level: 1, name: 'System Status' })).toBeVisible();
+      await expect(window.getByText('API: OK')).toBeVisible();
+      await expect(window.getByText('DB: connected')).toBeVisible();
+    } finally {
+      await electronApp.close().catch(() => {});
+    }
   });
 });

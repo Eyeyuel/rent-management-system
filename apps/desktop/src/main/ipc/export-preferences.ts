@@ -100,16 +100,20 @@ export function resolveAutoSaveDir(userDataRoot: string, fallbackExportsDir: str
   return prefs.defaultExportDir;
 }
 
-export function rememberLastExportDir(userDataRoot: string, savedFilePath: string): void {
+export function rememberLastExportFolder(userDataRoot: string, folderPath: string): void {
   try {
     const stored = readStoredPreferences(userDataRoot);
     writeStoredPreferences(userDataRoot, {
       ...stored,
-      lastExportDir: path.dirname(path.resolve(savedFilePath)),
+      lastExportDir: path.resolve(folderPath),
     });
   } catch {
     // Non-fatal preference persistence
   }
+}
+
+export function rememberLastExportDir(userDataRoot: string, savedFilePath: string): void {
+  rememberLastExportFolder(userDataRoot, path.dirname(path.resolve(savedFilePath)));
 }
 
 export function updateExportPreferences(
@@ -144,6 +148,31 @@ const WINDOWS_RESERVED_NAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 // eslint-disable-next-line no-control-regex
 const CONTROL_AND_FORBIDDEN_RE = /[\u0000-\u001f\u007f<>:"/\\|?*]+/g;
 
+function sanitizeDesktopBaseSegment(rawValue: string, fallback: string, maxLength: number): string {
+  let safeBase = rawValue
+    .normalize('NFC')
+    .trim()
+    .replace(CONTROL_AND_FORBIDDEN_RE, ' ')
+    .replace(/[^\p{L}\p{N}._-]+/gu, '-')
+    .replace(/\.{2,}/g, '.')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[.-]+|[.-]+$/g, '');
+
+  if (safeBase.length > maxLength) {
+    safeBase = safeBase.slice(0, maxLength).replace(/^[.-]+|[.-]+$/g, '');
+  }
+
+  if (!safeBase) {
+    return fallback;
+  }
+  return WINDOWS_RESERVED_NAME_RE.test(safeBase) ? `file-${safeBase}` : safeBase;
+}
+
+export function sanitizeDesktopFolderName(folderName: string, fallback = 'Batch-Export'): string {
+  const baseName = path.basename(folderName.trim() || '');
+  return sanitizeDesktopBaseSegment(baseName, fallback, 80);
+}
+
 export function sanitizeDesktopFileName(
   fileName: string,
   expectedExt: '.xlsx' | '.docx' | '.pdf',
@@ -154,25 +183,7 @@ export function sanitizeDesktopFileName(
     ? rawBaseName.slice(0, -expectedExt.length)
     : rawBaseName;
 
-  let safeBase = withoutExt
-    .normalize('NFC')
-    .trim()
-    .replace(CONTROL_AND_FORBIDDEN_RE, ' ')
-    .replace(/[^\p{L}\p{N}._-]+/gu, '-')
-    .replace(/\.{2,}/g, '.')
-    .replace(/-{2,}/g, '-')
-    .replace(/^[.-]+|[.-]+$/g, '');
-
-  if (safeBase.length > 140) {
-    safeBase = safeBase.slice(0, 140).replace(/^[.-]+|[.-]+$/g, '');
-  }
-
-  if (!safeBase) {
-    safeBase = fallbackBase;
-  } else if (WINDOWS_RESERVED_NAME_RE.test(safeBase)) {
-    safeBase = `file-${safeBase}`;
-  }
-
+  const safeBase = sanitizeDesktopBaseSegment(withoutExt, fallbackBase, 140);
   return `${safeBase}${expectedExt}`;
 }
 

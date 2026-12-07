@@ -26,7 +26,7 @@ interface PrintLanguageMenuButtonProps {
   menuTitle?: string;
   startIcon?: ReactNode;
   variant?: 'contained' | 'outlined' | 'text';
-  color?: 'primary' | 'secondary' | 'success' | 'inherit';
+  color?: 'primary' | 'secondary' | 'success' | 'error' | 'warning' | 'inherit';
   size?: 'small' | 'medium';
   disabled?: boolean;
   onSelectLanguage: (lang: AppLanguage) => Promise<void> | void;

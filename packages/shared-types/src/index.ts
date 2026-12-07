@@ -53,7 +53,13 @@ export const BATCH_NOTICE_CONTEXTS = [
 ] as const;
 export type BatchNoticeContext = (typeof BATCH_NOTICE_CONTEXTS)[number];
 
-export const CHARGE_SORT_KEYS = ['dueDateAsc', 'dueDateDesc', 'amountDesc', 'tenantAsc'] as const;
+export const CHARGE_SORT_KEYS = [
+  'priority',
+  'dueDateAsc',
+  'dueDateDesc',
+  'amountDesc',
+  'tenantAsc',
+] as const;
 export type ChargeSortKey = (typeof CHARGE_SORT_KEYS)[number];
 
 export const PAYMENT_SORT_KEYS = ['paidAtDesc', 'paidAtAsc', 'amountDesc'] as const;
@@ -824,10 +830,24 @@ export interface PdfTemplatePayload {
   defaultFileName: string;
 }
 
+export interface BatchPdfPayloadsResult {
+  items: PdfTemplatePayload[];
+}
+
+export interface BatchGeneratedDocumentsResult {
+  items: GeneratedDocumentResult[];
+}
+
 export interface SavedDesktopFileResult {
   filePath: string;
   fileName: string;
   sizeBytes: number;
+}
+
+export interface SavedDesktopBatchResult {
+  folderPath: string;
+  files: SavedDesktopFileResult[];
+  totalSizeBytes: number;
 }
 
 export interface DesktopExportPreferences {
@@ -842,6 +862,27 @@ export interface SaveExportedFileOptions {
   defaultFileName: string;
   kind: 'excel' | 'word';
   title?: string;
+  promptSave?: boolean;
+}
+
+export interface SaveBatchExportedFilesOptions {
+  items: Array<{
+    sourcePath: string;
+    defaultFileName: string;
+  }>;
+  kind: 'excel' | 'word';
+  title?: string;
+  batchFolderName?: string;
+  promptSave?: boolean;
+}
+
+export interface ExportBatchPdfsOptions {
+  items: Array<{
+    html: string;
+    fileName: string;
+  }>;
+  title?: string;
+  batchFolderName?: string;
   promptSave?: boolean;
 }
 
@@ -865,6 +906,9 @@ export interface DesktopApi {
   openPath: (targetPath: string) => Promise<string>;
   showItemInFolder: (targetPath: string) => Promise<void>;
   saveExportedFile: (options: SaveExportedFileOptions) => Promise<SavedDesktopFileResult | null>;
+  saveBatchExportedFiles?: (
+    options: SaveBatchExportedFilesOptions,
+  ) => Promise<SavedDesktopBatchResult | null>;
   getExportPreferences: () => Promise<DesktopExportPreferences>;
   updateExportPreferences: (
     patch: UpdateExportPreferencesInput,
@@ -876,6 +920,9 @@ export interface DesktopApi {
     promptSave?: boolean;
     title?: string;
   }) => Promise<SavedDesktopFileResult | null>;
+  exportBatchPdfsFromHtml?: (
+    options: ExportBatchPdfsOptions,
+  ) => Promise<SavedDesktopBatchResult | null>;
 }
 
 export interface BuildingMonthlyTrendPoint {

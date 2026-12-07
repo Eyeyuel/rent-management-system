@@ -1,6 +1,7 @@
 import type {
   AppLanguage,
   BatchNoticeContext,
+  BatchPdfPayloadsResult,
   ChargeFilterBucket,
   ChargeSortKey,
   ChargeStatus,
@@ -79,6 +80,30 @@ export const financeService = {
     return apiRequest<PdfTemplatePayload>(`/finance/charges/batch-invoice-html${qs}`, {
       method: 'POST',
       body: JSON.stringify(context ? { chargeIds, context } : { chargeIds }),
+    });
+  },
+
+  getBatchInvoiceItems(chargeIds: string[], lang?: AppLanguage): Promise<BatchPdfPayloadsResult> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<BatchPdfPayloadsResult>(`/finance/charges/batch-invoice-items${qs}`, {
+      method: 'POST',
+      body: JSON.stringify({ chargeIds }),
+    });
+  },
+
+  getBatchReceiptsHtml(paymentIds: string[], lang?: AppLanguage): Promise<PdfTemplatePayload> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<PdfTemplatePayload>(`/finance/payments/batch-receipt-html${qs}`, {
+      method: 'POST',
+      body: JSON.stringify({ paymentIds }),
+    });
+  },
+
+  getBatchReceiptItems(paymentIds: string[], lang?: AppLanguage): Promise<BatchPdfPayloadsResult> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<BatchPdfPayloadsResult>(`/finance/payments/batch-receipt-items${qs}`, {
+      method: 'POST',
+      body: JSON.stringify({ paymentIds }),
     });
   },
 

@@ -3,8 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockShowSaveDialog, mockGetPath } = vi.hoisted(() => ({
+const { mockShowSaveDialog, mockShowOpenDialog, mockGetPath } = vi.hoisted(() => ({
   mockShowSaveDialog: vi.fn(),
+  mockShowOpenDialog: vi.fn(),
   mockGetPath: vi.fn<(name: string) => string>(),
 }));
 
@@ -14,6 +15,7 @@ vi.mock('electron', () => ({
   },
   dialog: {
     showSaveDialog: mockShowSaveDialog,
+    showOpenDialog: mockShowOpenDialog,
   },
 }));
 
@@ -23,7 +25,7 @@ import {
   updateExportPreferences,
 } from './export-preferences.js';
 import { isBlockedExecutablePath, isWithinAllowedDirectories } from './register-ipc.js';
-import { saveStagedExportFile } from './save-exported-file.js';
+import { saveBatchStagedExportFiles, saveStagedExportFile } from './save-exported-file.js';
 
 describe('export-preferences & saveStagedExportFile', () => {
   let tempRoot: string;
@@ -203,5 +205,63 @@ describe('export-preferences & saveStagedExportFile', () => {
         isBlockedExecutable: isBlockedExecutablePath,
       }),
     ).rejects.toThrow('outside allowed exports directory');
+  });
+
+  it('saves multiple staged Word files to one picked folder and cleans up staging dirs', async () => {
+    const stage1 = path.join(exportsDir, '.staging', 'b-1');
+    const stage2 = path.join(exportsDir, '.staging', 'b-2');
+    fs.mkdirSync(stage1, { recursive: true });
+    fs.mkdirSync(stage2, { recursive: true });
+    const file1 = path.join(stage1, 'Lease-Agreement_Abebe_Rm101_LSE-1_en.docx');
+    const file2 = path.join(stage2, 'Lease-Agreement_Mekdes_Rm102_LSE-2_en.docx');
+    fs.writeFileSync(file1, 'DOCX_1', 'utf8');
+    fs.writeFileSync(file2, 'DOCX_2', 'utf8');
+
+    const pickedDir = path.join(tempRoot, 'BatchPicked');
+    fs.mkdirSync(pickedDir, { recursive: true });
+    mockShowOpenDialog.mockResolvedValue({ canceled: false, filePaths: [pickedDir] });
+
+    const saved = await saveBatchStagedExportFiles({
+      items: [
+        { sourcePath: file1, defaultFileName: path.basename(file1) },
+        { sourcePath: file2, defaultFileName: path.basename(file2) },
+      ],
+      kind: 'word',
+      userDataRoot: userDataDir,
+      exportsDir,
+      getMainWindow: () => null,
+      isWithinExports: (target) => isWithinAllowedDirectories(target, [exportsDir]),
+      isBlockedExecutable: isBlockedExecutablePath,
+    });
+
+    expect(mockShowOpenDialog).toHaveBeenCalledTimes(1);
+    expect(saved?.folderPath).toBe(pickedDir);
+    expect(saved?.files).toHaveLength(2);
+    expect(fs.existsSync(path.join(pickedDir, path.basename(file1)))).toBe(true);
+    expect(fs.existsSync(path.join(pickedDir, path.basename(file2)))).toBe(true);
+    expect(fs.existsSync(stage1)).toBe(false);
+    expect(fs.existsSync(stage2)).toBe(false);
+  });
+
+  it('cleans up all staged files when batch folder dialog is cancelled', async () => {
+    const stage1 = path.join(exportsDir, '.staging', 'c-1');
+    fs.mkdirSync(stage1, { recursive: true });
+    const file1 = path.join(stage1, 'Overdue-Notice_Abebe_Rm101_2026-12-07_en.docx');
+    fs.writeFileSync(file1, 'DOCX_CANCEL', 'utf8');
+    mockShowOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] });
+
+    const saved = await saveBatchStagedExportFiles({
+      items: [{ sourcePath: file1, defaultFileName: path.basename(file1) }],
+      kind: 'word',
+      userDataRoot: userDataDir,
+      exportsDir,
+      getMainWindow: () => null,
+      isWithinExports: (target) => isWithinAllowedDirectories(target, [exportsDir]),
+      isBlockedExecutable: isBlockedExecutablePath,
+    });
+
+    expect(saved).toBeNull();
+    expect(fs.existsSync(file1)).toBe(false);
+    expect(fs.existsSync(stage1)).toBe(false);
   });
 });

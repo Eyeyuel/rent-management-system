@@ -432,7 +432,7 @@ export const chargesQuerySchema = paginationQuerySchema.extend({
     .optional(),
   dueFrom: z.string().trim().optional(),
   dueTo: z.string().trim().optional(),
-  sortBy: z.enum(CHARGE_SORT_KEYS).default('dueDateAsc'),
+  sortBy: z.enum(CHARGE_SORT_KEYS).default('priority'),
 });
 
 export const paymentsQuerySchema = paginationQuerySchema.extend({
@@ -455,6 +455,14 @@ export const expensesQuerySchema = paginationQuerySchema.extend({
 export const batchInvoiceNoticesSchema = z.object({
   chargeIds: z.array(z.string().trim().min(1)).min(1).max(100),
   context: z.enum(BATCH_NOTICE_CONTEXTS).optional(),
+});
+
+export const batchPaymentReceiptsSchema = z.object({
+  paymentIds: z.array(z.string().trim().min(1)).min(1).max(100),
+});
+
+export const batchLeaseDocumentsSchema = z.object({
+  leaseIds: z.array(z.string().trim().min(1)).min(1).max(100),
 });
 
 export const reportFilterSchema = z.object({
@@ -615,6 +623,8 @@ export type ChargesQuery = z.infer<typeof chargesQuerySchema>;
 export type PaymentsQuery = z.infer<typeof paymentsQuerySchema>;
 export type ExpensesQuery = z.infer<typeof expensesQuerySchema>;
 export type BatchInvoiceNoticesInput = z.infer<typeof batchInvoiceNoticesSchema>;
+export type BatchPaymentReceiptsInput = z.infer<typeof batchPaymentReceiptsSchema>;
+export type BatchLeaseDocumentsInput = z.infer<typeof batchLeaseDocumentsSchema>;
 export type ReportFilterInput = z.infer<typeof reportFilterSchema>;
 export type ReportKind = z.infer<typeof reportKindSchema>;
 export type ExportDomainReportInput = z.infer<typeof exportDomainReportSchema>;

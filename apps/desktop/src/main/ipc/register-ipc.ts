@@ -7,12 +7,13 @@ import type { UserDataDirectories } from '../lifecycle/user-data.js';
 import {
   loadExportPreferences,
   rememberLastExportDir,
+  rememberLastExportFolder,
   resolveAutoSaveDir,
   resolveSaveDialogDir,
   updateExportPreferences,
 } from './export-preferences.js';
-import { exportHtmlToPdfFile } from './pdf-printer.js';
-import { saveStagedExportFile } from './save-exported-file.js';
+import { exportBatchHtmlToPdfFiles, exportHtmlToPdfFile } from './pdf-printer.js';
+import { saveBatchStagedExportFiles, saveStagedExportFile } from './save-exported-file.js';
 
 interface SaveDialogInput {
   title?: string;
@@ -345,6 +346,128 @@ export function registerIpcHandlers(deps: {
     if (exported) {
       rememberLastExportDir(userDataDirs.root, exported.filePath);
       approvedDialogPaths.add(path.resolve(exported.filePath));
+    }
+    return exported;
+  });
+
+  ipcMain.handle('desktop:save-batch-exported-files', async (event, rawOptions: unknown) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
+    const options =
+      typeof rawOptions === 'object' && rawOptions !== null
+        ? (rawOptions as {
+            items?: unknown;
+            kind?: unknown;
+            title?: unknown;
+            batchFolderName?: unknown;
+            promptSave?: unknown;
+          })
+        : {};
+    if (options.kind !== 'excel' && options.kind !== 'word') {
+      throw new Error('Invalid batch export file kind');
+    }
+    if (!Array.isArray(options.items) || options.items.length === 0 || options.items.length > 100) {
+      throw new Error('Batch export requires between 1 and 100 items');
+    }
+
+    const fallbackName = options.kind === 'excel' ? 'report.xlsx' : 'document.docx';
+    const cleanItems = options.items.map((rawItem) => {
+      const item =
+        typeof rawItem === 'object' && rawItem !== null
+          ? (rawItem as { sourcePath?: unknown; defaultFileName?: unknown })
+          : {};
+      if (typeof item.sourcePath !== 'string' || !item.sourcePath.trim()) {
+        throw new Error('Invalid staged export source path');
+      }
+      return {
+        sourcePath: item.sourcePath,
+        defaultFileName:
+          typeof item.defaultFileName === 'string' && item.defaultFileName.trim()
+            ? item.defaultFileName
+            : fallbackName,
+      };
+    });
+
+    const saved = await saveBatchStagedExportFiles({
+      items: cleanItems,
+      kind: options.kind,
+      title: typeof options.title === 'string' ? options.title : undefined,
+      batchFolderName:
+        typeof options.batchFolderName === 'string' ? options.batchFolderName : undefined,
+      promptSave: typeof options.promptSave === 'boolean' ? options.promptSave : undefined,
+      userDataRoot: userDataDirs.root,
+      exportsDir: userDataDirs.exports,
+      getMainWindow,
+      isWithinExports: (target) => isWithinAllowedDirectories(target, [userDataDirs.exports]),
+      isBlockedExecutable: isBlockedExecutablePath,
+    });
+    if (saved) {
+      const resolvedFolder = path.resolve(saved.folderPath);
+      approvedDialogDirs.add(resolvedFolder);
+      approvedDialogPaths.add(resolvedFolder);
+      for (const file of saved.files) {
+        approvedDialogPaths.add(path.resolve(file.filePath));
+      }
+    }
+    return saved;
+  });
+
+  ipcMain.handle('desktop:export-batch-pdfs-from-html', async (event, rawOptions: unknown) => {
+    assertTrustedSender(event, isPackaged, devServerUrl);
+    const options =
+      typeof rawOptions === 'object' && rawOptions !== null
+        ? (rawOptions as {
+            items?: unknown;
+            title?: unknown;
+            batchFolderName?: unknown;
+            promptSave?: unknown;
+          })
+        : {};
+    if (!Array.isArray(options.items) || options.items.length === 0 || options.items.length > 100) {
+      throw new Error('Batch PDF export requires between 1 and 100 items');
+    }
+
+    const cleanItems = options.items.map((rawItem, idx) => {
+      const item =
+        typeof rawItem === 'object' && rawItem !== null
+          ? (rawItem as { html?: unknown; fileName?: unknown })
+          : {};
+      if (typeof item.html !== 'string' || !item.html.trim()) {
+        throw new Error('Invalid HTML payload');
+      }
+      return {
+        html: item.html,
+        fileName:
+          typeof item.fileName === 'string' && item.fileName.trim()
+            ? item.fileName
+            : `document-${idx + 1}.pdf`,
+      };
+    });
+
+    const prefs = loadExportPreferences(userDataDirs.root, userDataDirs.exports);
+    const promptSave =
+      typeof options.promptSave === 'boolean' ? options.promptSave : prefs.askBeforeSaving;
+    const defaultDir = promptSave
+      ? resolveSaveDialogDir(userDataDirs.root, userDataDirs.exports)
+      : resolveAutoSaveDir(userDataDirs.root, userDataDirs.exports);
+
+    const exported = await exportBatchHtmlToPdfFiles({
+      items: cleanItems,
+      exportsDir: userDataDirs.exports,
+      defaultDir,
+      batchFolderName:
+        typeof options.batchFolderName === 'string' ? options.batchFolderName : undefined,
+      promptSave,
+      title: typeof options.title === 'string' ? options.title : undefined,
+      getMainWindow,
+    });
+    if (exported) {
+      const resolvedFolder = path.resolve(exported.folderPath);
+      rememberLastExportFolder(userDataDirs.root, resolvedFolder);
+      approvedDialogDirs.add(resolvedFolder);
+      approvedDialogPaths.add(resolvedFolder);
+      for (const file of exported.files) {
+        approvedDialogPaths.add(path.resolve(file.filePath));
+      }
     }
     return exported;
   });

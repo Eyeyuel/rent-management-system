@@ -55,9 +55,15 @@ export const reportsAm: DeepWidenString<typeof reportsEn> = {
     exportExcelError: 'Excel ማውጣት አልተሳካም',
     exportPdfError: 'PDF ማውጣት አልተሳካም',
     generatedWordNotice: 'የWord ውዝፍ ማስታወቂያ ተፈጥሯል: {{fileName}}',
+    generatedBatchWordNotices: '{{count}} የWord ውዝፍ ማስታወቂያዎች ተቀምጠዋል',
     exportWordNoticeError: 'የWord ማስታወቂያ ማውጣት አልተሳካም',
     generatedWordAgreement: 'የWord የኪራይ ውል ተፈጥሯል: {{fileName}}',
     exportWordAgreementError: 'የWord ውል ማውጣት አልተሳካም',
+  },
+  batch: {
+    selectedOverdueCount: '{{count}} ያለፈበት ሂሳብ(ቦች) ተመርጠዋል',
+    exportWordNotices: 'ያለፈባቸው ማስታወቂያዎች አውጣ (Word)',
+    clearSelection: 'ምርጫ አጽዳ',
   },
   tabs: {
     collectionSummary: 'የኪራይ አሰባሰብ',

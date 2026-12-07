@@ -1,6 +1,7 @@
 import type {
   GeneratedDocumentResult,
   PdfTemplatePayload,
+  SavedDesktopBatchResult,
   SavedDesktopFileResult,
 } from '@rent/shared-types';
 import type { AlertColor } from '@mui/material';
@@ -18,6 +19,8 @@ export interface ExportedFileNotice {
   filePath: string;
   kind: 'excel' | 'word' | 'pdf';
   sizeBytes?: number;
+  fileCount?: number;
+  folderPath?: string;
 }
 
 function buildFileSavedToastActions(targetPath: string, showToast: DesktopToastFn) {
@@ -29,6 +32,15 @@ function buildFileSavedToastActions(targetPath: string, showToast: DesktopToastF
     {
       label: i18n.t('health:showInFolder'),
       onClick: () => void showInFolderViaDesktop(targetPath, showToast),
+    },
+  ];
+}
+
+function buildFolderSavedToastActions(folderPath: string, showToast: DesktopToastFn) {
+  return [
+    {
+      label: i18n.t('health:openFolder'),
+      onClick: () => void openLocalPathViaDesktop(folderPath, showToast),
     },
   ];
 }
@@ -101,6 +113,168 @@ export async function printPdfViaDesktop(
     actions: buildFileSavedToastActions(saved.filePath, showToast),
   });
   return { ...saved, fileName };
+}
+
+function getParentFolderPath(filePath: string): string {
+  const lastSep = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+  return lastSep > 0 ? filePath.slice(0, lastSep) : filePath;
+}
+
+function buildBatchNotice(
+  saved: SavedDesktopBatchResult,
+  kind: 'excel' | 'word' | 'pdf',
+): ExportedFileNotice {
+  const count = saved.files.length;
+  const first = saved.files[0];
+  const fileName =
+    count === 1 && first
+      ? first.fileName
+      : i18n.t(
+          kind === 'pdf'
+            ? 'health:batchPdfSummary'
+            : kind === 'word'
+              ? 'health:batchWordSummary'
+              : 'health:batchExcelSummary',
+          { count },
+        );
+  return {
+    fileName,
+    filePath: first?.filePath ?? saved.folderPath,
+    folderPath: saved.folderPath,
+    fileCount: count,
+    kind,
+    sizeBytes: saved.totalSizeBytes,
+  };
+}
+
+export async function saveBatchExportedDocumentsViaDesktop(
+  docs: GeneratedDocumentResult[],
+  kind: 'excel' | 'word',
+  showToast: DesktopToastFn,
+  options?: {
+    title?: string;
+    batchFolderName?: string;
+    successMessage?: string;
+  },
+): Promise<ExportedFileNotice | null> {
+  if (docs.length === 0) {
+    return null;
+  }
+
+  if (window.desktopApi?.saveBatchExportedFiles) {
+    const saved = await window.desktopApi.saveBatchExportedFiles({
+      items: docs.map((doc) => ({
+        sourcePath: doc.filePath,
+        defaultFileName: doc.fileName,
+      })),
+      kind,
+      title:
+        options?.title ??
+        i18n.t(kind === 'excel' ? 'health:saveBatchExcelTitle' : 'health:saveBatchWordTitle', {
+          count: docs.length,
+        }),
+      batchFolderName: options?.batchFolderName,
+    });
+    if (!saved) {
+      showToast(i18n.t('health:exportCancelledToast'), 'info');
+      return null;
+    }
+
+    const notice = buildBatchNotice(saved, kind);
+    if (saved.files.length === 1 && saved.files[0]) {
+      const message =
+        options?.successMessage ??
+        i18n.t(kind === 'excel' ? 'health:savedExcelToast' : 'health:savedWordToast', {
+          fileName: saved.files[0].fileName,
+        });
+      showToast(message, 'success', {
+        actions: buildFileSavedToastActions(saved.files[0].filePath, showToast),
+      });
+    } else {
+      const message =
+        options?.successMessage ??
+        i18n.t(kind === 'excel' ? 'health:savedBatchExcelToast' : 'health:savedBatchWordToast', {
+          count: saved.files.length,
+        });
+      showToast(message, 'success', {
+        actions: buildFolderSavedToastActions(saved.folderPath, showToast),
+      });
+    }
+    return notice;
+  }
+
+  const first = docs[0]!;
+  const fallbackFolder = getParentFolderPath(first.filePath);
+  const totalSizeBytes = docs.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0);
+  const message =
+    options?.successMessage ??
+    i18n.t(kind === 'excel' ? 'health:savedBatchExcelToast' : 'health:savedBatchWordToast', {
+      count: docs.length,
+    });
+  showToast(message, 'success');
+  return {
+    fileName:
+      docs.length === 1
+        ? first.fileName
+        : i18n.t(kind === 'word' ? 'health:batchWordSummary' : 'health:batchExcelSummary', {
+            count: docs.length,
+          }),
+    filePath: first.filePath,
+    folderPath: fallbackFolder,
+    fileCount: docs.length,
+    kind,
+    sizeBytes: totalSizeBytes,
+  };
+}
+
+export async function printBatchPdfsViaDesktop(
+  items: PdfTemplatePayload[],
+  showToast: DesktopToastFn,
+  options?: {
+    title?: string;
+    batchFolderName?: string;
+    successMessage?: string;
+  },
+): Promise<ExportedFileNotice | null> {
+  if (items.length === 0) {
+    return null;
+  }
+
+  if (!window.desktopApi?.exportBatchPdfsFromHtml) {
+    if (items.length === 1 && window.desktopApi?.exportPdfFromHtml) {
+      const single = await printPdfViaDesktop(items[0]!, showToast);
+      return single ? { ...single, kind: 'pdf', fileCount: 1 } : null;
+    }
+    showToast(i18n.t('health:pdfDesktopRequiredToast'), 'info');
+    return null;
+  }
+
+  const saved = await window.desktopApi.exportBatchPdfsFromHtml({
+    items: items.map((item) => ({
+      html: item.html,
+      fileName: item.defaultFileName,
+    })),
+    title: options?.title ?? i18n.t('health:saveBatchPdfTitle', { count: items.length }),
+    batchFolderName: options?.batchFolderName,
+  });
+  if (!saved) {
+    showToast(i18n.t('health:pdfCancelledToast'), 'info');
+    return null;
+  }
+
+  const notice = buildBatchNotice(saved, 'pdf');
+  if (saved.files.length === 1 && saved.files[0]) {
+    showToast(i18n.t('health:savedPdfToast', { fileName: saved.files[0].fileName }), 'success', {
+      actions: buildFileSavedToastActions(saved.files[0].filePath, showToast),
+    });
+  } else {
+    const message =
+      options?.successMessage ?? i18n.t('health:savedBatchPdfToast', { count: saved.files.length });
+    showToast(message, 'success', {
+      actions: buildFolderSavedToastActions(saved.folderPath, showToast),
+    });
+  }
+  return notice;
 }
 
 export async function openLocalPathViaDesktop(

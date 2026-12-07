@@ -5,6 +5,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { API_HEADERS } from '@rent/shared-config';
 import type {
+  BatchGeneratedDocumentsResult,
   BuildingRecord,
   DetailedAccrualReport,
   ExcelInspectionResult,
@@ -727,5 +728,28 @@ describe('Document Generation Reports (e2e)', () => {
     const pdfPayload = pdfRes.body as PdfTemplatePayload;
     expect(pdfPayload.html).toContain('<html lang="ti">');
     expect(pdfPayload.html).toContain('Next Invoices');
+
+    // Batch Word Overdue Notices & Lease Agreements (deduplicating duplicate leaseIds)
+    const batchOverdueRes = await request(server)
+      .post('/reports/overdue-notice-word/batch?lang=am')
+      .set(API_HEADERS.appToken, testToken)
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .send({ leaseIds: [l1.id, l2.id, l1.id] })
+      .expect(200);
+    const batchOverdue = batchOverdueRes.body as BatchGeneratedDocumentsResult;
+    expect(batchOverdue.items).toHaveLength(2);
+    expect(batchOverdue.items[0]!.fileName).toMatch(/^Overdue-Notice_.*_am\.docx$/);
+    expect(fs.existsSync(batchOverdue.items[0]!.filePath)).toBe(true);
+
+    const batchLeaseRes = await request(server)
+      .post('/reports/lease-agreement-word/batch')
+      .set(API_HEADERS.appToken, testToken)
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .send({ leaseIds: [l1.id, l2.id] })
+      .expect(200);
+    const batchLease = batchLeaseRes.body as BatchGeneratedDocumentsResult;
+    expect(batchLease.items).toHaveLength(2);
+    expect(batchLease.items[0]!.fileName).toMatch(/^Lease-Agreement_.*_en\.docx$/);
+    expect(fs.existsSync(batchLease.items[0]!.filePath)).toBe(true);
   }, 45_000);
 });

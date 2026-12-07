@@ -53,9 +53,15 @@ export const reportsEn = {
     exportExcelError: 'Excel export failed',
     exportPdfError: 'PDF export failed',
     generatedWordNotice: 'Generated Word overdue notice: {{fileName}}',
+    generatedBatchWordNotices: 'Saved {{count}} Word overdue notices',
     exportWordNoticeError: 'Word notice export failed',
     generatedWordAgreement: 'Generated Word lease agreement: {{fileName}}',
     exportWordAgreementError: 'Word lease agreement export failed',
+  },
+  batch: {
+    selectedOverdueCount: '{{count}} overdue account(s) selected',
+    exportWordNotices: 'Export Overdue Notices (Word)',
+    clearSelection: 'Clear Selection',
   },
   tabs: {
     collectionSummary: 'Rent Collection',

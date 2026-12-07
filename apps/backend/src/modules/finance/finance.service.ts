@@ -9,6 +9,7 @@ import { BRAND_THEME_COLORS } from '@rent/shared-config';
 import type {
   AppLanguage,
   BatchNoticeContext,
+  BatchPdfPayloadsResult,
   ChargeFilterCounts,
   ChargeLineItemRecord,
   ExpenseListResult,
@@ -103,6 +104,32 @@ function formatChargeLineMeterInfo(
     return `${line.previousReading} → ${line.currentReading}${rateSuffix}`;
   }
   return line.lineType === 'BASE_RENT' ? `${cycleMonths} mo` : '—';
+}
+
+function compareChargesByPriority(
+  a: { id: string; status: 'OPEN' | 'PAID' | 'VOID'; dueDate: Date; periodMonth: string },
+  b: { id: string; status: 'OPEN' | 'PAID' | 'VOID'; dueDate: Date; periodMonth: string },
+): number {
+  const rank = (status: 'OPEN' | 'PAID' | 'VOID'): number =>
+    status === 'OPEN' ? 0 : status === 'PAID' ? 1 : 2;
+  const statusDiff = rank(a.status) - rank(b.status);
+  if (statusDiff !== 0) {
+    return statusDiff;
+  }
+
+  const dueDiff = a.dueDate.getTime() - b.dueDate.getTime();
+  if (a.status === 'OPEN') {
+    if (dueDiff !== 0) return dueDiff;
+    const periodDiff = a.periodMonth.localeCompare(b.periodMonth);
+    if (periodDiff !== 0) return periodDiff;
+    return a.id.localeCompare(b.id);
+  }
+
+  // PAID and VOID history show newest periods first
+  if (dueDiff !== 0) return -dueDiff;
+  const periodDiff = b.periodMonth.localeCompare(a.periodMonth);
+  if (periodDiff !== 0) return periodDiff;
+  return b.id.localeCompare(a.id);
 }
 
 function parseOptionalDateBound(
@@ -474,41 +501,31 @@ export class FinanceService {
     const where: Prisma.RentChargeWhereInput =
       filterConditions.length > 0 ? { AND: filterConditions } : {};
 
-    const sortBy = query.sortBy ?? 'dueDateAsc';
-    const orderBy: Prisma.RentChargeOrderByWithRelationInput[] =
-      sortBy === 'dueDateDesc'
-        ? [{ dueDate: 'desc' }, { periodMonth: 'desc' }]
-        : sortBy === 'amountDesc'
-          ? [{ amountCents: 'desc' }, { dueDate: 'asc' }]
-          : sortBy === 'tenantAsc'
-            ? [{ lease: { tenant: { fullName: 'asc' } } }, { dueDate: 'asc' }]
-            : [{ dueDate: 'asc' }, { periodMonth: 'asc' }];
-
+    const sortBy = query.sortBy ?? 'priority';
     const skip = (query.page - 1) * query.pageSize;
-    const [rows, filteredTotalsRows, facetRows] = await Promise.all([
-      this.prisma.rentCharge.findMany({
-        where,
+
+    const chargeInclude = {
+      lease: {
         include: {
-          lease: {
-            include: {
-              tenant: {
-                select: { fullName: true, brandName: true, tinNumber: true, phone: true },
-              },
-              room: { include: { building: { select: { name: true } } } },
-            },
+          tenant: {
+            select: { fullName: true, brandName: true, tinNumber: true, phone: true },
           },
-          payments: { select: { amountCents: true } },
-          lineItems: { orderBy: { createdAt: 'asc' } },
+          room: { include: { building: { select: { name: true } } } },
         },
-        orderBy,
-        skip,
-        take: query.pageSize,
-      }),
+      },
+      payments: { select: { amountCents: true } },
+      lineItems: { orderBy: { createdAt: 'asc' as const } },
+    };
+
+    const [filteredTotalsRows, facetRows] = await Promise.all([
       this.prisma.rentCharge.findMany({
         where,
         select: {
-          amountCents: true,
+          id: true,
           status: true,
+          dueDate: true,
+          periodMonth: true,
+          amountCents: true,
           payments: { select: { amountCents: true } },
         },
       }),
@@ -520,6 +537,44 @@ export class FinanceService {
         },
       }),
     ]);
+
+    const rows = await (async () => {
+      if (sortBy === 'priority') {
+        const sortedIds = [...filteredTotalsRows]
+          .sort(compareChargesByPriority)
+          .slice(skip, skip + query.pageSize)
+          .map((r) => r.id);
+
+        if (sortedIds.length === 0) {
+          return [];
+        }
+        const fetched = await this.prisma.rentCharge.findMany({
+          where: { id: { in: sortedIds } },
+          include: chargeInclude,
+        });
+        const rowById = new Map(fetched.map((row) => [row.id, row]));
+        return sortedIds
+          .map((id) => rowById.get(id))
+          .filter((r): r is NonNullable<typeof r> => Boolean(r));
+      }
+
+      const orderBy: Prisma.RentChargeOrderByWithRelationInput[] =
+        sortBy === 'dueDateDesc'
+          ? [{ dueDate: 'desc' }, { periodMonth: 'desc' }]
+          : sortBy === 'amountDesc'
+            ? [{ amountCents: 'desc' }, { dueDate: 'asc' }]
+            : sortBy === 'tenantAsc'
+              ? [{ lease: { tenant: { fullName: 'asc' } } }, { dueDate: 'asc' }]
+              : [{ dueDate: 'asc' }, { periodMonth: 'asc' }];
+
+      return this.prisma.rentCharge.findMany({
+        where,
+        include: chargeInclude,
+        orderBy,
+        skip,
+        take: query.pageSize,
+      });
+    })();
 
     const counts: ChargeFilterCounts = {
       all: facetRows.length,
@@ -816,23 +871,32 @@ export class FinanceService {
     );
   }
 
-  private async getFormattedEntry(id: string): Promise<PaymentEntryRecord> {
-    const entry = await this.prisma.paymentEntry.findUniqueOrThrow({
-      where: { id },
-      include: {
-        lease: {
-          include: {
-            tenant: { select: { fullName: true, brandName: true, tinNumber: true } },
-            room: { include: { building: { select: { name: true } } } },
-          },
-        },
-        charge: { select: { periodMonth: true } },
-        relatedEntry: { select: { entryNumber: true } },
-        reversals: { select: { id: true } },
-        recordedBy: { select: { username: true } },
-      },
-    });
-
+  private toPaymentEntryRecord(entry: {
+    id: string;
+    entryNumber: string;
+    entryType: 'PAYMENT' | 'REVERSAL' | 'ADJUSTMENT' | 'DEPOSIT';
+    leaseId: string;
+    chargeId: string | null;
+    relatedEntryId: string | null;
+    amountCents: number;
+    paymentMethod: 'CASH' | 'BANK_TRANSFER' | 'MOBILE_MONEY' | 'CHECK';
+    bankName: string | null;
+    chequeNumber: string | null;
+    referenceNumber: string | null;
+    paidAt: Date;
+    depositDate: Date | null;
+    reason: string | null;
+    createdAt: Date;
+    lease: {
+      leaseNumber: string;
+      tenant: { fullName: string; brandName: string | null; tinNumber: string | null };
+      room: { roomNumber: string; building: { name: string } };
+    };
+    charge: { periodMonth: string } | null;
+    relatedEntry: { entryNumber: string } | null;
+    reversals: Array<{ id: string }>;
+    recordedBy: { username: string } | null;
+  }): PaymentEntryRecord {
     return {
       id: entry.id,
       entryNumber: entry.entryNumber,
@@ -860,6 +924,59 @@ export class FinanceService {
       isReversed: entry.reversals.length > 0,
       createdAt: entry.createdAt.toISOString(),
     };
+  }
+
+  private async getFormattedEntry(id: string): Promise<PaymentEntryRecord> {
+    const entry = await this.prisma.paymentEntry.findUniqueOrThrow({
+      where: { id },
+      include: {
+        lease: {
+          include: {
+            tenant: { select: { fullName: true, brandName: true, tinNumber: true } },
+            room: { include: { building: { select: { name: true } } } },
+          },
+        },
+        charge: { select: { periodMonth: true } },
+        relatedEntry: { select: { entryNumber: true } },
+        reversals: { select: { id: true } },
+        recordedBy: { select: { username: true } },
+      },
+    });
+
+    return this.toPaymentEntryRecord(entry);
+  }
+
+  private async getOrderedPaymentEntries(paymentIds: string[]): Promise<PaymentEntryRecord[]> {
+    const uniqueIds = Array.from(new Set(paymentIds.map((id) => id.trim()).filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      throw new BadRequestException('At least one paymentId is required');
+    }
+
+    const rows = await this.prisma.paymentEntry.findMany({
+      where: { id: { in: uniqueIds } },
+      include: {
+        lease: {
+          include: {
+            tenant: { select: { fullName: true, brandName: true, tinNumber: true } },
+            room: { include: { building: { select: { name: true } } } },
+          },
+        },
+        charge: { select: { periodMonth: true } },
+        relatedEntry: { select: { entryNumber: true } },
+        reversals: { select: { id: true } },
+        recordedBy: { select: { username: true } },
+      },
+    });
+
+    const rowMap = new Map(rows.map((r) => [r.id, r]));
+    const ordered = uniqueIds
+      .map((id) => rowMap.get(id))
+      .filter((r): r is NonNullable<typeof r> => Boolean(r));
+    if (ordered.length === 0) {
+      throw new NotFoundException('No matching payment entries found');
+    }
+
+    return ordered.map((entry) => this.toPaymentEntryRecord(entry));
   }
 
   async listPayments(query: PaymentsQuery): Promise<PaymentEntryListResult> {
@@ -951,33 +1068,7 @@ export class FinanceService {
     }
 
     return {
-      items: rows.map((entry) => ({
-        id: entry.id,
-        entryNumber: entry.entryNumber,
-        entryType: entry.entryType,
-        leaseId: entry.leaseId,
-        leaseNumber: entry.lease.leaseNumber,
-        roomNumber: entry.lease.room.roomNumber,
-        buildingName: entry.lease.room.building.name,
-        tenantName: entry.lease.tenant.fullName,
-        tenantBrandName: entry.lease.tenant.brandName ?? null,
-        tenantTinNumber: entry.lease.tenant.tinNumber ?? null,
-        chargeId: entry.chargeId,
-        chargePeriodMonth: entry.charge?.periodMonth ?? null,
-        relatedEntryId: entry.relatedEntryId,
-        relatedEntryNumber: entry.relatedEntry?.entryNumber ?? null,
-        amountCents: entry.amountCents,
-        paymentMethod: entry.paymentMethod,
-        bankName: entry.bankName,
-        chequeNumber: entry.chequeNumber,
-        referenceNumber: entry.referenceNumber,
-        paidAt: entry.paidAt.toISOString(),
-        depositDate: entry.depositDate ? entry.depositDate.toISOString() : null,
-        reason: entry.reason,
-        recordedByUsername: entry.recordedBy?.username ?? null,
-        isReversed: entry.reversals.length > 0,
-        createdAt: entry.createdAt.toISOString(),
-      })),
+      items: rows.map((entry) => this.toPaymentEntryRecord(entry)),
       total: summaryRows.length,
       page: query.page,
       pageSize: query.pageSize,
@@ -1275,8 +1366,24 @@ export class FinanceService {
     return this.getFormattedEntry(createdId);
   }
 
-  async getReceiptHtml(entryId: string, locale: AppLanguage = 'en'): Promise<PdfTemplatePayload> {
-    const entry = await this.getFormattedEntry(entryId);
+  private buildReceiptStyles(): string {
+    return `
+    @page { size: A5 landscape; margin: 14mm; }
+    body { font-family: ${ETHIOPIC_FONT_STACK}; color: ${BRAND_THEME_COLORS.textHex}; font-size: 12px; margin: 0; }
+    .receipt-page { page-break-after: always; }
+    .receipt-page:last-child { page-break-after: auto; }
+    .box { border: 2px solid ${BRAND_THEME_COLORS.primaryHex}; border-radius: 8px; padding: 18px 22px; }
+    .top { display: flex; justify-content: space-between; border-bottom: 1px solid ${BRAND_THEME_COLORS.borderHex}; padding-bottom: 10px; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 18px; color: ${BRAND_THEME_COLORS.primaryHex}; }
+    .badge { font-weight: 700; color: ${BRAND_THEME_COLORS.primaryHex}; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    td { padding: 6px 4px; border-bottom: 1px solid ${BRAND_THEME_COLORS.borderLightHex}; }
+    .label { width: 35%; font-weight: 600; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
+    .amount { font-size: 18px; font-weight: 700; color: ${BRAND_THEME_COLORS.secondaryHex}; }
+    .footer { margin-top: 18px; font-size: 10px; color: ${BRAND_THEME_COLORS.subtleTextHex}; display: flex; justify-content: space-between; }`;
+  }
+
+  private renderReceiptBodyHtml(entry: PaymentEntryRecord, locale: AppLanguage): string {
     const dict = getBackendTranslations(locale);
     const intlLocale = getIntlLocale(locale);
     const entryTypeLabel = dict.statusMap[entry.entryType] ?? entry.entryType;
@@ -1299,26 +1406,7 @@ export class FinanceService {
         ? `${entry.tenantName} (${entry.tenantBrandName})`
         : entry.tenantName;
 
-    const html = `<!DOCTYPE html>
-<html lang="${escapeHtml(locale)}">
-<head>
-  <meta charset="UTF-8" />
-  <title>${escapeHtml(dict.receipt.pageTitle(entry.entryNumber))}</title>
-  <style>
-    @page { size: A5 landscape; margin: 14mm; }
-    body { font-family: ${ETHIOPIC_FONT_STACK}; color: ${BRAND_THEME_COLORS.textHex}; font-size: 12px; margin: 0; }
-    .box { border: 2px solid ${BRAND_THEME_COLORS.primaryHex}; border-radius: 8px; padding: 18px 22px; }
-    .top { display: flex; justify-content: space-between; border-bottom: 1px solid ${BRAND_THEME_COLORS.borderHex}; padding-bottom: 10px; margin-bottom: 14px; }
-    h1 { margin: 0; font-size: 18px; color: ${BRAND_THEME_COLORS.primaryHex}; }
-    .badge { font-weight: 700; color: ${BRAND_THEME_COLORS.primaryHex}; font-size: 13px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    td { padding: 6px 4px; border-bottom: 1px solid ${BRAND_THEME_COLORS.borderLightHex}; }
-    .label { width: 35%; font-weight: 600; color: ${BRAND_THEME_COLORS.mutedTextHex}; }
-    .amount { font-size: 18px; font-weight: 700; color: ${BRAND_THEME_COLORS.secondaryHex}; }
-    .footer { margin-top: 18px; font-size: 10px; color: ${BRAND_THEME_COLORS.subtleTextHex}; display: flex; justify-content: space-between; }
-  </style>
-</head>
-<body>
+    return `<section class="receipt-page">
   <div class="box">
     <div class="top">
       <div>
@@ -1347,6 +1435,20 @@ export class FinanceService {
       <span>${escapeHtml(dict.receipt.appendOnlyFooter)}</span>
     </div>
   </div>
+</section>`;
+  }
+
+  private buildReceiptPayload(entry: PaymentEntryRecord, locale: AppLanguage): PdfTemplatePayload {
+    const dict = getBackendTranslations(locale);
+    const html = `<!DOCTYPE html>
+<html lang="${escapeHtml(locale)}">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(dict.receipt.pageTitle(entry.entryNumber))}</title>
+  <style>${this.buildReceiptStyles()}</style>
+</head>
+<body>
+${this.renderReceiptBodyHtml(entry, locale)}
 </body>
 </html>`;
 
@@ -1363,6 +1465,70 @@ export class FinanceService {
         ],
         '.pdf',
       ),
+    };
+  }
+
+  async getReceiptHtml(entryId: string, locale: AppLanguage = 'en'): Promise<PdfTemplatePayload> {
+    const entry = await this.getFormattedEntry(entryId);
+    return this.buildReceiptPayload(entry, locale);
+  }
+
+  async getBatchReceiptItems(
+    paymentIds: string[],
+    locale: AppLanguage = 'en',
+  ): Promise<BatchPdfPayloadsResult> {
+    const entries = await this.getOrderedPaymentEntries(paymentIds);
+    return {
+      items: entries.map((entry) => this.buildReceiptPayload(entry, locale)),
+    };
+  }
+
+  async getBatchReceiptsHtml(
+    paymentIds: string[],
+    locale: AppLanguage = 'en',
+  ): Promise<PdfTemplatePayload> {
+    const entries = await this.getOrderedPaymentEntries(paymentIds);
+    const dict = getBackendTranslations(locale);
+    const sections = entries.map((entry) => this.renderReceiptBodyHtml(entry, locale)).join('\n');
+    const html = `<!DOCTYPE html>
+<html lang="${escapeHtml(locale)}">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(dict.receipt.subtitle)}</title>
+  <style>${this.buildReceiptStyles()}</style>
+</head>
+<body>
+${sections}
+</body>
+</html>`;
+
+    const first = entries[0]!;
+    const today = new Date().toISOString().slice(0, 10);
+    const distinctBuildings = Array.from(
+      new Set(entries.map((entry) => entry.buildingName.trim()).filter(Boolean)),
+    );
+    const buildingScope = distinctBuildings.length === 1 ? distinctBuildings[0]! : 'All-Buildings';
+    const defaultFileName =
+      entries.length === 1
+        ? buildExportFileName(
+            [
+              'Receipt',
+              first.entryNumber,
+              first.tenantName,
+              `Rm${first.roomNumber}`,
+              first.paidAt.slice(0, 10),
+              locale,
+            ],
+            '.pdf',
+          )
+        : buildExportFileName(
+            ['Payment-Receipts', `${entries.length}-Receipts`, buildingScope, today, locale],
+            '.pdf',
+          );
+
+    return {
+      html,
+      defaultFileName,
     };
   }
 
@@ -1653,11 +1819,7 @@ ${bodyHtml}
     };
   }
 
-  async getBatchInvoicesHtml(
-    chargeIds: string[],
-    locale: AppLanguage = 'en',
-    context?: BatchNoticeContext,
-  ): Promise<PdfTemplatePayload> {
+  private async getOrderedChargeRows(chargeIds: string[]) {
     const uniqueIds = Array.from(new Set(chargeIds.map((id) => id.trim()).filter(Boolean)));
     if (uniqueIds.length === 0) {
       throw new BadRequestException('At least one chargeId is required');
@@ -1691,6 +1853,60 @@ ${bodyHtml}
       throw new NotFoundException('No matching invoices found');
     }
 
+    return orderedRows;
+  }
+
+  async getBatchInvoiceItems(
+    chargeIds: string[],
+    locale: AppLanguage = 'en',
+  ): Promise<BatchPdfPayloadsResult> {
+    const orderedRows = await this.getOrderedChargeRows(chargeIds);
+    const dict = getBackendTranslations(locale);
+    const styles = this.buildInvoiceNoticeStyles();
+
+    return {
+      items: orderedRows.map((row) => {
+        const charge = this.toRentChargeRecord(row);
+        const bodyHtml = this.renderInvoiceNoticeBodyHtml(
+          charge,
+          row.lease.room.building.address ?? '',
+          locale,
+        );
+        const html = `<!DOCTYPE html>
+<html lang="${escapeHtml(locale)}">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(dict.invoice.pageTitle(charge.leaseNumber, charge.periodMonth))}</title>
+  <style>${styles}</style>
+</head>
+<body>
+${bodyHtml}
+</body>
+</html>`;
+
+        return {
+          html,
+          defaultFileName: buildExportFileName(
+            [
+              'Rent-Notice',
+              charge.tenantName,
+              `Rm${charge.roomNumber}`,
+              charge.periodMonth,
+              locale,
+            ],
+            '.pdf',
+          ),
+        };
+      }),
+    };
+  }
+
+  async getBatchInvoicesHtml(
+    chargeIds: string[],
+    locale: AppLanguage = 'en',
+    context?: BatchNoticeContext,
+  ): Promise<PdfTemplatePayload> {
+    const orderedRows = await this.getOrderedChargeRows(chargeIds);
     const dict = getBackendTranslations(locale);
     const sections = orderedRows
       .map((row) =>

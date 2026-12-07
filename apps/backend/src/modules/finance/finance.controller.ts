@@ -13,6 +13,7 @@ import {
 import type {
   AppLanguage,
   AuthUserSummary,
+  BatchPdfPayloadsResult,
   ExpenseListResult,
   ExpenseRecord,
   FinanceOverview,
@@ -25,6 +26,7 @@ import type {
 } from '@rent/shared-types';
 import {
   batchInvoiceNoticesSchema,
+  batchPaymentReceiptsSchema,
   chargesQuerySchema,
   createAdjustmentSchema,
   createChargeLineItemSchema,
@@ -51,6 +53,7 @@ class ChargesQueryDto extends createZodDto(chargesQuerySchema) {}
 class PaymentsQueryDto extends createZodDto(paymentsQuerySchema) {}
 class ExpensesQueryDto extends createZodDto(expensesQuerySchema) {}
 class BatchInvoiceNoticesDto extends createZodDto(batchInvoiceNoticesSchema) {}
+class BatchPaymentReceiptsDto extends createZodDto(batchPaymentReceiptsSchema) {}
 class CreateChargeLineItemDto extends createZodDto(createChargeLineItemSchema) {}
 class UpdateChargeLineItemDto extends createZodDto(updateChargeLineItemSchema) {}
 class RecordPaymentDto extends createZodDto(recordPaymentSchema) {}
@@ -81,6 +84,15 @@ export class FinanceController {
     @RequestLocale() locale: AppLanguage,
   ): Promise<PdfTemplatePayload> {
     return this.financeService.getBatchInvoicesHtml(body.chargeIds, locale, body.context);
+  }
+
+  @Post('charges/batch-invoice-items')
+  @HttpCode(HttpStatus.OK)
+  getBatchInvoiceItems(
+    @Body() body: BatchInvoiceNoticesDto,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<BatchPdfPayloadsResult> {
+    return this.financeService.getBatchInvoiceItems(body.chargeIds, locale);
   }
 
   @Get('charges/:id')
@@ -181,6 +193,24 @@ export class FinanceController {
     @RequestLocale() locale: AppLanguage,
   ): Promise<PdfTemplatePayload> {
     return this.financeService.getReceiptHtml(id, locale);
+  }
+
+  @Post('payments/batch-receipt-html')
+  @HttpCode(HttpStatus.OK)
+  getBatchReceiptsHtml(
+    @Body() body: BatchPaymentReceiptsDto,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<PdfTemplatePayload> {
+    return this.financeService.getBatchReceiptsHtml(body.paymentIds, locale);
+  }
+
+  @Post('payments/batch-receipt-items')
+  @HttpCode(HttpStatus.OK)
+  getBatchReceiptItems(
+    @Body() body: BatchPaymentReceiptsDto,
+    @RequestLocale() locale: AppLanguage,
+  ): Promise<BatchPdfPayloadsResult> {
+    return this.financeService.getBatchReceiptItems(body.paymentIds, locale);
   }
 
   @Get('expenses')

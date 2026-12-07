@@ -3,18 +3,30 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const { mockPrintToPdf, mockLoadUrl, mockDestroy, mockIsDestroyed, mockShowSaveDialog } =
-  vi.hoisted(() => ({
-    mockPrintToPdf: vi.fn<() => Promise<Buffer>>(),
-    mockLoadUrl: vi.fn<() => Promise<void>>(),
-    mockDestroy: vi.fn<() => void>(),
-    mockIsDestroyed: vi.fn<() => boolean>(() => false),
-    mockShowSaveDialog: vi.fn(),
-  }));
+const {
+  mockPrintToPdf,
+  mockLoadUrl,
+  mockDestroy,
+  mockIsDestroyed,
+  mockShowSaveDialog,
+  mockShowOpenDialog,
+  mockWindowConstructions,
+} = vi.hoisted(() => ({
+  mockPrintToPdf: vi.fn<() => Promise<Buffer>>(),
+  mockLoadUrl: vi.fn<() => Promise<void>>(),
+  mockDestroy: vi.fn<() => void>(),
+  mockIsDestroyed: vi.fn<() => boolean>(() => false),
+  mockShowSaveDialog: vi.fn(),
+  mockShowOpenDialog: vi.fn(),
+  mockWindowConstructions: vi.fn<() => void>(),
+}));
 
 vi.mock('electron', () => {
   return {
     BrowserWindow: class MockBrowserWindow {
+      constructor() {
+        mockWindowConstructions();
+      }
       webContents = {
         printToPDF: mockPrintToPdf,
       };
@@ -24,11 +36,16 @@ vi.mock('electron', () => {
     },
     dialog: {
       showSaveDialog: mockShowSaveDialog,
+      showOpenDialog: mockShowOpenDialog,
     },
   };
 });
 
-import { exportHtmlToPdfFile, sanitizePdfFileName } from './pdf-printer.js';
+import {
+  exportBatchHtmlToPdfFiles,
+  exportHtmlToPdfFile,
+  sanitizePdfFileName,
+} from './pdf-printer.js';
 
 describe('pdf-printer', () => {
   const tempDirs: string[] = [];
@@ -128,5 +145,69 @@ describe('pdf-printer', () => {
     expect(result).toBeNull();
     expect(mockLoadUrl).not.toHaveBeenCalled();
     expect(mockPrintToPdf).not.toHaveBeenCalled();
+  });
+
+  it('prompts once for a folder and reuses one hidden BrowserWindow for batch PDF exports', async () => {
+    const exportsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rent-pdf-batch-'));
+    const chosenDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rent-pdf-batch-out-'));
+    tempDirs.push(exportsDir, chosenDir);
+
+    mockLoadUrl.mockResolvedValue(undefined);
+    mockPrintToPdf.mockResolvedValue(Buffer.from('%PDF-1.4\n%Batch'));
+    mockShowOpenDialog.mockResolvedValue({ canceled: false, filePaths: [chosenDir] });
+
+    const result = await exportBatchHtmlToPdfFiles({
+      items: [
+        { html: '<html><body>A</body></html>', fileName: 'Rent-Notice_Abebe_Rm101_2026-12_en.pdf' },
+        {
+          html: '<html><body>B</body></html>',
+          fileName: 'Rent-Notice_አበበ-ከበደ_Rm102_2026-12_am.pdf',
+        },
+      ],
+      exportsDir,
+      promptSave: true,
+      title: 'Choose Export Folder',
+      getMainWindow: () => null,
+    });
+
+    expect(mockShowOpenDialog).toHaveBeenCalledTimes(1);
+    expect(mockWindowConstructions).toHaveBeenCalledTimes(1);
+    expect(mockDestroy).toHaveBeenCalledTimes(1);
+    expect(mockPrintToPdf).toHaveBeenCalledTimes(2);
+    expect(result?.folderPath).toBe(chosenDir);
+    expect(result?.files.map((f) => f.fileName)).toEqual([
+      'Rent-Notice_Abebe_Rm101_2026-12_en.pdf',
+      'Rent-Notice_አበበ-ከበደ_Rm102_2026-12_am.pdf',
+    ]);
+    expect(fs.existsSync(path.join(chosenDir, 'Rent-Notice_Abebe_Rm101_2026-12_en.pdf'))).toBe(
+      true,
+    );
+    expect(fs.existsSync(path.join(chosenDir, 'Rent-Notice_አበበ-ከበደ_Rm102_2026-12_am.pdf'))).toBe(
+      true,
+    );
+  });
+
+  it('auto-saves batch PDFs into a named subfolder with collision-safe suffixes', async () => {
+    const exportsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rent-pdf-auto-batch-'));
+    tempDirs.push(exportsDir);
+    const batchDir = path.join(exportsDir, 'Rent-Notices_Due-Soon');
+    fs.mkdirSync(batchDir, { recursive: true });
+    fs.writeFileSync(path.join(batchDir, 'notice-1.pdf'), 'OLD', 'utf8');
+
+    mockLoadUrl.mockResolvedValue(undefined);
+    mockPrintToPdf.mockResolvedValue(Buffer.from('%PDF-1.4\n%Auto'));
+
+    const result = await exportBatchHtmlToPdfFiles({
+      items: [{ html: '<html><body>C</body></html>', fileName: 'notice-1.pdf' }],
+      exportsDir,
+      batchFolderName: 'Rent-Notices_Due-Soon',
+      promptSave: false,
+      getMainWindow: () => null,
+    });
+
+    expect(mockShowOpenDialog).not.toHaveBeenCalled();
+    expect(result?.folderPath).toBe(batchDir);
+    expect(result?.files[0]?.fileName).toBe('notice-1 (1).pdf');
+    expect(fs.existsSync(path.join(batchDir, 'notice-1 (1).pdf'))).toBe(true);
   });
 });
