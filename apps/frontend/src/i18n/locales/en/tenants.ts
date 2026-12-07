@@ -214,17 +214,22 @@ export const tenantsEn = {
     vatToggle: 'Apply 15% VAT on Base Monthly Rent',
     vatHelper:
       'Utilities and service fees remain excluded from VAT and withholding. Saving automatically recalculates unpaid future scheduled invoices.',
+    recalcScopeNotice:
+      'Saving updates upcoming unpaid OPEN invoices (due date ≥ today) while keeping manual invoice lines. Overdue and paid invoices remain untouched for history; open a specific overdue invoice in Finance to adjust it.',
     withholdingPercent: 'Withholding Tax (%)',
     withholdingHelper: 'Optional deduction percentage on Base Rent (e.g. 2%)',
     utilitiesSection: 'Monthly Utilities & Service Charges',
     addFromTemplate: 'Add Building Template',
     addCustomUtility: 'Add Custom Utility / Fee',
     name: 'Name',
+    category: 'Category',
     billingMode: 'Billing Mode',
     fixedAmount: 'Fixed Amount (ETB)',
     unitRate: 'Price / m² (ETB)',
     estimatedMonthly: 'Estimated Monthly',
     enabled: 'Enabled',
+    skippedOnInvoiceHint:
+      'Enter an amount or price/m² (with room size set), otherwise this item will be omitted from invoices.',
     saveBilling: 'Save Billing Settings',
     noUtilities: 'No utilities attached to this lease yet.',
   },

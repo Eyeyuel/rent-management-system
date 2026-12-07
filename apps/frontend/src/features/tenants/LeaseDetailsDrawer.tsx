@@ -3,6 +3,7 @@ import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import GavelOutlinedIcon from '@mui/icons-material/GavelOutlined';
 import SavingsOutlinedIcon from '@mui/icons-material/SavingsOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   Alert,
   Box,
@@ -10,9 +11,11 @@ import {
   Chip,
   Divider,
   Grid,
+  IconButton,
   Paper,
   Skeleton,
   Stack,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import type { AppLanguage, LeaseRecord, RentChargeRecord } from '@rent/shared-types';
@@ -41,6 +44,7 @@ interface LeaseDetailsDrawerProps {
   onManageLitigation?: (lease: LeaseRecord) => void;
   onRecordDeposit?: (lease: LeaseRecord) => void;
   onExportWord: (lease: LeaseRecord) => void;
+  onInspectCharge?: (charge: RentChargeRecord) => void;
   onPayCharge?: (charge: RentChargeRecord) => void;
 }
 
@@ -59,9 +63,10 @@ export function LeaseDetailsDrawer({
   onManageLitigation,
   onRecordDeposit,
   onExportWord,
+  onInspectCharge,
   onPayCharge,
 }: LeaseDetailsDrawerProps) {
-  const { t, i18n } = useTranslation(['tenants', 'buildings', 'common']);
+  const { t, i18n } = useTranslation(['tenants', 'buildings', 'finance', 'common']);
   const language = useAppStore((s) => s.language);
   const dualLocale: AppLanguage =
     i18n.language === 'am' || i18n.language === 'ti' ? i18n.language : 'en';
@@ -496,6 +501,17 @@ export function LeaseDetailsDrawer({
                               variant="outlined"
                               label={t('tenants:drawer.scheduledTag')}
                             />
+                          ) : null}
+                          {onInspectCharge ? (
+                            <Tooltip title={t('finance:tooltips.viewInvoice')}>
+                              <IconButton
+                                size="small"
+                                aria-label={t('finance:tooltips.viewInvoice')}
+                                onClick={() => onInspectCharge(ch)}
+                              >
+                                <VisibilityOutlinedIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
                           ) : null}
                           {onPayCharge && ch.status === 'OPEN' && ch.outstandingCents > 0 ? (
                             <Button size="small" variant="outlined" onClick={() => onPayCharge(ch)}>

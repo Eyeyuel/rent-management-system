@@ -959,6 +959,12 @@ export function ManagementReportPage() {
         }
         backLabel={returnChargeId ? t('tenants:drawer.backToInvoice') : undefined}
         onChanged={refreshAll}
+        onInspectCharge={(ch) => {
+          setInspectLeaseId(null);
+          setReturnChargeId(null);
+          setConfirmedPayment(null);
+          setInspectChargeId(ch.id);
+        }}
         onPayCharge={(ch) => openPaymentForCharge(ch)}
       />
 

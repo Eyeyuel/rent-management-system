@@ -684,6 +684,18 @@ export class LeasesService {
     }));
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Capture lease-managed ChargeLineItem IDs before deleteMany triggers onDelete: SetNull
+      const previousConfigIds = existing.utilities.map((u) => u.id);
+      const previousLeaseLineItemIds =
+        previousConfigIds.length > 0
+          ? (
+              await tx.chargeLineItem.findMany({
+                where: { leaseUtilityConfigId: { in: previousConfigIds } },
+                select: { id: true },
+              })
+            ).map((item) => item.id)
+          : [];
+
       await tx.leaseUtilityConfig.deleteMany({
         where: { leaseId: id },
       });
@@ -697,7 +709,12 @@ export class LeasesService {
         },
       });
 
-      const recalculatedCount = await recalculateFutureOpenChargesForLease(tx, id, new Date());
+      const recalculatedCount = await recalculateFutureOpenChargesForLease(
+        tx,
+        id,
+        new Date(),
+        previousLeaseLineItemIds,
+      );
 
       await this.auditService.record(
         {

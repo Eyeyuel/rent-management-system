@@ -53,6 +53,51 @@ describe('buildLeaseInvoiceSchedule', () => {
     expect(schedule[0]?.periodStartDate.slice(0, 10)).toBe('2026-12-04');
     expect(schedule[0]?.periodEndDate.slice(0, 10)).toBe('2027-03-04');
     expect(schedule[0]?.dueDate.slice(0, 10)).toBe('2026-12-04');
+    expect(schedule[0]?.lineItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Fiber Internet', notes: '3 months' }),
+        expect.objectContaining({ label: 'Electricity', notes: '50 m² × 3 mo' }),
+      ]),
+    );
+
+    // 1-month schedule stamps '1 month' for FIXED and '50 m²' for PER_SQM
+    const oneMonth = buildLeaseInvoiceSchedule({
+      startDate: '2026-12-04',
+      endDate: '2027-01-04',
+      paymentFrequencyMonths: 1,
+      billingDay: 4,
+      monthlyRentCents: 1_000_000,
+      vatEnabled: false,
+      withholdingRateBps: 0,
+      roomSizeSqm: 50,
+      utilities: [
+        {
+          id: 'u-net',
+          name: 'Fiber Internet',
+          lineType: 'SERVICE_FEE',
+          billingMode: 'FIXED',
+          fixedAmountCents: 100_000,
+          unitRateCents: 0,
+          isEnabled: true,
+        },
+        {
+          id: 'u-elec',
+          name: 'Electricity',
+          lineType: 'UTILITY',
+          billingMode: 'PER_SQM',
+          fixedAmountCents: 0,
+          unitRateCents: 2_000,
+          isEnabled: true,
+        },
+      ],
+    });
+    expect(oneMonth[0]?.lineItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Base Rent', notes: '1 month' }),
+        expect.objectContaining({ label: 'Fiber Internet', notes: '1 month' }),
+        expect.objectContaining({ label: 'Electricity', notes: '50 m²' }),
+      ]),
+    );
 
     // Cycle 2: 3 mo starting 2027-03-04 -> 2027-06-04
     expect(schedule[1]).toMatchObject({

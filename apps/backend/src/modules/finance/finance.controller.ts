@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
@@ -31,6 +32,7 @@ import {
   recordPaymentSchema,
   reversePaymentSchema,
   upcomingRemindersQuerySchema,
+  updateChargeLineItemSchema,
   voidExpenseSchema,
 } from '@rent/shared-validation';
 import { createZodDto } from 'nestjs-zod';
@@ -44,6 +46,7 @@ class UpcomingRemindersQueryDto extends createZodDto(upcomingRemindersQuerySchem
 class LedgerQueryDto extends createZodDto(ledgerQuerySchema) {}
 class PaginationQueryDto extends createZodDto(paginationQuerySchema) {}
 class CreateChargeLineItemDto extends createZodDto(createChargeLineItemSchema) {}
+class UpdateChargeLineItemDto extends createZodDto(updateChargeLineItemSchema) {}
 class RecordPaymentDto extends createZodDto(recordPaymentSchema) {}
 class RecordDepositDto extends createZodDto(recordDepositSchema) {}
 class ReversePaymentDto extends createZodDto(reversePaymentSchema) {}
@@ -78,6 +81,17 @@ export class FinanceController {
     @CurrentUser() user: AuthUserSummary,
   ): Promise<RentChargeRecord> {
     return this.financeService.addChargeLineItem(id, body, user.id);
+  }
+
+  @Patch('charges/:id/line-items/:itemId')
+  @Roles('ADMIN', 'ACCOUNTANT')
+  updateChargeLineItem(
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+    @Body() body: UpdateChargeLineItemDto,
+    @CurrentUser() user: AuthUserSummary,
+  ): Promise<RentChargeRecord> {
+    return this.financeService.updateChargeLineItem(id, itemId, body, user.id);
   }
 
   @Delete('charges/:id/line-items/:itemId')

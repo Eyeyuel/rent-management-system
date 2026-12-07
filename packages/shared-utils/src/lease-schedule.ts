@@ -131,7 +131,7 @@ export function computeCycleInvoiceTotals(params: {
       quantity: cycleMonths,
       unitRateCents: Math.max(0, Math.round(params.monthlyRentCents)),
       amountCents: baseRentCents,
-      notes: cycleMonths > 1 ? `${cycleMonths} months` : null,
+      notes: cycleMonths > 1 ? `${cycleMonths} months` : '1 month',
     },
   ];
 
@@ -153,7 +153,7 @@ export function computeCycleInvoiceTotals(params: {
       }
       quantity = cycleMonths;
       unitRateCents = monthlyUtilityCents;
-      notes = cycleMonths > 1 ? `${cycleMonths} months` : null;
+      notes = cycleMonths > 1 ? `${cycleMonths} months` : '1 month';
     } else if (util.billingMode === 'PER_SQM') {
       if (!params.roomSizeSqm || params.roomSizeSqm <= 0 || util.unitRateCents <= 0) {
         continue;
@@ -164,7 +164,10 @@ export function computeCycleInvoiceTotals(params: {
       }
       quantity = params.roomSizeSqm;
       unitRateCents = util.unitRateCents;
-      notes = cycleMonths > 1 ? `${params.roomSizeSqm} m² × ${cycleMonths} mo` : null;
+      notes =
+        cycleMonths > 1
+          ? `${params.roomSizeSqm} m² × ${cycleMonths} mo`
+          : `${params.roomSizeSqm} m²`;
     } else {
       continue;
     }

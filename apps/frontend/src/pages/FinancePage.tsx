@@ -834,6 +834,12 @@ export function FinancePage() {
         }
         backLabel={returnChargeId ? t('tenants:drawer.backToInvoice') : undefined}
         onChanged={refreshLeaseAndFinance}
+        onInspectCharge={(ch) => {
+          setSelectedLeaseId(null);
+          setReturnChargeId(null);
+          setConfirmedPayment(null);
+          setSelectedChargeId(ch.id);
+        }}
         onPayCharge={(ch) => {
           setConfirmedPayment(null);
           setPaymentPreset(buildChargePaymentPreset(ch));

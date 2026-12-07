@@ -341,6 +341,13 @@ export const createChargeLineItemSchema = z.object({
   notes: z.string().trim().max(300).optional(),
 });
 
+export const updateChargeLineItemSchema = z.object({
+  label: z.string().trim().min(2, 'Line description is required').max(120),
+  lineType: extraChargeLineTypeSchema.default('UTILITY'),
+  amount: z.coerce.number().positive('Amount must be greater than 0'),
+  notes: optionalNullableString(300),
+});
+
 export const financeOverviewQuerySchema = z.object({
   buildingId: z.string().trim().optional(),
 });
@@ -538,6 +545,7 @@ export type UpdateUtilityTemplateInput = z.infer<typeof updateUtilityTemplateSch
 export type LeaseUtilityItemInput = z.infer<typeof leaseUtilityItemSchema>;
 export type UpdateLeaseBillingInput = z.infer<typeof updateLeaseBillingSchema>;
 export type CreateChargeLineItemInput = z.infer<typeof createChargeLineItemSchema>;
+export type UpdateChargeLineItemInput = z.infer<typeof updateChargeLineItemSchema>;
 export type UpcomingRemindersQuery = z.infer<typeof upcomingRemindersQuerySchema>;
 export type CreateRoomInput = z.infer<typeof createRoomSchema>;
 export type UpdateRoomInput = z.infer<typeof updateRoomSchema>;

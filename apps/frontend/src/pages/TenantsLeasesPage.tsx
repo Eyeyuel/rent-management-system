@@ -34,6 +34,7 @@ import {
   StatusChip,
   useToast,
 } from '../components/index.ts';
+import { ChargeDetailsHost } from '../features/finance/ChargeDetailsHost.tsx';
 import { LeaseBillingDialog } from '../features/tenants/LeaseBillingDialog.tsx';
 import { LeaseDetailsDrawer } from '../features/tenants/LeaseDetailsDrawer.tsx';
 import { LeaseFormDialog } from '../features/tenants/LeaseFormDialog.tsx';
@@ -78,6 +79,7 @@ export function TenantsLeasesPage() {
   const [depositTarget, setDepositTarget] = useState<LeaseRecord | null>(null);
   const [deleteTenantTarget, setDeleteTenantTarget] = useState<TenantRecord | null>(null);
   const [detailsLeaseId, setDetailsLeaseId] = useState<string | null>(null);
+  const [inspectChargeId, setInspectChargeId] = useState<string | null>(null);
 
   const buildingsQuery = useQuery({
     queryKey: queryKeys.buildings,
@@ -608,6 +610,21 @@ export function TenantsLeasesPage() {
         onManageLitigation={(target) => setLitigationTarget(target)}
         onRecordDeposit={(target) => setDepositTarget(target)}
         onExportWord={(target) => void handleWordAgreement(target)}
+        onInspectCharge={(ch) => {
+          setDetailsLeaseId(null);
+          setInspectChargeId(ch.id);
+        }}
+      />
+
+      <ChargeDetailsHost
+        chargeId={inspectChargeId}
+        canEdit={canTerminate}
+        onClose={() => setInspectChargeId(null)}
+        onChanged={refreshLeasing}
+        onViewLease={(leaseId) => {
+          setInspectChargeId(null);
+          setDetailsLeaseId(leaseId);
+        }}
       />
 
       <LeaseLitigationDialog

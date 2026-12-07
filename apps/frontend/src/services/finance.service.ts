@@ -15,6 +15,7 @@ import type {
   RecordDepositInput,
   RecordPaymentInput,
   ReversePaymentInput,
+  UpdateChargeLineItemInput,
   VoidExpenseInput,
 } from '@rent/shared-validation';
 import { apiRequest } from './api-client.ts';
@@ -51,6 +52,17 @@ export const financeService = {
   addChargeLineItem(chargeId: string, input: CreateChargeLineItemInput): Promise<RentChargeRecord> {
     return apiRequest<RentChargeRecord>(`/finance/charges/${chargeId}/line-items`, {
       method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateChargeLineItem(
+    chargeId: string,
+    itemId: string,
+    input: UpdateChargeLineItemInput,
+  ): Promise<RentChargeRecord> {
+    return apiRequest<RentChargeRecord>(`/finance/charges/${chargeId}/line-items/${itemId}`, {
+      method: 'PATCH',
       body: JSON.stringify(input),
     });
   },

@@ -223,131 +223,173 @@ export function LeaseUtilitiesEditor({
         </Typography>
       ) : (
         <Stack spacing={1.25}>
-          {items.map((item, idx) => (
-            <Paper
-              key={item.key}
-              variant="outlined"
-              sx={{ p: 1.5, opacity: item.isEnabled ? 1 : 0.65 }}
-            >
-              <Grid container spacing={1.5} sx={{ alignItems: 'center' }}>
-                <Grid size={{ xs: 12, sm: 3 }}>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    disabled={disabled}
-                    label={t('tenants:billing.name')}
-                    value={item.name}
-                    onChange={(e) => updateItem(idx, { name: e.target.value })}
-                  />
-                </Grid>
+          {items.map((item, idx) => {
+            const isMissingRateOrAmount =
+              item.isEnabled &&
+              (item.billingMode === 'FIXED'
+                ? !(Number(item.fixedAmount) > 0)
+                : !(Number(item.unitRate) > 0) || !(roomSizeSqm !== null && roomSizeSqm > 0));
 
-                <Grid size={{ xs: 6, sm: 3 }}>
-                  <TextField
-                    select
-                    fullWidth
-                    size="small"
-                    disabled={disabled}
-                    label={t('tenants:billing.billingMode')}
-                    value={item.billingMode}
-                    onChange={(e) => {
-                      const nextMode = e.target.value as UtilityBillingMode;
-                      updateItem(idx, {
-                        billingMode: nextMode,
-                        unitLabel: nextMode === 'PER_SQM' ? 'm²' : '',
-                      });
-                    }}
-                  >
-                    <MenuItem value="FIXED">{t('buildings:utilities.modes.FIXED')}</MenuItem>
-                    <MenuItem value="PER_SQM">{t('buildings:utilities.modes.PER_SQM')}</MenuItem>
-                  </TextField>
-                </Grid>
+            return (
+              <Paper
+                key={item.key}
+                variant="outlined"
+                sx={{ p: 1.5, opacity: item.isEnabled ? 1 : 0.65 }}
+              >
+                <Grid container spacing={1.5} sx={{ alignItems: 'center' }}>
+                  <Grid size={{ xs: 12, sm: 3 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      disabled={disabled}
+                      label={t('tenants:billing.name')}
+                      value={item.name}
+                      onChange={(e) => updateItem(idx, { name: e.target.value })}
+                    />
+                  </Grid>
 
-                {item.billingMode === 'PER_SQM' ? (
-                  <>
-                    <Grid size={{ xs: 6, sm: 2 }}>
+                  <Grid size={{ xs: 6, sm: 2 }}>
+                    <TextField
+                      select
+                      fullWidth
+                      size="small"
+                      disabled={disabled}
+                      label={t('tenants:billing.category')}
+                      value={item.lineType}
+                      onChange={(e) =>
+                        updateItem(idx, {
+                          lineType: e.target.value as 'UTILITY' | 'SERVICE_FEE',
+                        })
+                      }
+                    >
+                      <MenuItem value="UTILITY">
+                        {t('buildings:utilities.categories.UTILITY')}
+                      </MenuItem>
+                      <MenuItem value="SERVICE_FEE">
+                        {t('buildings:utilities.categories.SERVICE_FEE')}
+                      </MenuItem>
+                    </TextField>
+                  </Grid>
+
+                  <Grid size={{ xs: 6, sm: 2 }}>
+                    <TextField
+                      select
+                      fullWidth
+                      size="small"
+                      disabled={disabled}
+                      label={t('tenants:billing.billingMode')}
+                      value={item.billingMode}
+                      onChange={(e) => {
+                        const nextMode = e.target.value as UtilityBillingMode;
+                        updateItem(idx, {
+                          billingMode: nextMode,
+                          unitLabel: nextMode === 'PER_SQM' ? 'm²' : '',
+                        });
+                      }}
+                    >
+                      <MenuItem value="FIXED">{t('buildings:utilities.modes.FIXED')}</MenuItem>
+                      <MenuItem value="PER_SQM">{t('buildings:utilities.modes.PER_SQM')}</MenuItem>
+                    </TextField>
+                  </Grid>
+
+                  {item.billingMode === 'PER_SQM' ? (
+                    <>
+                      <Grid size={{ xs: 6, sm: 2 }}>
+                        <TextField
+                          fullWidth
+                          size="small"
+                          type="number"
+                          disabled={disabled}
+                          label={t('tenants:billing.unitRate')}
+                          value={item.unitRate}
+                          onChange={(e) => updateItem(idx, { unitRate: e.target.value })}
+                          slotProps={{
+                            htmlInput: { min: 0, step: 0.01 },
+                            input: {
+                              endAdornment: <InputAdornment position="end">/m²</InputAdornment>,
+                            },
+                          }}
+                        />
+                      </Grid>
+                      <Grid size={{ xs: 6, sm: 2 }}>
+                        <Typography
+                          variant="caption"
+                          color={
+                            roomSizeSqm !== null && roomSizeSqm > 0
+                              ? 'text.secondary'
+                              : 'warning.main'
+                          }
+                          sx={{
+                            display: 'block',
+                            px: 1,
+                            py: 0.75,
+                            border: 1,
+                            borderColor: 'divider',
+                            borderRadius: 1,
+                            bgcolor: 'action.hover',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {roomSizeSqm !== null && roomSizeSqm > 0
+                            ? t('tenants:form.perSqmEstimate', {
+                                amount: formatMoney(
+                                  Math.round((Number(item.unitRate) || 0) * roomSizeSqm * 100),
+                                ),
+                                size: roomSizeSqm,
+                              })
+                            : t('tenants:form.roomSizeMissingHint')}
+                        </Typography>
+                      </Grid>
+                    </>
+                  ) : (
+                    <Grid size={{ xs: 12, sm: 4 }}>
                       <TextField
                         fullWidth
                         size="small"
                         type="number"
                         disabled={disabled}
-                        label={t('tenants:billing.unitRate')}
-                        value={item.unitRate}
-                        onChange={(e) => updateItem(idx, { unitRate: e.target.value })}
-                        slotProps={{
-                          htmlInput: { min: 0, step: 0.01 },
-                          input: {
-                            endAdornment: <InputAdornment position="end">/m²</InputAdornment>,
-                          },
-                        }}
+                        label={t('tenants:billing.fixedAmount')}
+                        value={item.fixedAmount}
+                        onChange={(e) => updateItem(idx, { fixedAmount: e.target.value })}
+                        slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
                       />
                     </Grid>
-                    <Grid size={{ xs: 6, sm: 2 }}>
-                      <Typography
-                        variant="caption"
-                        color={
-                          roomSizeSqm !== null && roomSizeSqm > 0
-                            ? 'text.secondary'
-                            : 'warning.main'
-                        }
-                        sx={{
-                          display: 'block',
-                          px: 1,
-                          py: 0.75,
-                          border: 1,
-                          borderColor: 'divider',
-                          borderRadius: 1,
-                          bgcolor: 'action.hover',
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
-                      >
-                        {roomSizeSqm !== null && roomSizeSqm > 0
-                          ? t('tenants:form.perSqmEstimate', {
-                              amount: formatMoney(
-                                Math.round((Number(item.unitRate) || 0) * roomSizeSqm * 100),
-                              ),
-                              size: roomSizeSqm,
-                            })
-                          : t('tenants:form.roomSizeMissingHint')}
-                      </Typography>
-                    </Grid>
-                  </>
-                ) : (
-                  <Grid size={{ xs: 12, sm: 4 }}>
-                    <TextField
-                      fullWidth
-                      size="small"
-                      type="number"
-                      disabled={disabled}
-                      label={t('tenants:billing.fixedAmount')}
-                      value={item.fixedAmount}
-                      onChange={(e) => updateItem(idx, { fixedAmount: e.target.value })}
-                      slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
-                    />
-                  </Grid>
-                )}
+                  )}
 
-                <Grid size={{ xs: 12, sm: 2 }}>
-                  <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
-                    <Switch
-                      size="small"
-                      disabled={disabled}
-                      checked={item.isEnabled}
-                      onChange={(_, checked) => updateItem(idx, { isEnabled: checked })}
-                      slotProps={{ input: { 'aria-label': t('tenants:billing.enabled') } }}
-                    />
-                    <IconButton
-                      size="small"
-                      color="error"
-                      disabled={disabled}
-                      onClick={() => onChange((prev) => prev.filter((_, rowIdx) => rowIdx !== idx))}
-                    >
-                      <DeleteOutlineOutlinedIcon fontSize="small" />
-                    </IconButton>
-                  </Box>
+                  <Grid size={{ xs: 12, sm: 1 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
+                      <Switch
+                        size="small"
+                        disabled={disabled}
+                        checked={item.isEnabled}
+                        onChange={(_, checked) => updateItem(idx, { isEnabled: checked })}
+                        slotProps={{ input: { 'aria-label': t('tenants:billing.enabled') } }}
+                      />
+                      <IconButton
+                        size="small"
+                        color="error"
+                        disabled={disabled}
+                        onClick={() =>
+                          onChange((prev) => prev.filter((_, rowIdx) => rowIdx !== idx))
+                        }
+                      >
+                        <DeleteOutlineOutlinedIcon fontSize="small" />
+                      </IconButton>
+                    </Box>
+                  </Grid>
                 </Grid>
-              </Grid>
-            </Paper>
-          ))}
+                {isMissingRateOrAmount ? (
+                  <Typography
+                    variant="caption"
+                    color="warning.main"
+                    sx={{ display: 'block', mt: 0.75 }}
+                  >
+                    {t('tenants:billing.skippedOnInvoiceHint')}
+                  </Typography>
+                ) : null}
+              </Paper>
+            );
+          })}
         </Stack>
       )}
     </Stack>

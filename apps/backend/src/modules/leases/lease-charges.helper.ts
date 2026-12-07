@@ -97,13 +97,15 @@ export async function createScheduledChargesForLease(
 }
 
 /**
- * Recalculates unpaid future scheduled OPEN invoices (with zero payments) after lease
- * utilities, tax rates, or building utility templates are updated.
+ * Recalculates unpaid future scheduled OPEN invoices (including reversed-payment invoices with
+ * net paid <= 0) after lease utilities, tax rates, or building utility templates are updated,
+ * while preserving manual per-invoice line items (`leaseUtilityConfigId === null`).
  */
 export async function recalculateFutureOpenChargesForLease(
   tx: Prisma.TransactionClient,
   leaseId: string,
   now = new Date(),
+  previousLeaseLineItemIds: string[] = [],
 ): Promise<number> {
   const lease = await tx.lease.findUnique({
     where: { id: leaseId },
@@ -117,20 +119,37 @@ export async function recalculateFutureOpenChargesForLease(
   }
 
   const startOfToday = getStartOfUtcDay(now);
-  const openFutureCharges = await tx.rentCharge.findMany({
+  const candidateCharges = await tx.rentCharge.findMany({
     where: {
       leaseId,
       status: 'OPEN',
       dueDate: { gte: startOfToday },
-      payments: { none: {} },
     },
-    select: { id: true, cycleMonths: true },
+    select: {
+      id: true,
+      cycleMonths: true,
+      payments: { select: { amountCents: true } },
+      lineItems: {
+        select: {
+          id: true,
+          lineType: true,
+          leaseUtilityConfigId: true,
+          amountCents: true,
+        },
+      },
+    },
+  });
+
+  const openFutureCharges = candidateCharges.filter((charge) => {
+    const netPaidCents = charge.payments.reduce((sum, p) => sum + p.amountCents, 0);
+    return netPaidCents <= 0;
   });
 
   if (openFutureCharges.length === 0) {
     return 0;
   }
 
+  const previousIdSet = new Set(previousLeaseLineItemIds);
   const scheduleUtilities: LeaseScheduleUtilityInput[] = lease.utilities.map((u) => ({
     id: u.id,
     name: u.name,
@@ -151,20 +170,45 @@ export async function recalculateFutureOpenChargesForLease(
       utilities: scheduleUtilities,
     });
 
-    await tx.chargeLineItem.deleteMany({
-      where: { chargeId: charge.id },
-    });
+    const managedIds: string[] = [];
+    let manualUtilitiesCents = 0;
+    for (const item of charge.lineItems) {
+      const isManaged =
+        item.lineType === 'BASE_RENT' ||
+        item.leaseUtilityConfigId !== null ||
+        previousIdSet.has(item.id);
+      if (isManaged) {
+        managedIds.push(item.id);
+      } else {
+        manualUtilitiesCents += item.amountCents;
+      }
+    }
+
+    if (managedIds.length > 0) {
+      await tx.chargeLineItem.deleteMany({
+        where: { id: { in: managedIds } },
+      });
+    }
+
+    const combinedUtilitiesTotalCents = totals.utilitiesTotalCents + manualUtilitiesCents;
+    const combinedAmountCents = Math.max(
+      0,
+      totals.baseRentCents +
+        totals.vatCents -
+        totals.withholdingCents +
+        combinedUtilitiesTotalCents,
+    );
 
     await tx.rentCharge.update({
       where: { id: charge.id },
       data: {
         baseRentCents: totals.baseRentCents,
-        utilitiesTotalCents: totals.utilitiesTotalCents,
+        utilitiesTotalCents: combinedUtilitiesTotalCents,
         vatRateBps: totals.vatRateBps,
         vatCents: totals.vatCents,
         withholdingRateBps: totals.withholdingRateBps,
         withholdingCents: totals.withholdingCents,
-        amountCents: totals.amountCents,
+        amountCents: combinedAmountCents,
         lineItems: {
           create: totals.lineItems.map((line) => ({
             leaseUtilityConfigId: line.leaseUtilityConfigId,

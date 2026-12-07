@@ -21,6 +21,7 @@ export interface LeaseDetailsHostProps {
   onBack?: () => void;
   backLabel?: string;
   onChanged: () => Promise<void>;
+  onInspectCharge?: (charge: RentChargeRecord) => void;
   onPayCharge?: (charge: RentChargeRecord) => void;
 }
 
@@ -32,6 +33,7 @@ export function LeaseDetailsHost({
   onBack,
   backLabel,
   onChanged,
+  onInspectCharge,
   onPayCharge,
 }: LeaseDetailsHostProps) {
   const { t } = useTranslation(['tenants', 'common']);
@@ -91,6 +93,7 @@ export function LeaseDetailsHost({
         onManageLitigation={(target) => setLitigationTarget(target)}
         onRecordDeposit={(target) => setDepositTarget(target)}
         onExportWord={(target) => void handleExportWord(target)}
+        onInspectCharge={onInspectCharge}
         onPayCharge={onPayCharge}
       />
 

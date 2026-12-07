@@ -24,7 +24,12 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmDeleteDialog, useToast } from '../../components/index.ts';
 import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 import { buildingsService } from '../../services/buildings.service.ts';
-import { invalidatePropertyGraph, queryKeys } from '../../services/query-keys.ts';
+import {
+  invalidateFinanceGraph,
+  invalidateLeasingGraph,
+  invalidatePropertyGraph,
+  queryKeys,
+} from '../../services/query-keys.ts';
 import { UtilityTemplateDialog } from './UtilityTemplateDialog.tsx';
 
 interface BuildingUtilitiesCardProps {
@@ -222,8 +227,8 @@ export function BuildingUtilitiesCard({ building, canManage }: BuildingUtilities
           onSaved={async () => {
             await Promise.all([
               invalidatePropertyGraph(queryClient),
-              queryClient.invalidateQueries({ queryKey: ['leases'] }),
-              queryClient.invalidateQueries({ queryKey: ['monthly-billing-preview'] }),
+              invalidateLeasingGraph(queryClient),
+              invalidateFinanceGraph(queryClient),
             ]);
           }}
         />

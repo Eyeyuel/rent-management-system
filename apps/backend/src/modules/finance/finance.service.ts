@@ -27,6 +27,7 @@ import type {
   RecordDepositInput,
   RecordPaymentInput,
   ReversePaymentInput,
+  UpdateChargeLineItemInput,
   VoidExpenseInput,
 } from '@rent/shared-validation';
 import {
@@ -60,6 +61,37 @@ function generateEntryCode(prefix: string): string {
 function formatBpsPercent(bps: number): string {
   const pct = bps / 100;
   return Number.isInteger(pct) ? String(pct) : pct.toFixed(2).replace(/\.?0+$/, '');
+}
+
+function formatChargeLineMeterInfo(
+  line: {
+    lineType: 'BASE_RENT' | 'UTILITY' | 'SERVICE_FEE';
+    quantity: number | null;
+    previousReading: number | null;
+    currentReading: number | null;
+    unitRateCents: number | null;
+    notes: string | null;
+  },
+  cycleMonths: number,
+  intlLocale: string,
+): string {
+  if (line.quantity !== null && line.unitRateCents !== null) {
+    const isMonthlyUnit =
+      line.lineType === 'BASE_RENT' ||
+      /\bmonths?\b/i.test(line.notes ?? '') ||
+      (!line.notes && line.quantity === cycleMonths);
+    if (isMonthlyUnit) {
+      return `${line.quantity} mo × ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`;
+    }
+    const baseSqm = `${line.quantity} m² × ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`;
+    return cycleMonths > 1 ? `${baseSqm} × ${cycleMonths} mo` : baseSqm;
+  }
+  if (line.previousReading !== null && line.currentReading !== null) {
+    const rateSuffix =
+      line.unitRateCents !== null ? ` @ ${formatCents(line.unitRateCents, 'ETB', intlLocale)}` : '';
+    return `${line.previousReading} → ${line.currentReading}${rateSuffix}`;
+  }
+  return line.lineType === 'BASE_RENT' ? `${cycleMonths} mo` : '—';
 }
 
 @Injectable()
@@ -386,6 +418,17 @@ export class FinanceService {
     return this.getFormattedCharge(chargeId);
   }
 
+  private assertChargeEditable(status: 'OPEN' | 'PAID' | 'VOID'): void {
+    if (status === 'PAID') {
+      throw new BadRequestException(
+        'Paid invoices are locked and read-only. Reverse the payment first to modify this invoice.',
+      );
+    }
+    if (status === 'VOID') {
+      throw new BadRequestException('Voided invoices cannot be modified.');
+    }
+  }
+
   async addChargeLineItem(
     chargeId: string,
     input: CreateChargeLineItemInput,
@@ -395,9 +438,7 @@ export class FinanceService {
     if (!existing) {
       throw new NotFoundException('Rent charge not found');
     }
-    if (existing.status === 'VOID') {
-      throw new BadRequestException('Cannot add line items to a voided charge');
-    }
+    this.assertChargeEditable(existing.status);
 
     if (
       input.previousReading !== undefined &&
@@ -446,6 +487,73 @@ export class FinanceService {
     return this.getFormattedCharge(chargeId);
   }
 
+  async updateChargeLineItem(
+    chargeId: string,
+    itemId: string,
+    input: UpdateChargeLineItemInput,
+    actorId: string,
+  ): Promise<RentChargeRecord> {
+    const lineItem = await this.prisma.chargeLineItem.findUnique({
+      where: { id: itemId },
+      include: { charge: true },
+    });
+    if (!lineItem || lineItem.chargeId !== chargeId) {
+      throw new NotFoundException('Charge line item not found');
+    }
+    this.assertChargeEditable(lineItem.charge.status);
+    if (lineItem.lineType === 'BASE_RENT') {
+      throw new BadRequestException('Base rent line item cannot be modified');
+    }
+
+    const amountCents = toCents(input.amount);
+    const nextNotes =
+      input.notes !== undefined
+        ? input.notes
+        : lineItem.leaseUtilityConfigId
+          ? null
+          : lineItem.notes;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.chargeLineItem.update({
+        where: { id: itemId },
+        data: {
+          label: input.label,
+          lineType: input.lineType,
+          amountCents,
+          notes: nextNotes,
+          // Detach as manual per-invoice override so future lease updates do not overwrite it
+          leaseUtilityConfigId: null,
+          quantity: null,
+          unitRateCents: null,
+          previousReading: null,
+          currentReading: null,
+        },
+      });
+
+      await this.recalculateChargeTotals(tx, chargeId);
+
+      await this.auditService.record(
+        {
+          action: 'CHARGE_LINE_UPDATE',
+          entityType: 'RentCharge',
+          entityId: chargeId,
+          performedByUserId: actorId,
+          metadata: {
+            lineItemId: itemId,
+            previousLabel: lineItem.label,
+            label: input.label,
+            lineType: input.lineType,
+            previousAmountCents: lineItem.amountCents,
+            amountCents,
+          },
+        },
+        tx,
+      );
+    });
+
+    return this.getFormattedCharge(chargeId);
+  }
+
   async removeChargeLineItem(
     chargeId: string,
     itemId: string,
@@ -458,9 +566,7 @@ export class FinanceService {
     if (!lineItem || lineItem.chargeId !== chargeId) {
       throw new NotFoundException('Charge line item not found');
     }
-    if (lineItem.charge.status === 'VOID') {
-      throw new BadRequestException('Cannot modify a voided charge');
-    }
+    this.assertChargeEditable(lineItem.charge.status);
     if (lineItem.lineType === 'BASE_RENT') {
       throw new BadRequestException('Base rent line item cannot be removed');
     }
@@ -1104,20 +1210,7 @@ export class FinanceService {
     const rowsHtml = lines
       .map((line, idx) => {
         const typeLabel = dict.invoice.lineTypes[line.lineType] ?? line.lineType;
-        const meterInfo =
-          line.quantity !== null && line.unitRateCents !== null
-            ? line.lineType === 'BASE_RENT' || line.notes?.includes('months')
-              ? `${line.quantity} mo × ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`
-              : `${line.quantity} m² × ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`
-            : line.previousReading !== null && line.currentReading !== null
-              ? `${line.previousReading} → ${line.currentReading}${
-                  line.unitRateCents !== null
-                    ? ` @ ${formatCents(line.unitRateCents, 'ETB', intlLocale)}`
-                    : ''
-                }`
-              : line.lineType === 'BASE_RENT'
-                ? `${charge.cycleMonths} mo`
-                : '—';
+        const meterInfo = formatChargeLineMeterInfo(line, charge.cycleMonths, intlLocale);
 
         const isBaseRentRow = line.lineType === 'BASE_RENT';
         const rowVatCents = isBaseRentRow && !vatAssigned ? charge.vatCents : 0;

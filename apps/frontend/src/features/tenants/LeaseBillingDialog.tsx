@@ -113,7 +113,7 @@ function LeaseBillingDialogContent({
         </Typography>
 
         <Alert severity="info" variant="outlined" sx={{ py: 0.75 }}>
-          {t('tenants:billing.vatHelper')}
+          {t('tenants:billing.recalcScopeNotice')}
         </Alert>
 
         <Paper variant="outlined" sx={{ p: 2 }}>

@@ -1227,7 +1227,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     expect(updatedFutureCharge.utilitiesTotalCents).toBe(870_000);
     expect(updatedFutureCharge.amountCents).toBe(4_260_000);
 
-    // Add and remove an extra cleaning fee line item; verify VAT stays strictly on Base Rent only
+    // Add, edit, and remove an extra cleaning fee line item; verify VAT stays strictly on Base Rent only
     const addedLineRes = await request(server)
       .post(`/finance/charges/${updatedFutureCharge.id}/line-items`)
       .set(API_HEADERS.appToken, appToken)
@@ -1243,6 +1243,69 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     expect(withExtraLine.vatCents).toBe(450_000);
     expect(withExtraLine.amountCents).toBe(4_280_000);
     const addedItemId = withExtraLine.lineItems.find((l) => l.label === 'Lobby Cleaning')!.id;
+    const baseRentItemId = withExtraLine.lineItems.find((l) => l.lineType === 'BASE_RENT')!.id;
+
+    // Editing BASE_RENT line item must be rejected with 400
+    await request(server)
+      .patch(`/finance/charges/${updatedFutureCharge.id}/line-items/${baseRentItemId}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        label: 'Hacked Base Rent',
+        lineType: 'UTILITY',
+        amount: 100,
+      })
+      .expect(400);
+
+    // Inline-editing a utility/service fee line updates totals cleanly while keeping VAT on Base Rent only
+    const updatedLineRes = await request(server)
+      .patch(`/finance/charges/${updatedFutureCharge.id}/line-items/${addedItemId}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        label: 'Deep Cleaning & Lobby Care',
+        lineType: 'UTILITY',
+        amount: 350,
+      })
+      .expect(200);
+    const withUpdatedLine = updatedLineRes.body as RentChargeRecord;
+    expect(withUpdatedLine.utilitiesTotalCents).toBe(905_000);
+    expect(withUpdatedLine.vatCents).toBe(450_000);
+    expect(withUpdatedLine.amountCents).toBe(4_295_000);
+
+    // Re-saving lease billing recalculates lease utilities while PRESERVING manual per-invoice lines
+    await request(server)
+      .put(`/leases/${officeLease.id}/billing`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        vatEnabled: true,
+        withholdingRatePercent: 2,
+        utilities: syncedLease.utilities.map((u) => ({
+          utilityTemplateId: u.utilityTemplateId ?? undefined,
+          name: u.name,
+          lineType: u.lineType,
+          billingMode: u.billingMode,
+          fixedAmount: u.fixedAmountCents / 100,
+          unitLabel: u.unitLabel ?? undefined,
+          unitRate: u.name === 'Electricity' ? 18 : u.unitRateCents / 100,
+          isEnabled: true,
+        })),
+      })
+      .expect(200);
+
+    const afterRecalcChargesRes = await request(server)
+      .get(`/finance/charges?leaseId=${officeLease.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const chargeAfterRecalc = (
+      afterRecalcChargesRes.body as PaginatedResult<RentChargeRecord>
+    ).items.find((c) => c.id === updatedFutureCharge.id)!;
+    expect(
+      chargeAfterRecalc.lineItems.some((l) => l.id === addedItemId && l.amountCents === 35_000),
+    ).toBe(true);
+    expect(chargeAfterRecalc.amountCents).toBe(4_295_000);
 
     const afterRemoveRes = await request(server)
       .delete(`/finance/charges/${updatedFutureCharge.id}/line-items/${addedItemId}`)
@@ -1438,7 +1501,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       })
       .expect(400);
 
-    await request(server)
+    const paidSoonRes = await request(server)
       .post('/finance/payments')
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
@@ -1449,6 +1512,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         paymentMethod: 'CASH',
       })
       .expect(201);
+    const paidSoonEntryId = (paidSoonRes.body as { id: string }).id;
 
     // Paying an already-PAID invoice must be rejected with 400
     await request(server)
@@ -1463,8 +1527,55 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       })
       .expect(400);
 
-    // Adding a line item to a PAID invoice marks it back to OPEN (Unpaid), and paying remaining balance settles it
-    const extraPaidLineRes = await request(server)
+    // PAID invoices are locked and read-only: adding, editing, or deleting line items returns 400
+    const paidChargeBeforeEditRes = await request(server)
+      .get(`/finance/charges/${soonReminder!.chargeId}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const paidChargeUtilLine = (paidChargeBeforeEditRes.body as RentChargeRecord).lineItems.find(
+      (l) => l.lineType !== 'BASE_RENT',
+    );
+    const anyPaidLineId =
+      paidChargeUtilLine?.id ?? (paidChargeBeforeEditRes.body as RentChargeRecord).lineItems[0]!.id;
+
+    await request(server)
+      .post(`/finance/charges/${soonReminder!.chargeId}/line-items`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        label: 'Extra Key Replacement',
+        lineType: 'SERVICE_FEE',
+        amount: 500,
+      })
+      .expect(400);
+
+    await request(server)
+      .patch(`/finance/charges/${soonReminder!.chargeId}/line-items/${anyPaidLineId}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        label: 'Attempted Edit',
+        lineType: 'UTILITY',
+        amount: 300,
+      })
+      .expect(400);
+
+    await request(server)
+      .delete(`/finance/charges/${soonReminder!.chargeId}/line-items/${anyPaidLineId}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(400);
+
+    // Reversing payment reopens the invoice so adjustments can be made, and future reversed-payment charges can recalculate
+    await request(server)
+      .post(`/finance/payments/${paidSoonEntryId}/reverse`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ reason: 'Reverse to add replacement key fee' })
+      .expect(200);
+
+    const extraOpenedLineRes = await request(server)
       .post(`/finance/charges/${soonReminder!.chargeId}/line-items`)
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${adminToken}`)
@@ -1474,9 +1585,12 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         amount: 500,
       })
       .expect(201);
-    expect((extraPaidLineRes.body as RentChargeRecord).status).toBe('OPEN');
-    expect((extraPaidLineRes.body as RentChargeRecord).outstandingCents).toBe(50_000);
+    expect((extraOpenedLineRes.body as RentChargeRecord).status).toBe('OPEN');
+    expect((extraOpenedLineRes.body as RentChargeRecord).outstandingCents).toBe(
+      soonReminder!.outstandingCents + 50_000,
+    );
 
+    // Re-pay the full revised invoice total to clear reminders
     await request(server)
       .post('/finance/payments')
       .set(API_HEADERS.appToken, appToken)
@@ -1484,7 +1598,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .send({
         leaseId: soonLease.id,
         chargeId: soonReminder!.chargeId,
-        amount: 500,
+        amount: (soonReminder!.outstandingCents + 50_000) / 100,
         paymentMethod: 'CASH',
       })
       .expect(201);

@@ -17,8 +17,10 @@ import { buildingsService } from '../../services/buildings.service.ts';
 import { financeService } from '../../services/finance.service.ts';
 import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
 import { useAppStore } from '../../stores/app-store.ts';
+import { BuildingUtilitiesCard } from '../buildings/BuildingUtilitiesCard.tsx';
 import { UtilityTemplateDialog } from '../buildings/UtilityTemplateDialog.tsx';
 import { LeaseFormDialog } from '../tenants/LeaseFormDialog.tsx';
+import { ChargeDetailsDrawer } from './ChargeDetailsDrawer.tsx';
 import { PaymentRemindersBell } from './PaymentRemindersBell.tsx';
 import { RecordPaymentDialog } from './RecordPaymentDialog.tsx';
 
@@ -731,6 +733,192 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
           reason: 'Paid at Bole branch',
         }),
       );
+    });
+  });
+
+  it('locks PAID invoices as read-only and supports inline editing + 1 mo display on OPEN invoices in ChargeDetailsDrawer', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const updateLineSpy = vi
+      .spyOn(financeService, 'updateChargeLineItem')
+      .mockResolvedValue({} as never);
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+
+    const baseLineItems = [
+      {
+        id: 'li-base',
+        chargeId: 'ch-test',
+        leaseUtilityConfigId: null,
+        lineType: 'BASE_RENT' as const,
+        label: 'Base Rent',
+        quantity: 1,
+        previousReading: null,
+        currentReading: null,
+        unitRateCents: 1_000_000,
+        amountCents: 1_000_000,
+        notes: '1 month',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      {
+        id: 'li-util',
+        chargeId: 'ch-test',
+        leaseUtilityConfigId: 'lu-1',
+        lineType: 'UTILITY' as const,
+        label: 'Water Utility',
+        quantity: 1,
+        previousReading: null,
+        currentReading: null,
+        unitRateCents: 50_000,
+        amountCents: 50_000,
+        notes: '1 month',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    ];
+
+    const paidCharge: RentChargeRecord = {
+      id: 'ch-test',
+      leaseId: 'l-1',
+      leaseNumber: 'LSE-2026-01',
+      roomNumber: '101',
+      buildingName: 'Bole Tower A',
+      tenantName: 'Selamawit Tekle',
+      tenantBrandName: null,
+      tenantTinNumber: null,
+      periodMonth: '2026-12',
+      periodStartDate: '2026-12-01T12:00:00.000Z',
+      periodEndDate: '2027-01-01T12:00:00.000Z',
+      cycleMonths: 1,
+      dueDate: '2026-12-05T12:00:00.000Z',
+      baseRentCents: 1_000_000,
+      utilitiesTotalCents: 50_000,
+      vatRateBps: 0,
+      vatCents: 0,
+      withholdingRateBps: 0,
+      withholdingCents: 0,
+      amountCents: 1_050_000,
+      paidCents: 1_050_000,
+      outstandingCents: 0,
+      status: 'PAID',
+      lineItems: baseLineItems,
+      notes: null,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+
+    const { rerender } = render(
+      <AppProviders queryClient={queryClient}>
+        <ChargeDetailsDrawer
+          open
+          charge={paidCharge}
+          canEdit
+          onClose={vi.fn()}
+          onChanged={onChanged}
+        />
+      </AppProviders>,
+    );
+
+    expect(screen.getByText(/Paid Invoice — Read-Only/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Add Utility \/ Service Fee Line/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Edit line item/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Remove line item/i })).not.toBeInTheDocument();
+
+    // Fixed 1-month utility displays '1 mo ×' rather than '1 m² ×'
+    const openCharge: RentChargeRecord = {
+      ...paidCharge,
+      status: 'OPEN',
+      paidCents: 0,
+      outstandingCents: 1_050_000,
+    };
+
+    rerender(
+      <AppProviders queryClient={queryClient}>
+        <ChargeDetailsDrawer
+          open
+          charge={openCharge}
+          canEdit
+          onClose={vi.fn()}
+          onChanged={onChanged}
+        />
+      </AppProviders>,
+    );
+
+    expect(screen.queryByText(/Paid Invoice — Read-Only/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Add Utility \/ Service Fee Line/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 mo × ETB 500\.00/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Edit line item/i }));
+    const descField = screen.getAllByLabelText(/Description/i)[0]!;
+    await user.clear(descField);
+    await user.type(descField, 'Updated Water');
+    const amountField = screen.getAllByLabelText(/Amount \(ETB\)/i)[0]!;
+    await user.clear(amountField);
+    await user.type(amountField, '650');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(updateLineSpy).toHaveBeenCalledWith('ch-test', 'li-util', {
+        label: 'Updated Water',
+        lineType: 'UTILITY',
+        amount: 650,
+      });
+      expect(onChanged).toHaveBeenCalled();
+    });
+  });
+
+  it('invalidates finance and leasing query caches after saving a building utility template in BuildingUtilitiesCard', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+    vi.spyOn(buildingsService, 'listUtilities').mockResolvedValue([]);
+    vi.spyOn(buildingsService, 'createUtility').mockResolvedValue({
+      id: 'u-1',
+      buildingId: 'b-1',
+      name: 'Generator',
+      lineType: 'UTILITY',
+      billingMode: 'FIXED',
+      defaultAmountCents: 50_000,
+      unitLabel: null,
+      unitRateCents: 0,
+      isActive: true,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const building: BuildingRecord = {
+      id: 'b-1',
+      name: 'Bole Tower A',
+      code: 'BLD-A',
+      address: 'Bole',
+      totalFloors: 5,
+      defaultVatEnabled: false,
+      defaultWithholdingRateBps: 0,
+      notes: null,
+      roomCount: 1,
+      occupiedRoomCount: 1,
+      vacantRoomCount: 0,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+
+    const user = userEvent.setup();
+    render(
+      <AppProviders queryClient={queryClient}>
+        <BuildingUtilitiesCard building={building} canManage />
+      </AppProviders>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Add Utility \/ Fee/i }));
+    await user.type(screen.getByLabelText(/Utility \/ Fee Name/i), 'Generator');
+    await user.click(
+      screen.getByRole('switch', { name: /Apply to existing active leases in this building/i }),
+    );
+    await user.click(screen.getByRole('button', { name: /Save Utility Template/i }));
+
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['finance-charges'] });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['finance-overview'] });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['leases'] });
     });
   });
 });

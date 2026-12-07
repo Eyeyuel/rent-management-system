@@ -1,6 +1,8 @@
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import {
   Alert,
@@ -29,7 +31,7 @@ import type {
   RentChargeRecord,
 } from '@rent/shared-types';
 import { formatDisplayDate, formatDualCalendarDate } from '@rent/shared-utils';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AppDrawer,
@@ -84,12 +86,23 @@ export function ChargeDetailsDrawer({
   const [newCategory, setNewCategory] =
     useState<Extract<ChargeLineType, 'UTILITY' | 'SERVICE_FEE'>>('UTILITY');
   const [newAmount, setNewAmount] = useState('');
+  const [editingLineId, setEditingLineId] = useState<string | null>(null);
+  const [editLabel, setEditLabel] = useState('');
+  const [editCategory, setEditCategory] =
+    useState<Extract<ChargeLineType, 'UTILITY' | 'SERVICE_FEE'>>('UTILITY');
+  const [editAmount, setEditAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [deleteLineTarget, setDeleteLineTarget] = useState<{
     id: string;
     label: string;
     amountCents: number;
   } | null>(null);
+
+  const chargeId = charge?.id ?? null;
+  useEffect(() => {
+    setEditingLineId(null);
+    setDeleteLineTarget(null);
+  }, [chargeId]);
 
   const isOpen = open ?? Boolean(charge);
 
@@ -137,8 +150,41 @@ export function ChargeDetailsDrawer({
     );
   }
 
-  const isMutable = canEdit && charge.status !== 'VOID';
+  const isMutable = canEdit && charge.status === 'OPEN';
   const canPay = Boolean(onPayCharge && charge.status === 'OPEN' && charge.outstandingCents > 0);
+
+  const handleStartEdit = (line: RentChargeRecord['lineItems'][number]) => {
+    setEditingLineId(line.id);
+    setEditLabel(line.label);
+    setEditCategory(line.lineType === 'SERVICE_FEE' ? 'SERVICE_FEE' : 'UTILITY');
+    setEditAmount(String(line.amountCents / 100));
+  };
+
+  const handleCancelEdit = () => {
+    setEditingLineId(null);
+  };
+
+  const handleSaveEdit = async (itemId: string) => {
+    const amountNum = Number(editAmount);
+    if (editLabel.trim().length < 2 || !Number.isFinite(amountNum) || amountNum <= 0) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await financeService.updateChargeLineItem(charge.id, itemId, {
+        label: editLabel.trim(),
+        lineType: editCategory,
+        amount: amountNum,
+      });
+      setEditingLineId(null);
+      showToast(t('finance:toasts.lineUpdated'), 'success');
+      await onChanged();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t('finance:toasts.lineError'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleAddLine = async () => {
     const amountNum = Number(newAmount);
@@ -347,60 +393,192 @@ export function ChargeDetailsDrawer({
           <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
             {t('finance:invoiceDrawer.lineItemsTitle')}
           </Typography>
+          {charge.status === 'PAID' ? (
+            <Alert
+              severity="info"
+              variant="outlined"
+              icon={<LockOutlinedIcon fontSize="small" />}
+              sx={{ mb: 1.5 }}
+            >
+              {t('finance:invoiceDrawer.paidReadOnlyNotice')}
+            </Alert>
+          ) : charge.status === 'VOID' ? (
+            <Alert severity="warning" variant="outlined" sx={{ mb: 1.5 }}>
+              {t('finance:invoiceDrawer.voidReadOnlyNotice')}
+            </Alert>
+          ) : null}
           <Table size="small">
             <TableBody>
-              {charge.lineItems.map((line) => (
-                <TableRow key={line.id}>
-                  <TableCell>
-                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                      {line.label}
-                    </Typography>
-                    {line.quantity !== null && line.unitRateCents !== null ? (
-                      <Typography variant="caption" color="text.secondary">
-                        {line.lineType === 'BASE_RENT' || line.notes?.includes('months')
-                          ? `${line.quantity} mo × ${formatMoney(line.unitRateCents)}`
-                          : `${line.quantity} m² × ${formatMoney(line.unitRateCents)}`}
-                      </Typography>
-                    ) : line.previousReading !== null && line.currentReading !== null ? (
-                      <Typography variant="caption" color="text.secondary">
-                        {line.previousReading} → {line.currentReading}
-                        {line.unitRateCents !== null ? ` @ ${formatMoney(line.unitRateCents)}` : ''}
-                      </Typography>
-                    ) : null}
-                  </TableCell>
-                  <TableCell>
-                    <Chip size="small" variant="outlined" label={line.lineType} />
-                  </TableCell>
-                  <TableCell
-                    align="right"
-                    sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500 }}
-                  >
-                    {formatMoney(line.amountCents)}
-                  </TableCell>
-                  {isMutable ? (
-                    <TableCell align="right" sx={{ width: 40 }}>
-                      {line.lineType !== 'BASE_RENT' ? (
-                        <Tooltip title={t('finance:invoiceDrawer.removeLineTooltip')}>
-                          <IconButton
-                            size="small"
-                            color="error"
-                            disabled={busy}
-                            onClick={() =>
-                              setDeleteLineTarget({
-                                id: line.id,
-                                label: line.label,
-                                amountCents: line.amountCents,
-                              })
-                            }
-                          >
-                            <DeleteOutlineOutlinedIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      ) : null}
-                    </TableCell>
-                  ) : null}
-                </TableRow>
-              ))}
+              {charge.lineItems.map((line) => {
+                const isEditingRow = isMutable && editingLineId === line.id;
+                const isMonthlyUnit =
+                  line.lineType === 'BASE_RENT' ||
+                  /\bmonths?\b/i.test(line.notes ?? '') ||
+                  (!line.notes && line.quantity === charge.cycleMonths);
+                const qtySubtitle =
+                  line.quantity !== null && line.unitRateCents !== null
+                    ? isMonthlyUnit
+                      ? `${line.quantity} mo × ${formatMoney(line.unitRateCents)}`
+                      : `${line.quantity} m² × ${formatMoney(line.unitRateCents)}${
+                          charge.cycleMonths > 1 ? ` × ${charge.cycleMonths} mo` : ''
+                        }`
+                    : line.previousReading !== null && line.currentReading !== null
+                      ? `${line.previousReading} → ${line.currentReading}${
+                          line.unitRateCents !== null ? ` @ ${formatMoney(line.unitRateCents)}` : ''
+                        }`
+                      : null;
+
+                return (
+                  <TableRow key={line.id}>
+                    {isEditingRow ? (
+                      <TableCell colSpan={4}>
+                        <Paper variant="outlined" sx={{ p: 1.25 }}>
+                          <Grid container spacing={1} sx={{ alignItems: 'center' }}>
+                            <Grid size={{ xs: 12, sm: 5 }}>
+                              <TextField
+                                fullWidth
+                                size="small"
+                                label={t('finance:invoiceDrawer.lineLabel')}
+                                value={editLabel}
+                                onChange={(e) => setEditLabel(e.target.value)}
+                              />
+                            </Grid>
+                            <Grid size={{ xs: 6, sm: 3 }}>
+                              <TextField
+                                select
+                                fullWidth
+                                size="small"
+                                label={t('finance:invoiceDrawer.lineCategory')}
+                                value={editCategory}
+                                onChange={(e) =>
+                                  setEditCategory(
+                                    e.target.value as Extract<
+                                      ChargeLineType,
+                                      'UTILITY' | 'SERVICE_FEE'
+                                    >,
+                                  )
+                                }
+                              >
+                                <MenuItem value="UTILITY">
+                                  {t('buildings:utilities.categories.UTILITY')}
+                                </MenuItem>
+                                <MenuItem value="SERVICE_FEE">
+                                  {t('buildings:utilities.categories.SERVICE_FEE')}
+                                </MenuItem>
+                              </TextField>
+                            </Grid>
+                            <Grid size={{ xs: 6, sm: 4 }}>
+                              <TextField
+                                fullWidth
+                                size="small"
+                                type="number"
+                                label={t('finance:invoiceDrawer.lineAmount')}
+                                value={editAmount}
+                                onChange={(e) => setEditAmount(e.target.value)}
+                                slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
+                              />
+                            </Grid>
+                            <Grid size={{ xs: 12 }}>
+                              <Stack
+                                direction="row"
+                                spacing={1}
+                                sx={{ justifyContent: 'flex-end' }}
+                              >
+                                <Button
+                                  size="small"
+                                  color="inherit"
+                                  disabled={busy}
+                                  onClick={handleCancelEdit}
+                                >
+                                  {t('common:actions.cancel')}
+                                </Button>
+                                <Button
+                                  size="small"
+                                  variant="contained"
+                                  disabled={
+                                    busy || editLabel.trim().length < 2 || !(Number(editAmount) > 0)
+                                  }
+                                  onClick={() => void handleSaveEdit(line.id)}
+                                >
+                                  {t('finance:invoiceDrawer.saveLineButton')}
+                                </Button>
+                              </Stack>
+                            </Grid>
+                          </Grid>
+                        </Paper>
+                      </TableCell>
+                    ) : (
+                      <>
+                        <TableCell>
+                          <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                            {line.label}
+                          </Typography>
+                          {qtySubtitle ? (
+                            <Typography variant="caption" color="text.secondary">
+                              {qtySubtitle}
+                            </Typography>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          <Chip size="small" variant="outlined" label={line.lineType} />
+                        </TableCell>
+                        <TableCell
+                          align="right"
+                          sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500 }}
+                        >
+                          {formatMoney(line.amountCents)}
+                        </TableCell>
+                        {isMutable ? (
+                          <TableCell align="right" sx={{ width: 84, whiteSpace: 'nowrap' }}>
+                            {line.lineType === 'BASE_RENT' ? (
+                              <Tooltip title={t('finance:invoiceDrawer.baseRentLockedTooltip')}>
+                                <LockOutlinedIcon
+                                  fontSize="small"
+                                  sx={{ color: 'text.disabled', verticalAlign: 'middle', mr: 0.5 }}
+                                />
+                              </Tooltip>
+                            ) : (
+                              <Stack
+                                direction="row"
+                                spacing={0.25}
+                                sx={{ justifyContent: 'flex-end' }}
+                              >
+                                <Tooltip title={t('finance:invoiceDrawer.editLineTooltip')}>
+                                  <IconButton
+                                    size="small"
+                                    aria-label={t('finance:invoiceDrawer.editLineTooltip')}
+                                    disabled={busy}
+                                    onClick={() => handleStartEdit(line)}
+                                  >
+                                    <EditOutlinedIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                                <Tooltip title={t('finance:invoiceDrawer.removeLineTooltip')}>
+                                  <IconButton
+                                    size="small"
+                                    color="error"
+                                    aria-label={t('finance:invoiceDrawer.removeLineTooltip')}
+                                    disabled={busy}
+                                    onClick={() =>
+                                      setDeleteLineTarget({
+                                        id: line.id,
+                                        label: line.label,
+                                        amountCents: line.amountCents,
+                                      })
+                                    }
+                                  >
+                                    <DeleteOutlineOutlinedIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              </Stack>
+                            )}
+                          </TableCell>
+                        ) : null}
+                      </>
+                    )}
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </Box>
