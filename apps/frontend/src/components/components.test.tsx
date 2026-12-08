@@ -227,4 +227,63 @@ describe('Shared Reusable UI & Form Primitives', () => {
       expect(onClose).toHaveBeenCalledTimes(2);
     });
   });
+
+  it('invokes DataTable onRowClick on cell clicks and Enter, while ignoring checkboxes and buttons', async () => {
+    interface Row {
+      id: string;
+      roomNumber: string;
+    }
+    const onRowClick = vi.fn();
+    const onRowAction = vi.fn();
+    const onSelectionChange = vi.fn();
+    const columns: Array<DataTableColumn<Row, unknown>> = [
+      { accessorKey: 'roomNumber', header: 'Room #' },
+      {
+        id: 'actions',
+        header: 'Actions',
+        cell: (i) => (
+          <button type="button" onClick={() => onRowAction(i.row.original.id)}>
+            Row Action
+          </button>
+        ),
+      },
+    ];
+    const rows: Row[] = [{ id: 'row-1', roomNumber: '301' }];
+    const user = userEvent.setup();
+
+    render(
+      <AppProviders queryClient={new QueryClient()}>
+        <DataTable
+          data={rows}
+          columns={columns}
+          selectable
+          getRowId={(r) => r.id}
+          selectedIds={new Set()}
+          onSelectionChange={onSelectionChange}
+          onRowClick={onRowClick}
+          getRowAriaLabel={(r) => `Inspect room ${r.roomNumber}`}
+        />
+      </AppProviders>,
+    );
+
+    // Interactive button click must not trigger onRowClick
+    await user.click(screen.getByRole('button', { name: 'Row Action' }));
+    expect(onRowAction).toHaveBeenCalledWith('row-1');
+    expect(onRowClick).not.toHaveBeenCalled();
+
+    // Checkbox click must not trigger onRowClick
+    await user.click(screen.getByRole('checkbox', { name: 'Select row' }));
+    expect(onSelectionChange).toHaveBeenCalledTimes(1);
+    expect(onRowClick).not.toHaveBeenCalled();
+
+    // Cell click triggers onRowClick
+    await user.click(screen.getByText('301'));
+    expect(onRowClick).toHaveBeenCalledWith({ id: 'row-1', roomNumber: '301' });
+
+    // Keyboard Enter on focused row triggers onRowClick
+    const tableRow = screen.getByLabelText('Inspect room 301');
+    tableRow.focus();
+    await user.keyboard('{Enter}');
+    expect(onRowClick).toHaveBeenCalledTimes(2);
+  });
 });

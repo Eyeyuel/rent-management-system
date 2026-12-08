@@ -16,6 +16,7 @@ import {
   NOTIFICATION_CHANNELS,
   PAYMENT_METHODS,
   PAYMENT_SORT_KEYS,
+  type PaymentMethod,
   ROOM_STATUSES,
   ROOM_TYPES,
   USER_ROLES,
@@ -277,33 +278,56 @@ export const leaseUtilityItemSchema = z.object({
   isEnabled: z.boolean().default(true),
 });
 
-export const createLeaseSchema = z.object({
-  roomId: z.string().trim().min(1, 'Room is required'),
-  tenantId: z.string().trim().min(1, 'Tenant is required'),
-  startDate: z.string().trim().min(4, 'Start date is required'),
-  endDate: z.string().trim().min(4, 'End date is required'),
-  monthlyRent: z.coerce.number().positive('Monthly rent must be positive').optional(),
-  deposit: z.coerce.number().min(0).default(0),
-  billingDay: z.coerce
-    .number()
-    .int()
-    .min(1, 'Billing day must be between 1 and 31')
-    .max(31, 'Billing day must be between 1 and 31')
-    .default(1),
-  paymentFrequencyMonths: z.coerce
-    .number()
-    .int()
-    .min(1, 'Payment cycle must be between 1 and 60 months')
-    .max(60, 'Payment cycle must be between 1 and 60 months')
-    .default(1),
-  vatEnabled: z.boolean().default(false),
-  withholdingRatePercent: z.coerce.number().min(0).max(50).default(0),
-  utilities: z.array(leaseUtilityItemSchema).optional(),
-  notes: z.string().trim().max(500).optional(),
-  markFirstInvoicePaid: z.boolean().default(false),
-  initialPaymentMethod: paymentMethodSchema.default('CASH'),
-  initialPaymentReference: z.string().trim().max(120).optional(),
-});
+export const createLeaseSchema = z
+  .object({
+    roomId: z.string().trim().min(1, 'Room is required'),
+    tenantId: z.string().trim().min(1, 'Tenant is required'),
+    startDate: z.string().trim().min(4, 'Start date is required'),
+    endDate: z.string().trim().min(4, 'End date is required'),
+    monthlyRent: z.coerce.number().positive('Monthly rent must be positive').optional(),
+    deposit: z.coerce.number().min(0).default(0),
+    billingDay: z.coerce
+      .number()
+      .int()
+      .min(1, 'Billing day must be between 1 and 31')
+      .max(31, 'Billing day must be between 1 and 31')
+      .default(1),
+    paymentFrequencyMonths: z.coerce
+      .number()
+      .int()
+      .min(1, 'Payment cycle must be between 1 and 60 months')
+      .max(60, 'Payment cycle must be between 1 and 60 months')
+      .default(1),
+    vatEnabled: z.boolean().default(false),
+    withholdingRatePercent: z.coerce.number().min(0).max(50).default(0),
+    utilities: z.array(leaseUtilityItemSchema).optional(),
+    notes: z.string().trim().max(500).optional(),
+    markFirstInvoicePaid: z.boolean().default(false),
+    initialPaymentMethod: paymentMethodSchema.default('CASH'),
+    initialBankName: optionalNullableString(120),
+    initialChequeNumber: optionalNullableString(80),
+    initialPaymentReference: optionalNullableString(120),
+    initialDepositDate: optionalNullableString(40),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.markFirstInvoicePaid) return;
+    validatePaymentSettlementFields(
+      {
+        paymentMethod: data.initialPaymentMethod,
+        bankName: data.initialBankName,
+        chequeNumber: data.initialChequeNumber,
+        referenceNumber: data.initialPaymentReference,
+        depositDate: data.initialDepositDate,
+      },
+      ctx,
+      {
+        bankName: 'initialBankName',
+        chequeNumber: 'initialChequeNumber',
+        referenceNumber: 'initialPaymentReference',
+        depositDate: 'initialDepositDate',
+      },
+    );
+  });
 
 export const updateLeaseBillingSchema = z.object({
   vatEnabled: z.boolean(),
@@ -365,30 +389,135 @@ export const upcomingRemindersQuerySchema = z.object({
   days: z.coerce.number().int().min(1).max(30).default(10),
 });
 
-export const recordPaymentSchema = z.object({
-  leaseId: z.string().trim().min(1, 'Lease is required'),
-  chargeId: z.string().trim().min(1, 'Invoice is required'),
-  amount: z.coerce.number().positive('Payment amount must be greater than 0'),
-  paymentMethod: paymentMethodSchema.default('CASH'),
-  bankName: optionalNullableString(120),
-  chequeNumber: optionalNullableString(80),
-  referenceNumber: optionalNullableString(100),
-  paidAt: z.string().trim().optional(),
-  depositDate: optionalNullableString(40),
-  reason: optionalNullableString(300),
-});
+function validatePaymentSettlementFields(
+  values: {
+    paymentMethod: PaymentMethod;
+    bankName?: string | null;
+    chequeNumber?: string | null;
+    referenceNumber?: string | null;
+    depositDate?: string | null;
+  },
+  ctx: z.RefinementCtx,
+  paths: {
+    bankName: string;
+    chequeNumber: string;
+    referenceNumber: string;
+    depositDate: string;
+  },
+): void {
+  const hasText = (v: string | null | undefined) => Boolean(v && v.trim().length > 0);
+  if (values.paymentMethod === 'BANK_TRANSFER') {
+    if (!hasText(values.bankName)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [paths.bankName],
+        message: 'Bank name is required',
+      });
+    }
+    if (!hasText(values.referenceNumber)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [paths.referenceNumber],
+        message: 'Payment reference is required',
+      });
+    }
+  } else if (values.paymentMethod === 'CHECK') {
+    if (!hasText(values.bankName)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [paths.bankName],
+        message: 'Bank name is required',
+      });
+    }
+    if (!hasText(values.chequeNumber)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [paths.chequeNumber],
+        message: 'Cheque number is required',
+      });
+    }
+    if (!hasText(values.referenceNumber)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [paths.referenceNumber],
+        message: 'Payment reference is required',
+      });
+    }
+    if (!hasText(values.depositDate)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [paths.depositDate],
+        message: 'Deposit date is required',
+      });
+    }
+  } else if (values.paymentMethod === 'MOBILE_MONEY') {
+    if (!hasText(values.referenceNumber)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [paths.referenceNumber],
+        message: 'Transaction reference is required',
+      });
+    }
+    if (!hasText(values.bankName)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [paths.bankName],
+        message: 'Provider or bank name is required',
+      });
+    }
+  } else if (values.paymentMethod === 'CASH') {
+    if (!hasText(values.referenceNumber)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [paths.referenceNumber],
+        message: 'Payment reference is required',
+      });
+    }
+  }
+}
 
-export const recordDepositSchema = z.object({
-  leaseId: z.string().trim().min(1, 'Lease is required'),
-  amount: z.coerce.number().positive('Deposit amount must be greater than 0'),
-  paymentMethod: paymentMethodSchema.default('BANK_TRANSFER'),
-  bankName: optionalNullableString(120),
-  chequeNumber: optionalNullableString(80),
-  referenceNumber: optionalNullableString(100),
-  paidAt: z.string().trim().optional(),
-  depositDate: optionalNullableString(40),
-  reason: optionalNullableString(240),
-});
+export const recordPaymentSchema = z
+  .object({
+    leaseId: z.string().trim().min(1, 'Lease is required'),
+    chargeId: z.string().trim().min(1, 'Invoice is required'),
+    amount: z.coerce.number().positive('Payment amount must be greater than 0'),
+    paymentMethod: paymentMethodSchema.default('CASH'),
+    bankName: optionalNullableString(120),
+    chequeNumber: optionalNullableString(80),
+    referenceNumber: optionalNullableString(100),
+    paidAt: z.string().trim().min(4, 'Paid date is required'),
+    depositDate: optionalNullableString(40),
+    reason: optionalNullableString(300),
+  })
+  .superRefine((data, ctx) =>
+    validatePaymentSettlementFields(data, ctx, {
+      bankName: 'bankName',
+      chequeNumber: 'chequeNumber',
+      referenceNumber: 'referenceNumber',
+      depositDate: 'depositDate',
+    }),
+  );
+
+export const recordDepositSchema = z
+  .object({
+    leaseId: z.string().trim().min(1, 'Lease is required'),
+    amount: z.coerce.number().positive('Deposit amount must be greater than 0'),
+    paymentMethod: paymentMethodSchema.default('BANK_TRANSFER'),
+    bankName: optionalNullableString(120),
+    chequeNumber: optionalNullableString(80),
+    referenceNumber: optionalNullableString(100),
+    paidAt: z.string().trim().min(4, 'Paid date is required'),
+    depositDate: optionalNullableString(40),
+    reason: optionalNullableString(240),
+  })
+  .superRefine((data, ctx) =>
+    validatePaymentSettlementFields(data, ctx, {
+      bankName: 'bankName',
+      chequeNumber: 'chequeNumber',
+      referenceNumber: 'referenceNumber',
+      depositDate: 'depositDate',
+    }),
+  );
 
 export const reversePaymentSchema = z.object({
   reason: z.string().trim().min(3, 'Reversal reason is required').max(300),
@@ -437,6 +566,7 @@ export const chargesQuerySchema = paginationQuerySchema.extend({
 
 export const paymentsQuerySchema = paginationQuerySchema.extend({
   leaseId: z.string().trim().optional(),
+  chargeId: z.string().trim().optional(),
   entryType: z.enum(LEDGER_ENTRY_TYPES).optional(),
   paymentMethod: paymentMethodSchema.optional(),
   dateFrom: z.string().trim().optional(),

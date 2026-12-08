@@ -148,11 +148,16 @@ export const financeService = {
     return apiRequest<PdfTemplatePayload>(`/finance/charges/${chargeId}/invoice-html${qs}`);
   },
 
+  getPayment(id: string): Promise<PaymentEntryRecord> {
+    return apiRequest<PaymentEntryRecord>(`/finance/payments/${id}`);
+  },
+
   listPayments(
     params: {
       page?: number;
       pageSize?: number;
       leaseId?: string;
+      chargeId?: string;
       buildingId?: string;
       search?: string;
       entryType?: LedgerEntryType;
@@ -166,6 +171,7 @@ export const financeService = {
     if (params.page) query.set('page', String(params.page));
     if (params.pageSize) query.set('pageSize', String(params.pageSize));
     if (params.leaseId) query.set('leaseId', params.leaseId);
+    if (params.chargeId) query.set('chargeId', params.chargeId);
     if (params.buildingId) query.set('buildingId', params.buildingId);
     if (params.search) query.set('search', params.search);
     if (params.entryType) query.set('entryType', params.entryType);

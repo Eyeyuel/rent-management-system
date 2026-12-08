@@ -798,4 +798,113 @@ describe('Ethiopian Calendar Utilities & Tenant Onboarding Workflows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
     expect(onManageLitigation).toHaveBeenCalledTimes(1);
   });
+
+  it('filters Tenant options by selected room building and clears mismatched tenant in LeaseFormDialog', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(buildingsService, 'listUtilities').mockResolvedValue([]);
+
+    const vacantRooms: RoomRecord[] = [
+      {
+        id: 'r-a1',
+        buildingId: 'b-a',
+        buildingName: 'Building A',
+        buildingCode: 'BLD-A',
+        roomNumber: '101',
+        floor: 1,
+        roomType: 'Shop',
+        sizeSqm: 25,
+        monthlyRateCents: 1_000_000,
+        status: 'VACANT',
+        notes: null,
+        activeTenantName: null,
+        createdAt: '2026-12-01T10:00:00.000Z',
+        updatedAt: '2026-12-01T10:00:00.000Z',
+      },
+      {
+        id: 'r-b1',
+        buildingId: 'b-b',
+        buildingName: 'Building B',
+        buildingCode: 'BLD-B',
+        roomNumber: '201',
+        floor: 2,
+        roomType: 'Office',
+        sizeSqm: 30,
+        monthlyRateCents: 1_200_000,
+        status: 'VACANT',
+        notes: null,
+        activeTenantName: null,
+        createdAt: '2026-12-01T10:00:00.000Z',
+        updatedAt: '2026-12-01T10:00:00.000Z',
+      },
+    ];
+
+    const tenants: TenantRecord[] = [
+      {
+        id: 't-a',
+        buildingId: 'b-a',
+        buildingName: 'Building A',
+        fullName: 'Alpha Tenant',
+        amharicName: null,
+        brandName: null,
+        tinNumber: null,
+        contactPerson: null,
+        phone: '+251911111111',
+        secondaryPhone: null,
+        email: null,
+        idNumber: null,
+        emergencyContact: null,
+        notes: null,
+        isActive: false,
+        activeLeaseCount: 0,
+        documentCount: 0,
+        createdAt: '2026-12-01T10:00:00.000Z',
+        updatedAt: '2026-12-01T10:00:00.000Z',
+      },
+      {
+        id: 't-b',
+        buildingId: 'b-b',
+        buildingName: 'Building B',
+        fullName: 'Beta Tenant',
+        amharicName: null,
+        brandName: null,
+        tinNumber: null,
+        contactPerson: null,
+        phone: '+251922222222',
+        secondaryPhone: null,
+        email: null,
+        idNumber: null,
+        emergencyContact: null,
+        notes: null,
+        isActive: true,
+        activeLeaseCount: 0,
+        documentCount: 0,
+        createdAt: '2026-12-01T10:00:00.000Z',
+        updatedAt: '2026-12-01T10:00:00.000Z',
+      },
+    ];
+
+    render(
+      <AppProviders
+        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <LeaseFormDialog
+          open
+          vacantRooms={vacantRooms}
+          tenants={tenants}
+          onClose={vi.fn()}
+          onSaved={vi.fn().mockResolvedValue(undefined)}
+        />
+      </AppProviders>,
+    );
+
+    const roomCombobox = screen.getByRole('combobox', { name: /Vacant Room/i }) as HTMLInputElement;
+    const tenantCombobox = screen.getByRole('combobox', { name: /Tenant/i }) as HTMLInputElement;
+
+    await user.click(roomCombobox);
+    await user.click(await screen.findByText(/BLD-A · #101/i));
+
+    await user.click(tenantCombobox);
+    expect(await screen.findByText('Alpha Tenant')).toBeInTheDocument();
+    expect(screen.queryByText('Beta Tenant')).not.toBeInTheDocument();
+  });
 });

@@ -173,7 +173,7 @@ export const tenantsEn = {
     moveInPaidHelper:
       'Optional: immediately record full collection for Invoice #1 on lease activation.',
     initialPaymentMethodLabel: 'Initial Payment Method',
-    initialPaymentRefLabel: 'Reference / Receipt # (optional)',
+    initialPaymentRefLabel: 'Reference / Receipt #',
     enableVat15: 'Enable 15% VAT on Base Rent',
     withholdingPercent: 'Withholding Tax (%)',
     taxMathNote: 'VAT (15%) and Withholding apply strictly to Base Monthly Rent only.',
@@ -241,6 +241,7 @@ export const tenantsEn = {
   },
   drawer: {
     backToInvoice: 'Back to Invoice',
+    backToLease: 'Back to Lease',
     loadingTitle: 'Loading Lease Details...',
     loadError: 'Unable to load lease details.',
     title: 'Lease {{leaseNumber}} — Details & History',
@@ -262,6 +263,8 @@ export const tenantsEn = {
     depositBadge: 'Deposit: {{amount}}',
     invoiceScheduleTitle: 'Invoice Schedule ({{count}})',
     noInvoicesYet: 'No invoices scheduled for this lease.',
+    paymentHistoryTitle: 'Payment & Deposit History ({{count}})',
+    noPaymentsYet: 'No payments or deposits recorded for this lease yet.',
     scheduledTag: 'Scheduled',
     dueTodayTag: 'Due Today',
     overdueTag: 'Overdue',

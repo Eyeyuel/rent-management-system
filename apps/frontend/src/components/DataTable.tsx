@@ -68,9 +68,27 @@ interface DataTableProps<TData extends object> {
   getRowId?: (row: TData) => string;
   selectedIds?: ReadonlySet<string>;
   onSelectionChange?: (next: Set<string>) => void;
+  onRowClick?: (row: TData) => void;
+  getRowAriaLabel?: (row: TData) => string;
 }
 
 const SKELETON_ROW_KEYS = ['sk-1', 'sk-2', 'sk-3', 'sk-4', 'sk-5', 'sk-6'] as const;
+const INTERACTIVE_CLICK_SELECTOR =
+  'a, button, input, select, textarea, label, [role="button"], [role="link"], [role="checkbox"], [role="menuitem"], [data-row-click="ignore"]';
+
+function isInteractiveClickTarget(
+  target: EventTarget | null,
+  currentTarget: EventTarget | null,
+): boolean {
+  if (typeof Element !== 'undefined' && target instanceof Element) {
+    const interactive = target.closest(INTERACTIVE_CLICK_SELECTOR);
+    if (interactive && interactive !== currentTarget) {
+      return true;
+    }
+  }
+  const selection = typeof window !== 'undefined' ? window.getSelection()?.toString() : '';
+  return Boolean(selection && selection.trim().length > 0);
+}
 
 export function DataTable<TData extends object>({
   data,
@@ -97,6 +115,8 @@ export function DataTable<TData extends object>({
   getRowId,
   selectedIds,
   onSelectionChange,
+  onRowClick,
+  getRowAriaLabel,
 }: DataTableProps<TData>) {
   const { t } = useTranslation('common');
   const [globalFilter, setGlobalFilter] = useState('');
@@ -374,10 +394,51 @@ export function DataTable<TData extends object>({
                 rows.map((row) => {
                   const rowId = showSelection && getRowId ? getRowId(row.original) : null;
                   const isRowSelected = rowId !== null && Boolean(selectedIds?.has(rowId));
+                  const isClickable = Boolean(onRowClick);
                   return (
-                    <TableRow key={row.id} hover selected={isRowSelected}>
+                    <TableRow
+                      key={row.id}
+                      hover
+                      selected={isRowSelected}
+                      tabIndex={isClickable ? 0 : undefined}
+                      aria-label={
+                        isClickable && getRowAriaLabel ? getRowAriaLabel(row.original) : undefined
+                      }
+                      onClick={
+                        onRowClick
+                          ? (event) => {
+                              if (isInteractiveClickTarget(event.target, event.currentTarget))
+                                return;
+                              onRowClick(row.original);
+                            }
+                          : undefined
+                      }
+                      onKeyDown={
+                        onRowClick
+                          ? (event) => {
+                              if (event.target !== event.currentTarget) return;
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                onRowClick(row.original);
+                              }
+                            }
+                          : undefined
+                      }
+                      sx={
+                        isClickable
+                          ? {
+                              cursor: 'pointer',
+                              '&:focus-visible': {
+                                outline: '2px solid',
+                                outlineColor: 'primary.main',
+                                outlineOffset: -2,
+                              },
+                            }
+                          : undefined
+                      }
+                    >
                       {showSelection && rowId !== null ? (
-                        <TableCell padding="checkbox">
+                        <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>
                           <Checkbox
                             size="small"
                             checked={isRowSelected}

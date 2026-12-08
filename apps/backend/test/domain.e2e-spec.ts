@@ -537,6 +537,127 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       })
       .expect(409);
 
+    // Non-deleted inactive tenant (e.g. legacy historical tenant) can sign a new lease and is auto-reactivated;
+    // deleted/archived tenants remain blocked with 404 Tenant not found.
+    const returningBuildingRes = await request(server)
+      .post('/buildings')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Returning Tenant Annex',
+        code: 'RTA-01',
+        address: 'Bole, Addis Ababa',
+        totalFloors: 2,
+      })
+      .expect(201);
+    const returningBuilding = returningBuildingRes.body as BuildingRecord;
+
+    const secondRoomRes = await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: returningBuilding.id,
+        roomNumber: '102',
+        floor: 1,
+        roomType: 'Office',
+        monthlyRate: 12000,
+      })
+      .expect(201);
+    const secondRoom = secondRoomRes.body as RoomRecord;
+
+    const returningTenantRes = await request(server)
+      .post('/tenants')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        buildingId: returningBuilding.id,
+        fullName: 'Returning Inactive Tenant',
+        tinNumber: 'TIN-990011',
+        phone: '+251911776655',
+      })
+      .expect(201);
+    const returningTenant = returningTenantRes.body as TenantRecord;
+
+    await request(server)
+      .patch(`/tenants/${returningTenant.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: false })
+      .expect(200);
+
+    const returningLeaseRes = await request(server)
+      .post('/leases')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        roomId: secondRoom.id,
+        tenantId: returningTenant.id,
+        startDate: '2026-01-01',
+        endDate: '2026-06-30',
+        monthlyRent: 12000,
+        deposit: 0,
+        billingDay: 1,
+      })
+      .expect(201);
+    expect((returningLeaseRes.body as LeaseRecord).status).toBe('ACTIVE');
+
+    const tenantsAfterReactivation = await request(server)
+      .get(`/tenants?buildingId=${returningBuilding.id}&search=Returning`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    expect(
+      (tenantsAfterReactivation.body as PaginatedResult<TenantRecord>).items.find(
+        (t) => t.id === returningTenant.id,
+      )?.isActive,
+    ).toBe(true);
+
+    const archivedTenantRes = await request(server)
+      .post('/tenants')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        buildingId: returningBuilding.id,
+        fullName: 'Archived Blocked Tenant',
+        tinNumber: 'TIN-990022',
+        phone: '+251911776644',
+      })
+      .expect(201);
+    const archivedTenant = archivedTenantRes.body as TenantRecord;
+
+    await request(server)
+      .delete(`/tenants/${archivedTenant.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    const thirdRoomRes = await request(server)
+      .post('/rooms')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        buildingId: returningBuilding.id,
+        roomNumber: '103',
+        floor: 1,
+        roomType: 'Office',
+        monthlyRate: 12000,
+      })
+      .expect(201);
+
+    await request(server)
+      .post('/leases')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        roomId: (thirdRoomRes.body as RoomRecord).id,
+        tenantId: archivedTenant.id,
+        startDate: '2026-01-01',
+        endDate: '2026-06-30',
+        monthlyRent: 12000,
+      })
+      .expect(404);
+
     const renewRes = await request(server)
       .post(`/leases/${lease.id}/renew`)
       .set(API_HEADERS.appToken, appToken)
@@ -631,12 +752,52 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${staffToken}`)
       .expect(200);
-    expect((singleChargeRes.body as RentChargeRecord).id).toBe(charge.id);
-    expect((singleChargeRes.body as RentChargeRecord).tenantTinNumber).toBe('TIN-778899');
-    expect((singleChargeRes.body as RentChargeRecord).lineItems.length).toBeGreaterThanOrEqual(1);
+    const singleChargeBody = singleChargeRes.body as RentChargeRecord;
+    expect(singleChargeBody.id).toBe(charge.id);
+    expect(singleChargeBody.tenantTinNumber).toBe('TIN-778899');
+    expect(singleChargeBody.lineItems.length).toBeGreaterThanOrEqual(1);
+    expect(singleChargeBody.payments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: payment.id,
+          entryNumber: payment.entryNumber,
+          bankName: 'Commercial Bank of Ethiopia',
+          referenceNumber: 'CBE-9921',
+          isReversed: false,
+        }),
+      ]),
+    );
+
+    const paymentDetailRes = await request(server)
+      .get(`/finance/payments/${payment.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    const paymentDetail = paymentDetailRes.body as PaymentEntryRecord;
+    expect(paymentDetail.id).toBe(payment.id);
+    expect(paymentDetail.entryNumber).toBe(payment.entryNumber);
+    expect(paymentDetail.tenantPhone).toBeTruthy();
+    expect(paymentDetail.isReversed).toBe(false);
+    expect(paymentDetail.reversalEntryId).toBeNull();
+    expect(paymentDetail.reversalEntryNumber).toBeNull();
+
+    const byChargeRes = await request(server)
+      .get(`/finance/payments?chargeId=${charge.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(200);
+    expect(
+      (byChargeRes.body as PaginatedResult<PaymentEntryRecord>).items.map((p) => p.id),
+    ).toContain(payment.id);
 
     await request(server)
       .get('/finance/charges/non-existent-charge-id')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(404);
+
+    await request(server)
+      .get('/finance/payments/non-existent-payment-id')
       .set(API_HEADERS.appToken, appToken)
       .set('Authorization', `Bearer ${staffToken}`)
       .expect(404);
@@ -663,6 +824,48 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     const receiptAmHtml = (receiptAmRes.body as PdfTemplatePayload).html;
     expect(receiptAmHtml).toContain('የኪራይ አስተዳደር ስርዓት');
     expect(receiptAmHtml).toContain('የባንክ ዝውውር');
+
+    // Paid Invoice HTML includes full payment & settlement details (EN/AM/TI) and Paid-Invoice filename
+    const [paidInvEnRes, paidInvAmRes, paidInvTiRes, paidBatchInvRes] = await Promise.all([
+      request(server)
+        .get(`/finance/charges/${charge.id}/invoice-html`)
+        .set(API_HEADERS.appToken, appToken)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .expect(200),
+      request(server)
+        .get(`/finance/charges/${charge.id}/invoice-html?lang=am`)
+        .set(API_HEADERS.appToken, appToken)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .expect(200),
+      request(server)
+        .get(`/finance/charges/${charge.id}/invoice-html?lang=ti`)
+        .set(API_HEADERS.appToken, appToken)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .expect(200),
+      request(server)
+        .post('/finance/charges/batch-invoice-html')
+        .set(API_HEADERS.appToken, appToken)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({ chargeIds: [charge.id] })
+        .expect(200),
+    ]);
+    const paidInvEn = paidInvEnRes.body as PdfTemplatePayload;
+    expect(paidInvEn.defaultFileName).toMatch(/^Paid-Invoice_/);
+    expect(paidInvEn.html).toContain('RENT &amp; UTILITY STATEMENT (PAID)');
+    expect(paidInvEn.html).toContain('Payment &amp; Settlement Details');
+    expect(paidInvEn.html).toContain(payment.entryNumber);
+    expect(paidInvEn.html).toContain('Commercial Bank of Ethiopia');
+    expect(paidInvEn.html).toContain('CBE-9921');
+    expect(paidInvEn.html).toContain('2026-10-03');
+    expect(paidInvEn.html).toContain('Paid via CBE Bole branch');
+    expect((paidInvAmRes.body as PdfTemplatePayload).html).toContain('የክፍያ እና ማጠናቀቂያ ዝርዝሮች');
+    expect((paidInvAmRes.body as PdfTemplatePayload).html).toContain('CBE-9921');
+    expect((paidInvTiRes.body as PdfTemplatePayload).html).toContain('ዝርዝር ክፍሊትን መፈጸምታን');
+    expect((paidInvTiRes.body as PdfTemplatePayload).html).toContain('CBE-9921');
+    expect((paidBatchInvRes.body as PdfTemplatePayload).html).toContain(payment.entryNumber);
+    expect((paidBatchInvRes.body as PdfTemplatePayload).html).toContain(
+      'Commercial Bank of Ethiopia',
+    );
 
     // Staff forbidden from reversing posted payment
     await request(server)
@@ -700,7 +903,91 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     ).items.find((c) => c.id === charge.id);
     expect(reversedCharge?.status).toBe('OPEN');
 
-    // Reject invalid depositDate and verify CHECK settlement persistence + search
+    const reversedPaymentDetailRes = await request(server)
+      .get(`/finance/payments/${payment.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .expect(200);
+    const reversedPaymentDetail = reversedPaymentDetailRes.body as PaymentEntryRecord;
+    expect(reversedPaymentDetail.isReversed).toBe(true);
+    expect(reversedPaymentDetail.reversalEntryId).toBe(reversal.id);
+    expect(reversedPaymentDetail.reversalEntryNumber).toBe(reversal.entryNumber);
+
+    const chargeWithReversalRes = await request(server)
+      .get(`/finance/charges/${charge.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .expect(200);
+    expect((chargeWithReversalRes.body as RentChargeRecord).payments?.map((p) => p.id)).toEqual(
+      expect.arrayContaining([payment.id, reversal.id]),
+    );
+
+    // Reject missing/incomplete method-specific fields and invalid depositDate; verify CHECK settlement persistence + search
+    await request(server)
+      .post('/finance/payments')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        leaseId: lease.id,
+        chargeId: charge.id,
+        amount: 25000,
+        paymentMethod: 'BANK_TRANSFER',
+        paidAt: '2026-10-04',
+      })
+      .expect(400);
+
+    await request(server)
+      .post('/finance/payments')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        leaseId: lease.id,
+        chargeId: charge.id,
+        amount: 25000,
+        paymentMethod: 'CHECK',
+        bankName: 'Abyssinia Bank',
+        paidAt: '2026-10-04',
+      })
+      .expect(400);
+
+    await request(server)
+      .post('/finance/payments')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        leaseId: lease.id,
+        chargeId: charge.id,
+        amount: 25000,
+        paymentMethod: 'MOBILE_MONEY',
+        paidAt: '2026-10-04',
+      })
+      .expect(400);
+
+    await request(server)
+      .post('/finance/payments')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        leaseId: lease.id,
+        chargeId: charge.id,
+        amount: 25000,
+        paymentMethod: 'CASH',
+      })
+      .expect(400);
+
+    await request(server)
+      .post('/finance/payments')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        leaseId: lease.id,
+        chargeId: charge.id,
+        amount: 25000,
+        paymentMethod: 'CASH',
+        paidAt: '2026-10-04',
+      })
+      .expect(400);
+
     await request(server)
       .post('/finance/payments')
       .set(API_HEADERS.appToken, appToken)
@@ -712,6 +999,36 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         paymentMethod: 'CHECK',
         bankName: 'Abyssinia Bank',
         chequeNumber: 'CHQ-77881',
+        paidAt: '2026-10-04',
+        depositDate: '2026-10-05',
+      })
+      .expect(400);
+
+    await request(server)
+      .post('/finance/deposits')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        leaseId: lease.id,
+        amount: 10000,
+        paymentMethod: 'BANK_TRANSFER',
+        paidAt: '2026-10-04',
+      })
+      .expect(400);
+
+    await request(server)
+      .post('/finance/payments')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        leaseId: lease.id,
+        chargeId: charge.id,
+        amount: 25000,
+        paymentMethod: 'CHECK',
+        bankName: 'Abyssinia Bank',
+        chequeNumber: 'CHQ-77881',
+        referenceNumber: 'CHK-REF-77881',
+        paidAt: '2026-10-04',
         depositDate: 'not-a-valid-date',
       })
       .expect(400);
@@ -727,6 +1044,8 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         paymentMethod: 'CHECK',
         bankName: 'Abyssinia Bank',
         chequeNumber: 'CHQ-77881',
+        referenceNumber: 'CHK-REF-77881',
+        paidAt: '2026-10-04',
         depositDate: '2026-10-05',
       })
       .expect(201);
@@ -1418,6 +1737,24 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         .expect(201),
     ]);
 
+    // Move-in paid with BANK_TRANSFER requires initialBankName and initialPaymentReference
+    await request(server)
+      .post('/leases')
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        roomId: (soonRoomRes.body as RoomRecord).id,
+        tenantId: (soonTenantRes.body as TenantRecord).id,
+        startDate: soonStartDate.toISOString().slice(0, 10),
+        endDate: soonEndDate.toISOString().slice(0, 10),
+        deposit: 8000,
+        billingDay: soonDate.getUTCDate(),
+        paymentFrequencyMonths: 1,
+        markFirstInvoicePaid: true,
+        initialPaymentMethod: 'BANK_TRANSFER',
+      })
+      .expect(400);
+
     // Lease 1 started 1 month ago with billingDay = today + 3 days & markFirstInvoicePaid: true
     // -> Invoice #1 is already PAID; Invoice #2 is due in 3 days (shows immediately in 10-day reminders)
     const soonLeaseRes = await request(server)
@@ -1434,11 +1771,25 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         paymentFrequencyMonths: 1,
         markFirstInvoicePaid: true,
         initialPaymentMethod: 'BANK_TRANSFER',
+        initialBankName: 'Commercial Bank of Ethiopia',
         initialPaymentReference: 'MOVE-IN-001',
       })
       .expect(201);
     const soonLease = soonLeaseRes.body as LeaseRecord;
     expect(soonLease.totalPaidCents).toBeGreaterThan(0);
+
+    const soonMoveInPaymentsRes = await request(server)
+      .get(`/finance/payments?leaseId=${soonLease.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect((soonMoveInPaymentsRes.body as PaginatedResult<PaymentEntryRecord>).items[0]).toEqual(
+      expect.objectContaining({
+        paymentMethod: 'BANK_TRANSFER',
+        bankName: 'Commercial Bank of Ethiopia',
+        referenceNumber: 'MOVE-IN-001',
+      }),
+    );
 
     // Lease 2 next due date is in 15 days -> outside 10-day window
     const farLeaseRes = await request(server)
@@ -1501,6 +1852,8 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         chargeId: soonReminder!.chargeId,
         amount: Math.max(1, soonReminder!.outstandingCents / 200),
         paymentMethod: 'CASH',
+        referenceNumber: 'CASH-PARTIAL-01',
+        paidAt: '2026-12-01',
       })
       .expect(400);
 
@@ -1513,6 +1866,8 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         chargeId: soonReminder!.chargeId,
         amount: soonReminder!.outstandingCents / 100,
         paymentMethod: 'CASH',
+        referenceNumber: 'CASH-SOON-01',
+        paidAt: '2026-12-01',
       })
       .expect(201);
     const paidSoonEntryId = (paidSoonRes.body as { id: string }).id;
@@ -1527,6 +1882,8 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         chargeId: soonReminder!.chargeId,
         amount: soonReminder!.outstandingCents / 100,
         paymentMethod: 'CASH',
+        referenceNumber: 'CASH-DUP-01',
+        paidAt: '2026-12-01',
       })
       .expect(400);
 
@@ -1603,6 +1960,8 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
         chargeId: soonReminder!.chargeId,
         amount: (soonReminder!.outstandingCents + 50_000) / 100,
         paymentMethod: 'CASH',
+        referenceNumber: 'CASH-SOON-02',
+        paidAt: '2026-12-01',
       })
       .expect(201);
 
@@ -1642,6 +2001,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     const invoicePayload = invoiceRes.body as PdfTemplatePayload;
     expect(invoicePayload.defaultFileName).toMatch(/^Rent-Notice_.*_2027-01_en\.pdf$/);
     expect(invoicePayload.html).toContain('RENT PAYMENT NOTICE');
+    expect(invoicePayload.html).not.toContain('Payment &amp; Settlement Details');
     expect(invoicePayload.html).toContain('Dear ');
     expect(invoicePayload.html).toContain('5 to 10 days');
     expect(invoicePayload.html).toContain('Sub-Total');

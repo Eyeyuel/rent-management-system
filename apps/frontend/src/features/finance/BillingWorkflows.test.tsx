@@ -23,6 +23,7 @@ import { BuildingUtilitiesCard } from '../buildings/BuildingUtilitiesCard.tsx';
 import { UtilityTemplateDialog } from '../buildings/UtilityTemplateDialog.tsx';
 import { LeaseFormDialog } from '../tenants/LeaseFormDialog.tsx';
 import { ChargeDetailsDrawer } from './ChargeDetailsDrawer.tsx';
+import { PaymentDetailsDrawer } from './PaymentDetailsDrawer.tsx';
 import { PaymentRemindersBell } from './PaymentRemindersBell.tsx';
 import { RecordPaymentDialog } from './RecordPaymentDialog.tsx';
 
@@ -158,6 +159,18 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
     expect(screen.getByText(/Term Total:.*82,800\.00/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('switch', { name: /Mark 1st invoice as paid now/i }));
+
+    // Switching move-in payment method to Bank Transfer enforces required Bank + Reference fields
+    await user.click(screen.getByLabelText(/Initial Payment Method/i));
+    await user.click(await screen.findByRole('option', { name: 'Bank Transfer' }));
+    await user.click(screen.getByRole('button', { name: 'Create Lease' }));
+    expect(await screen.findByText('Bank name is required')).toBeInTheDocument();
+    expect(screen.getByText('Payment reference is required')).toBeInTheDocument();
+    expect(createLeaseSpy).not.toHaveBeenCalled();
+
+    const moveInBankInput = screen.getByLabelText(/^Bank\s*\*?$/i);
+    await user.type(moveInBankInput, 'Awash Bank');
+    await user.type(screen.getByLabelText(/Bank \/ Credit Reference #/i), 'FT-INIT-01');
     await user.click(screen.getByRole('button', { name: 'Create Lease' }));
 
     await waitFor(() => {
@@ -167,7 +180,9 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
           tenantId: 't-1',
           paymentFrequencyMonths: 3,
           markFirstInvoicePaid: true,
-          initialPaymentMethod: 'CASH',
+          initialPaymentMethod: 'BANK_TRANSFER',
+          initialBankName: 'Awash Bank',
+          initialPaymentReference: 'FT-INIT-01',
         }),
       );
     });
@@ -293,11 +308,7 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
       .mockImplementation(async () => currentCharge);
     const getInvoiceHtmlSpy = vi.spyOn(financeService, 'getInvoiceHtml').mockResolvedValue({
       html: '<html><body>Invoice</body></html>',
-      defaultFileName: 'invoice-LSE-2026-101.pdf',
-    });
-    const getReceiptHtmlSpy = vi.spyOn(financeService, 'getReceiptHtml').mockResolvedValue({
-      html: '<html><body>Receipt</body></html>',
-      defaultFileName: 'receipt-RCPT-2026-0001.pdf',
+      defaultFileName: 'Paid-Invoice_Selamawit-Tekle_Rm305_2026-12_ti.pdf',
     });
     const createdReceipt: PaymentEntryRecord = {
       id: 'pay-1',
@@ -477,6 +488,7 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
     expect(screen.getByText('VAT (15%)')).toBeInTheDocument();
     expect(screen.getByTestId('location-probe').getAttribute('data-pathname')).toBe('/');
 
+    await user.type(screen.getByLabelText(/Payment Reference \/ Receipt #/i), 'CASH-001');
     await user.click(screen.getByRole('button', { name: /Post Payment/i }));
     await waitFor(() => {
       expect(recordPaymentSpy).toHaveBeenCalledTimes(1);
@@ -487,16 +499,9 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
 
     expect(await screen.findByText(/Payment Confirmed — RCPT-2026-0001/i)).toBeInTheDocument();
     expect(await screen.findByText(/^Paid$/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Print Receipt PDF/i })).not.toBeInTheDocument();
 
-    // 3b. Print Receipt PDF opens 3-language menu and overrides PDF language cleanly
-    await user.click(await screen.findByRole('button', { name: /Print Receipt PDF/i }));
-    expect(await screen.findByText(/Choose PDF Language/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('menuitem', { name: /አማርኛ/i }));
-    await waitFor(() => {
-      expect(getReceiptHtmlSpy).toHaveBeenCalledWith('pay-1', 'am');
-    });
-
-    // 3c. Print Invoice PDF opens 3-language menu and passes Tigrinya when chosen
+    // 3b. Unified Print Invoice PDF opens 3-language menu and passes Tigrinya when chosen
     await user.click(await screen.findByRole('button', { name: /Print Invoice PDF/i }));
     expect(await screen.findByText(/Choose PDF Language/i)).toBeInTheDocument();
     await user.click(screen.getByRole('menuitem', { name: /ትግርኛ/i }));
@@ -699,21 +704,41 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
     expect(screen.getByText('Withholding (-2%)')).toBeInTheDocument();
     expect(screen.getByText(/Full invoice payment only/i)).toBeInTheDocument();
 
-    // Cash mode initially: Bank and Cheque fields are hidden
-    expect(screen.queryByLabelText(/^Bank$/i)).not.toBeInTheDocument();
+    // Cash mode initially: Bank and Cheque fields are hidden; Reference is required
+    expect(screen.queryByLabelText(/^Bank\s*\*?$/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Cheque Number/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Post Payment/i }));
+    expect(await screen.findByText('Payment reference is required')).toBeInTheDocument();
+    expect(recordSpy).not.toHaveBeenCalled();
 
-    // Switch to Check -> Cheque Number + Bank + Deposit Date appear
+    // Switch to Check -> Cheque Number + Bank + Reference + Deposit Date appear (all required)
     await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(screen.getByLabelText(/^Bank$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Bank\s*\*?$/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Cheque Number/i)).toBeInTheDocument();
     expect(screen.getByText(/Date of Deposit/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Post Payment/i }));
+    expect(await screen.findByText('Bank name is required')).toBeInTheDocument();
+    expect(screen.getByText('Cheque number is required')).toBeInTheDocument();
+    expect(screen.getByText('Payment reference is required')).toBeInTheDocument();
+    expect(recordSpy).not.toHaveBeenCalled();
 
-    // Switch to Bank Transfer -> Cheque Number and Date of Deposit hide, Credit Reference stays
+    // Switch to Mobile Money -> Transaction Reference and Provider/Bank are required
+    await user.click(screen.getByRole('button', { name: 'Mobile Money' }));
+    await user.click(screen.getByRole('button', { name: /Post Payment/i }));
+    expect(await screen.findByText('Transaction reference is required')).toBeInTheDocument();
+    expect(screen.getByText('Provider or bank name is required')).toBeInTheDocument();
+    expect(recordSpy).not.toHaveBeenCalled();
+
+    // Switch to Bank Transfer -> Cheque Number and Date of Deposit hide, Bank + Credit Reference required
     await user.click(screen.getByRole('button', { name: 'Bank Transfer' }));
     expect(screen.queryByLabelText(/Cheque Number/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Date of Deposit/i)).not.toBeInTheDocument();
-    const bankInput = screen.getByLabelText(/^Bank$/i);
+    await user.click(screen.getByRole('button', { name: /Post Payment/i }));
+    expect(await screen.findByText('Bank name is required')).toBeInTheDocument();
+    expect(screen.getByText('Payment reference is required')).toBeInTheDocument();
+    expect(recordSpy).not.toHaveBeenCalled();
+
+    const bankInput = screen.getByLabelText(/^Bank\s*\*?$/i);
     await user.click(bankInput);
     await user.type(bankInput, 'Abyssinia');
     await user.click(await screen.findByRole('option', { name: 'Bank of Abyssinia' }));
@@ -1106,5 +1131,328 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
     } finally {
       window.desktopApi = prevDesktopApi;
     }
+  });
+
+  it('displays persistent settlement details and prior activity on paid ChargeDetailsDrawer and full details in PaymentDetailsDrawer', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onInspectPayment = vi.fn();
+    const onReversePayment = vi.fn();
+    const onViewInvoice = vi.fn();
+    const onViewLease = vi.fn();
+    const user = userEvent.setup();
+
+    const activePayment: PaymentEntryRecord = {
+      id: 'pay-active',
+      entryNumber: 'PAY-2026-0091',
+      entryType: 'PAYMENT',
+      leaseId: 'l-1',
+      leaseNumber: 'LSE-2026-01',
+      roomNumber: '101',
+      buildingName: 'Bole Tower A',
+      tenantName: 'Selamawit Tekle',
+      tenantBrandName: 'Selamawit Imports PLC',
+      tenantTinNumber: 'TIN-001122',
+      tenantPhone: '+251911223344',
+      chargeId: 'ch-paid-detail',
+      chargePeriodMonth: '2026-12',
+      relatedEntryId: null,
+      relatedEntryNumber: null,
+      amountCents: 1_050_000,
+      paymentMethod: 'BANK_TRANSFER',
+      bankName: 'Commercial Bank of Ethiopia',
+      chequeNumber: null,
+      referenceNumber: 'FT-88990011',
+      paidAt: '2026-12-03T10:00:00.000Z',
+      depositDate: '2026-12-03T10:00:00.000Z',
+      reason: 'Settled in full at Bole branch',
+      recordedByUsername: 'admin',
+      isReversed: false,
+      reversalEntryId: null,
+      reversalEntryNumber: null,
+      createdAt: '2026-12-03T10:05:00.000Z',
+    };
+
+    const reversedPayment: PaymentEntryRecord = {
+      ...activePayment,
+      id: 'pay-old',
+      entryNumber: 'PAY-2026-0080',
+      isReversed: true,
+      reversalEntryId: 'rev-1',
+      reversalEntryNumber: 'REV-2026-0012',
+      reason: 'Wrong bank selected',
+    };
+
+    const paidCharge: RentChargeRecord = {
+      id: 'ch-paid-detail',
+      leaseId: 'l-1',
+      leaseNumber: 'LSE-2026-01',
+      roomNumber: '101',
+      buildingName: 'Bole Tower A',
+      tenantName: 'Selamawit Tekle',
+      tenantBrandName: 'Selamawit Imports PLC',
+      tenantTinNumber: 'TIN-001122',
+      periodMonth: '2026-12',
+      periodStartDate: '2026-12-01T12:00:00.000Z',
+      periodEndDate: '2027-01-01T12:00:00.000Z',
+      cycleMonths: 1,
+      dueDate: '2026-12-05T12:00:00.000Z',
+      baseRentCents: 1_000_000,
+      utilitiesTotalCents: 50_000,
+      vatRateBps: 0,
+      vatCents: 0,
+      withholdingRateBps: 0,
+      withholdingCents: 0,
+      amountCents: 1_050_000,
+      paidCents: 1_050_000,
+      outstandingCents: 0,
+      status: 'PAID',
+      lineItems: [],
+      payments: [activePayment, reversedPayment],
+      notes: null,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+
+    const { rerender } = render(
+      <AppProviders queryClient={queryClient}>
+        <ChargeDetailsDrawer
+          open
+          charge={paidCharge}
+          canEdit
+          onClose={vi.fn()}
+          onChanged={vi.fn().mockResolvedValue(undefined)}
+          onInspectPayment={onInspectPayment}
+          onReversePayment={onReversePayment}
+        />
+      </AppProviders>,
+    );
+
+    expect(screen.getByText('Payment & Settlement Details')).toBeInTheDocument();
+    expect(screen.getByText('PAY-2026-0091')).toBeInTheDocument();
+    expect(screen.getByText('Commercial Bank of Ethiopia')).toBeInTheDocument();
+    expect(screen.getByText('FT-88990011')).toBeInTheDocument();
+    expect(screen.getByText('Settled in full at Bole branch')).toBeInTheDocument();
+    expect(screen.getByText('Prior Payment Activity')).toBeInTheDocument();
+    expect(screen.getByText('PAY-2026-0080')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Print Receipt PDF/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Print Invoice PDF/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'View Full Details' }));
+    expect(onInspectPayment).toHaveBeenCalledWith('pay-active');
+
+    await user.click(screen.getByRole('button', { name: 'Reverse Payment' }));
+    expect(onReversePayment).toHaveBeenCalledWith(activePayment);
+
+    const invoiceHtmlSpy = vi.spyOn(financeService, 'getInvoiceHtml').mockResolvedValue({
+      html: '<html><body>Paid Invoice</body></html>',
+      defaultFileName: 'Paid-Invoice.pdf',
+    });
+
+    rerender(
+      <AppProviders queryClient={queryClient}>
+        <PaymentDetailsDrawer
+          open
+          payment={reversedPayment}
+          canReverse
+          onClose={vi.fn()}
+          onViewInvoice={onViewInvoice}
+          onViewLease={onViewLease}
+          onSelectPayment={onInspectPayment}
+        />
+      </AppProviders>,
+    );
+
+    expect(screen.getByText('Payment Details — PAY-2026-0080')).toBeInTheDocument();
+    expect(screen.getByText('Reversed by entry REV-2026-0012.')).toBeInTheDocument();
+    expect(screen.getByText('+251911223344')).toBeInTheDocument();
+    expect(screen.queryByText('Date of Deposit')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Print Receipt PDF/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Print Invoice PDF/i }));
+    await user.click(await screen.findByRole('menuitem', { name: /አማርኛ/i }));
+    await waitFor(() => {
+      expect(invoiceHtmlSpy).toHaveBeenCalledWith('ch-paid-detail', 'am');
+    });
+
+    await user.click(screen.getByRole('button', { name: 'View Reversal' }));
+    expect(onInspectPayment).toHaveBeenCalledWith('rev-1');
+
+    await user.click(screen.getByRole('button', { name: 'View Invoice' }));
+    expect(onViewInvoice).toHaveBeenCalledWith('ch-paid-detail');
+
+    await user.click(screen.getByRole('button', { name: 'View Lease' }));
+    expect(onViewLease).toHaveBeenCalledWith('l-1');
+
+    // Non-invoice deposits do not display Print Invoice PDF or Print Receipt PDF
+    rerender(
+      <AppProviders queryClient={queryClient}>
+        <PaymentDetailsDrawer
+          open
+          payment={{
+            ...activePayment,
+            id: 'dep-1',
+            entryNumber: 'DEP-2026-0001',
+            entryType: 'DEPOSIT',
+            chargeId: null,
+            chargePeriodMonth: null,
+          }}
+          canReverse
+          onClose={vi.fn()}
+        />
+      </AppProviders>,
+    );
+    expect(screen.queryByRole('button', { name: /Print/i })).not.toBeInTheDocument();
+  });
+
+  it('opens invoice and payment drawers on whole-row clicks in FinancePage without rendering the invoice eye button', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    useAppStore.getState().setAuthSession('tok', {
+      id: 'u1',
+      username: 'admin',
+      fullName: 'Admin',
+      role: 'ADMIN',
+      isActive: true,
+    });
+
+    const paidCharge: RentChargeRecord = {
+      id: 'ch-row-click',
+      leaseId: 'l-1',
+      leaseNumber: 'LSE-2026-999',
+      roomNumber: '402',
+      buildingName: 'Kirkos Annex',
+      tenantName: 'Hanna Tesfaye',
+      tenantBrandName: null,
+      tenantTinNumber: null,
+      periodMonth: '2026-12',
+      periodStartDate: '2026-12-01T12:00:00.000Z',
+      periodEndDate: '2027-01-01T12:00:00.000Z',
+      cycleMonths: 1,
+      dueDate: '2026-12-05T12:00:00.000Z',
+      baseRentCents: 900_000,
+      utilitiesTotalCents: 0,
+      vatRateBps: 0,
+      vatCents: 0,
+      withholdingRateBps: 0,
+      withholdingCents: 0,
+      amountCents: 900_000,
+      paidCents: 900_000,
+      outstandingCents: 0,
+      status: 'PAID',
+      lineItems: [],
+      notes: null,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+
+    const paymentRow: PaymentEntryRecord = {
+      id: 'pay-row-click',
+      entryNumber: 'PAY-2026-0777',
+      entryType: 'PAYMENT',
+      leaseId: 'l-1',
+      leaseNumber: 'LSE-2026-999',
+      roomNumber: '402',
+      buildingName: 'Kirkos Annex',
+      tenantName: 'Hanna Tesfaye',
+      tenantBrandName: null,
+      tenantTinNumber: null,
+      tenantPhone: '+251922334455',
+      chargeId: 'ch-row-click',
+      chargePeriodMonth: '2026-12',
+      relatedEntryId: null,
+      relatedEntryNumber: null,
+      amountCents: 900_000,
+      paymentMethod: 'BANK_TRANSFER',
+      bankName: 'Dashen Bank',
+      chequeNumber: null,
+      referenceNumber: 'FT-777888',
+      paidAt: '2026-12-04T10:00:00.000Z',
+      depositDate: null,
+      reason: 'Monthly rent via Dashen',
+      recordedByUsername: 'admin',
+      isReversed: false,
+      reversalEntryId: null,
+      reversalEntryNumber: null,
+      createdAt: '2026-12-04T10:00:00.000Z',
+    };
+
+    vi.spyOn(financeService, 'getOverview').mockResolvedValue({
+      totalBilledCents: 900_000,
+      totalCollectedCents: 900_000,
+      totalOutstandingCents: 0,
+      totalExpensesCents: 0,
+      netOperatingCents: 900_000,
+      openChargeCount: 0,
+      scheduledFutureCents: 0,
+      scheduledChargeCount: 0,
+    });
+    vi.spyOn(financeService, 'listCharges').mockResolvedValue({
+      items: [paidCharge],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      counts: { all: 1, overdue: 0, dueToday: 0, dueSoon: 0, upcoming: 0, paid: 1, void: 0 },
+      summary: { totalBilledCents: 900_000, totalPaidCents: 900_000, totalOutstandingCents: 0 },
+    });
+    const getChargeSpy = vi
+      .spyOn(financeService, 'getCharge')
+      .mockResolvedValue({ ...paidCharge, payments: [paymentRow] });
+    vi.spyOn(financeService, 'listPayments').mockResolvedValue({
+      items: [paymentRow],
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      summary: { totalNetAmountCents: 900_000, paymentCount: 1, depositCount: 0, reversalCount: 0 },
+    });
+    const getPaymentSpy = vi.spyOn(financeService, 'getPayment').mockResolvedValue(paymentRow);
+    vi.spyOn(financeService, 'listExpenses').mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 25,
+    });
+    vi.spyOn(financeService, 'listUpcomingReminders').mockResolvedValue([]);
+    vi.spyOn(tenantsLeasesService, 'listLeases').mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 200,
+    });
+    vi.spyOn(buildingsService, 'listBuildings').mockResolvedValue([]);
+
+    const user = userEvent.setup();
+    render(
+      <AppProviders queryClient={queryClient}>
+        <FinancePage />
+      </AppProviders>,
+    );
+
+    expect(await screen.findByText('Hanna Tesfaye')).toBeInTheDocument();
+    expect(screen.queryByTestId('VisibilityOutlinedIcon')).not.toBeInTheDocument();
+
+    await user.click(screen.getByText('Hanna Tesfaye'));
+    await waitFor(() => {
+      expect(getChargeSpy).toHaveBeenCalledWith('ch-row-click');
+    });
+    expect(await screen.findByText('Invoice Details — 2026-12')).toBeInTheDocument();
+    expect(await screen.findByText('Payment & Settlement Details')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Close panel/i }));
+
+    await user.click(await screen.findByRole('tab', { name: /Ledger Entries/i }));
+    expect(await screen.findByText('PAY-2026-0777')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Print Paid Statement \(PDF\)/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Print PDF Receipt/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Print Paid Statement \(PDF\)/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Print PDF Receipt/i })).not.toBeInTheDocument();
+    await user.click(screen.getByText('PAY-2026-0777'));
+    await waitFor(() => {
+      expect(getPaymentSpy).toHaveBeenCalledWith('pay-row-click');
+    });
+    expect(await screen.findByText('Payment Details — PAY-2026-0777')).toBeInTheDocument();
+    expect(screen.getByText('FT-777888')).toBeInTheDocument();
   });
 });

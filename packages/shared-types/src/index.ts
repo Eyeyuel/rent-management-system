@@ -375,6 +375,7 @@ export interface RentChargeRecord {
   outstandingCents: number;
   status: ChargeStatus;
   lineItems: ChargeLineItemRecord[];
+  payments?: PaymentEntryRecord[];
   notes: string | null;
   createdAt: string;
 }
@@ -405,6 +406,8 @@ export interface PaymentEntryRecord {
   reason: string | null;
   recordedByUsername: string | null;
   isReversed: boolean;
+  reversalEntryId?: string | null;
+  reversalEntryNumber?: string | null;
   createdAt: string;
 }
 

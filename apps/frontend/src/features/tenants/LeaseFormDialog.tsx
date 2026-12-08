@@ -54,6 +54,7 @@ import { buildingsService } from '../../services/buildings.service.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 import { tenantsLeasesService } from '../../services/tenants-leases.service.ts';
 import { useAppStore } from '../../stores/app-store.ts';
+import { BankAutocompleteField } from '../finance/BankAutocompleteField.tsx';
 import {
   LeaseUtilitiesEditor,
   type LeaseUtilityDraft,
@@ -116,7 +117,7 @@ function LeaseFormDialogContent({
   onClose,
   onSaved,
 }: Omit<LeaseFormDialogProps, 'open'>) {
-  const { t, i18n } = useTranslation(['tenants', 'common']);
+  const { t, i18n } = useTranslation(['tenants', 'finance', 'common']);
   const language = useAppStore((s) => s.language);
   const dualLocale: AppLanguage =
     i18n.language === 'am' || i18n.language === 'ti' ? i18n.language : 'en';
@@ -139,6 +140,7 @@ function LeaseFormDialogContent({
     control,
     handleSubmit,
     setValue,
+    clearErrors,
     formState: { isSubmitting },
   } = useZodForm<CreateLeaseInput, LeaseFormInput>(createLeaseSchema, {
     defaultValues: {
@@ -155,11 +157,15 @@ function LeaseFormDialogContent({
       notes: '',
       markFirstInvoicePaid: false,
       initialPaymentMethod: 'CASH',
+      initialBankName: '',
+      initialChequeNumber: '',
       initialPaymentReference: '',
+      initialDepositDate: '',
     },
   });
 
   const selectedRoomId = useWatch({ control, name: 'roomId' });
+  const selectedTenantId = useWatch({ control, name: 'tenantId' });
   const watchedStartDate = useWatch({ control, name: 'startDate' });
   const watchedEndDate = useWatch({ control, name: 'endDate' });
   const watchedBillingDay = useWatch({ control, name: 'billingDay' });
@@ -167,9 +173,23 @@ function LeaseFormDialogContent({
   const watchedVatEnabled = useWatch({ control, name: 'vatEnabled' });
   const watchedWithholding = useWatch({ control, name: 'withholdingRatePercent' });
   const watchedMarkFirstPaid = useWatch({ control, name: 'markFirstInvoicePaid' });
+  const watchedInitialMethod = useWatch({ control, name: 'initialPaymentMethod' }) ?? 'CASH';
+  const watchedInitialDepositDate = useWatch({ control, name: 'initialDepositDate' });
 
   const selectedRoom = vacantRooms.find((r) => r.id === selectedRoomId) ?? null;
+  const selectedTenant = mergedTenants.find((item) => item.id === selectedTenantId) ?? null;
   const selectedBuildingId = selectedRoom?.buildingId ?? '';
+
+  const availableRooms = useMemo(() => {
+    const scopeBuildingId = selectedTenant?.buildingId ?? initialTenant?.buildingId ?? null;
+    if (!scopeBuildingId) return vacantRooms;
+    return vacantRooms.filter((r) => r.buildingId === scopeBuildingId);
+  }, [initialTenant?.buildingId, selectedTenant?.buildingId, vacantRooms]);
+
+  const availableTenants = useMemo(() => {
+    if (!selectedRoom?.buildingId) return mergedTenants;
+    return mergedTenants.filter((item) => item.buildingId === selectedRoom.buildingId);
+  }, [mergedTenants, selectedRoom?.buildingId]);
 
   const utilitiesQuery = useQuery({
     queryKey: queryKeys.buildingUtilities(selectedBuildingId),
@@ -287,13 +307,30 @@ function LeaseFormDialogContent({
   const onSubmit = async (values: CreateLeaseInput) => {
     try {
       const resolvedRoom = vacantRooms.find((r) => r.id === values.roomId);
+      const initialMethod = values.initialPaymentMethod ?? 'CASH';
+      const supportsInitialBank =
+        initialMethod === 'BANK_TRANSFER' ||
+        initialMethod === 'CHECK' ||
+        initialMethod === 'MOBILE_MONEY';
       await tenantsLeasesService.createLease({
         ...values,
         monthlyRent: resolvedRoom ? resolvedRoom.monthlyRateCents / 100 : values.monthlyRent,
         utilities: utilitiesQuery.isSuccess ? utilityDraftsToPayloads(activeUtilities) : undefined,
+        initialBankName:
+          values.markFirstInvoicePaid && supportsInitialBank
+            ? values.initialBankName?.trim() || undefined
+            : undefined,
+        initialChequeNumber:
+          values.markFirstInvoicePaid && initialMethod === 'CHECK'
+            ? values.initialChequeNumber?.trim() || undefined
+            : undefined,
         initialPaymentReference: values.markFirstInvoicePaid
           ? values.initialPaymentReference?.trim() || undefined
           : undefined,
+        initialDepositDate:
+          values.markFirstInvoicePaid && initialMethod === 'CHECK'
+            ? values.initialDepositDate?.trim() || undefined
+            : undefined,
       });
       showToast(t('tenants:toasts.leaseCreated'), 'success');
       setCustomUtilityMap({});
@@ -334,7 +371,7 @@ function LeaseFormDialogContent({
             label={t('tenants:form.vacantRoom')}
             placeholder={t('tenants:form.searchRoomPlaceholder')}
             noOptionsText={t('tenants:form.noVacantRoomsMatch')}
-            options={vacantRooms}
+            options={availableRooms}
             getOptionValue={(room) => room.id}
             getOptionLabel={formatRoomOptionLabel}
             getOptionSearchText={(room) =>
@@ -378,6 +415,9 @@ function LeaseFormDialogContent({
                 const bld = buildings.find((b) => b.id === room.buildingId);
                 setValue('vatEnabled', bld?.defaultVatEnabled ?? false);
                 setValue('withholdingRatePercent', bld ? bld.defaultWithholdingRateBps / 100 : 0);
+                if (selectedTenant && selectedTenant.buildingId !== room.buildingId) {
+                  setValue('tenantId', '');
+                }
               } else {
                 setValue('monthlyRent', undefined);
                 setValue('vatEnabled', false);
@@ -393,7 +433,16 @@ function LeaseFormDialogContent({
             label={t('tenants:form.tenant')}
             placeholder={t('tenants:form.searchTenantPlaceholder')}
             noOptionsText={t('tenants:form.noTenantsMatch')}
-            options={mergedTenants}
+            options={availableTenants}
+            onValueChange={(id) => {
+              const nextTenant = mergedTenants.find((item) => item.id === id);
+              if (nextTenant && selectedRoom && selectedRoom.buildingId !== nextTenant.buildingId) {
+                setValue('roomId', '');
+                setValue('monthlyRent', undefined);
+                setValue('vatEnabled', false);
+                setValue('withholdingRatePercent', 0);
+              }
+            }}
             getOptionValue={(item) => item.id}
             getOptionLabel={(item) =>
               item.brandName
@@ -797,7 +846,22 @@ function LeaseFormDialogContent({
                       control={
                         <Switch
                           checked={Boolean(field.value)}
-                          onChange={(_, checked) => field.onChange(checked)}
+                          onChange={(_, checked) => {
+                            field.onChange(checked);
+                            if (!checked) {
+                              clearErrors([
+                                'initialBankName',
+                                'initialChequeNumber',
+                                'initialPaymentReference',
+                                'initialDepositDate',
+                              ]);
+                            } else if (
+                              watchedInitialMethod === 'CHECK' &&
+                              !watchedInitialDepositDate
+                            ) {
+                              setValue('initialDepositDate', watchedStartDate || start);
+                            }
+                          }}
                         />
                       }
                       label={t('tenants:form.moveInPaidSwitch', {
@@ -811,25 +875,113 @@ function LeaseFormDialogContent({
                 )}
               />
               {watchedMarkFirstPaid ? (
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                    gap: 2,
-                  }}
-                >
+                <Stack spacing={2}>
                   <FormSelectField
                     name="initialPaymentMethod"
                     control={control}
                     label={t('tenants:form.initialPaymentMethodLabel')}
                     options={methodOptions}
+                    onValueChange={(nextMethod) => {
+                      clearErrors([
+                        'initialBankName',
+                        'initialChequeNumber',
+                        'initialPaymentReference',
+                        'initialDepositDate',
+                      ]);
+                      if (nextMethod === 'CHECK' && !watchedInitialDepositDate) {
+                        setValue('initialDepositDate', watchedStartDate || start);
+                      }
+                    }}
                   />
-                  <FormTextField
-                    name="initialPaymentReference"
-                    control={control}
-                    label={t('tenants:form.initialPaymentRefLabel')}
-                  />
-                </Box>
+                  {watchedInitialMethod === 'BANK_TRANSFER' ? (
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                        gap: 2,
+                      }}
+                    >
+                      <BankAutocompleteField
+                        name="initialBankName"
+                        control={control}
+                        label={t('finance:form.bankName')}
+                        placeholder={t('finance:form.bankPlaceholder')}
+                        required
+                      />
+                      <FormTextField
+                        name="initialPaymentReference"
+                        control={control}
+                        label={t('finance:form.creditTransferRef')}
+                        required
+                      />
+                    </Box>
+                  ) : watchedInitialMethod === 'CHECK' ? (
+                    <Stack spacing={2}>
+                      <BankAutocompleteField
+                        name="initialBankName"
+                        control={control}
+                        label={t('finance:form.bankName')}
+                        placeholder={t('finance:form.bankPlaceholder')}
+                        required
+                      />
+                      <Box
+                        sx={{
+                          display: 'grid',
+                          gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                          gap: 2,
+                        }}
+                      >
+                        <FormTextField
+                          name="initialChequeNumber"
+                          control={control}
+                          label={t('finance:form.chequeNumber')}
+                          required
+                        />
+                        <FormTextField
+                          name="initialPaymentReference"
+                          control={control}
+                          label={t('finance:form.paymentReference')}
+                          required
+                        />
+                      </Box>
+                      <DualCalendarDateField
+                        name="initialDepositDate"
+                        control={control}
+                        label={t('finance:form.depositDate')}
+                        required
+                      />
+                    </Stack>
+                  ) : watchedInitialMethod === 'MOBILE_MONEY' ? (
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                        gap: 2,
+                      }}
+                    >
+                      <FormTextField
+                        name="initialPaymentReference"
+                        control={control}
+                        label={t('finance:form.mobileTransactionRef')}
+                        required
+                      />
+                      <FormTextField
+                        name="initialBankName"
+                        control={control}
+                        label={t('finance:form.mobileProviderLabel')}
+                        placeholder={t('finance:form.mobileProviderPlaceholder')}
+                        required
+                      />
+                    </Box>
+                  ) : (
+                    <FormTextField
+                      name="initialPaymentReference"
+                      control={control}
+                      label={t('tenants:form.initialPaymentRefLabel')}
+                      required
+                    />
+                  )}
+                </Stack>
               ) : null}
             </Stack>
           </Paper>

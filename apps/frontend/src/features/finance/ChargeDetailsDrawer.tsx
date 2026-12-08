@@ -3,7 +3,9 @@ import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 import {
   Alert,
   Box,
@@ -43,6 +45,7 @@ import {
 import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 import { financeService } from '../../services/finance.service.ts';
 import { printPdfViaDesktop } from '../../utils/desktop-files.ts';
+import { BankIcon } from './BankIcon.tsx';
 
 interface ChargeDetailsDrawerProps {
   open?: boolean;
@@ -52,10 +55,14 @@ interface ChargeDetailsDrawerProps {
   canEdit: boolean;
   confirmedPayment?: PaymentEntryRecord | null;
   onClose: () => void;
+  onBack?: () => void;
+  backLabel?: string;
   onRetry?: () => void;
   onChanged: () => Promise<void>;
   onViewLease?: (leaseId: string) => void;
   onPayCharge?: (charge: RentChargeRecord) => void;
+  onInspectPayment?: (paymentId: string) => void;
+  onReversePayment?: (payment: PaymentEntryRecord) => void;
 }
 
 function formatRate(bps: number): string {
@@ -71,10 +78,14 @@ export function ChargeDetailsDrawer({
   canEdit,
   confirmedPayment = null,
   onClose,
+  onBack,
+  backLabel,
   onRetry,
   onChanged,
   onViewLease,
   onPayCharge,
+  onInspectPayment,
+  onReversePayment,
 }: ChargeDetailsDrawerProps) {
   const { t, i18n } = useTranslation(['finance', 'buildings', 'common']);
   const dualLocale: AppLanguage =
@@ -108,7 +119,7 @@ export function ChargeDetailsDrawer({
 
   if (!isOpen) {
     return (
-      <AppDrawer open={false} title="" onClose={onClose}>
+      <AppDrawer open={false} title="" onClose={onClose} onBack={onBack} backLabel={backLabel}>
         {null}
       </AppDrawer>
     );
@@ -125,6 +136,8 @@ export function ChargeDetailsDrawer({
             : t('finance:invoiceDrawer.loadingTitle')
         }
         onClose={onClose}
+        onBack={onBack}
+        backLabel={backLabel}
       >
         {loading ? (
           <Stack spacing={2}>
@@ -234,20 +247,21 @@ export function ChargeDetailsDrawer({
     }
   };
 
-  const handlePrintReceipt = async (paymentId: string, lang: AppLanguage) => {
-    try {
-      const payload = await financeService.getReceiptHtml(paymentId, lang);
-      await printPdfViaDesktop(payload, showToast);
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t('finance:toasts.unableToRenderReceipt'),
-        'error',
-      );
-    }
-  };
-
   const activeConfirmation =
     confirmedPayment && confirmedPayment.chargeId === charge.id ? confirmedPayment : null;
+  const chargePayments = charge.payments ?? [];
+  const activePaymentsFromApi = chargePayments.filter(
+    (entry) => entry.entryType === 'PAYMENT' && !entry.isReversed,
+  );
+  const settledPayments =
+    activePaymentsFromApi.length > 0
+      ? activePaymentsFromApi
+      : activeConfirmation
+        ? [activeConfirmation]
+        : [];
+  const priorActivity = chargePayments.filter(
+    (entry) => !settledPayments.some((settled) => settled.id === entry.id),
+  );
 
   return (
     <AppDrawer
@@ -255,6 +269,8 @@ export function ChargeDetailsDrawer({
       width={540}
       title={t('finance:invoiceDrawer.title', { periodMonth: charge.periodMonth })}
       onClose={onClose}
+      onBack={onBack}
+      backLabel={backLabel}
     >
       <Stack spacing={2.5}>
         <Box>
@@ -327,33 +343,21 @@ export function ChargeDetailsDrawer({
 
         {activeConfirmation ? (
           <Alert severity="success" variant="outlined">
-            <Stack spacing={1}>
-              <Box>
-                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                  {t('finance:invoiceDrawer.paymentConfirmedTitle', {
-                    entryNumber: activeConfirmation.entryNumber,
-                  })}
-                </Typography>
-                <Typography variant="body2">
-                  {t('finance:invoiceDrawer.paymentConfirmedDesc', {
-                    amount: formatMoney(activeConfirmation.amountCents),
-                    method: t(`common:status.${activeConfirmation.paymentMethod}`, {
-                      defaultValue: activeConfirmation.paymentMethod,
-                    }),
-                  })}
-                </Typography>
-              </Box>
-              <Box>
-                <PrintLanguageMenuButton
-                  mode="button"
-                  size="small"
-                  variant="contained"
-                  color="success"
-                  label={t('finance:invoiceDrawer.printReceiptButton')}
-                  onSelectLanguage={(lang) => void handlePrintReceipt(activeConfirmation.id, lang)}
-                />
-              </Box>
-            </Stack>
+            <Box>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                {t('finance:invoiceDrawer.paymentConfirmedTitle', {
+                  entryNumber: activeConfirmation.entryNumber,
+                })}
+              </Typography>
+              <Typography variant="body2">
+                {t('finance:invoiceDrawer.paymentConfirmedDesc', {
+                  amount: formatMoney(activeConfirmation.amountCents),
+                  method: t(`common:status.${activeConfirmation.paymentMethod}`, {
+                    defaultValue: activeConfirmation.paymentMethod,
+                  }),
+                })}
+              </Typography>
+            </Box>
           </Alert>
         ) : null}
 
@@ -705,6 +709,261 @@ export function ChargeDetailsDrawer({
             </Stack>
           </Stack>
         </Paper>
+
+        {settledPayments.length > 0 ? (
+          <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+            <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 700 }}>
+              {t('finance:invoiceDrawer.settlementSectionTitle')}
+            </Typography>
+            <Stack spacing={1.5}>
+              {settledPayments.map((payment) => {
+                const paidDual = formatDualCalendarDate(payment.paidAt, dualLocale);
+                const paidDateText = paidDual.ec
+                  ? `${paidDual.gc} (${paidDual.ec})`
+                  : formatDisplayDate(payment.paidAt);
+                const showDepositDate =
+                  Boolean(payment.depositDate) &&
+                  (payment.paymentMethod === 'CHECK' ||
+                    payment.depositDate!.slice(0, 10) !== payment.paidAt.slice(0, 10));
+                const depositDual = showDepositDate
+                  ? formatDualCalendarDate(payment.depositDate!, dualLocale)
+                  : null;
+                return (
+                  <Box
+                    key={payment.id}
+                    sx={{
+                      p: 1.5,
+                      borderRadius: 1.5,
+                      bgcolor: 'action.hover',
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1 }}
+                    >
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                        <Typography
+                          variant="subtitle2"
+                          className="tabular-nums"
+                          sx={{ fontWeight: 700 }}
+                        >
+                          {payment.entryNumber}
+                        </Typography>
+                        <StatusChip status={payment.entryType} />
+                      </Stack>
+                      <Typography
+                        variant="subtitle2"
+                        className="tabular-nums"
+                        sx={{ fontWeight: 700, color: 'success.main' }}
+                      >
+                        {formatMoney(payment.amountCents)}
+                      </Typography>
+                    </Stack>
+
+                    <Stack spacing={0.75}>
+                      <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
+                        <Typography variant="caption" color="text.secondary">
+                          {t('finance:form.paidDate')}
+                        </Typography>
+                        <Typography variant="body2">{paidDateText}</Typography>
+                      </Stack>
+                      <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
+                        <Typography variant="caption" color="text.secondary">
+                          {t('finance:form.paymentMethod')}
+                        </Typography>
+                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                          {t(`common:status.${payment.paymentMethod}`, {
+                            defaultValue: payment.paymentMethod,
+                          })}
+                        </Typography>
+                      </Stack>
+                      {payment.bankName ? (
+                        <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            {t('finance:form.bankName')}
+                          </Typography>
+                          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+                            <BankIcon bankName={payment.bankName} size={16} />
+                            <Typography variant="body2">{payment.bankName}</Typography>
+                          </Stack>
+                        </Stack>
+                      ) : null}
+                      {payment.chequeNumber ? (
+                        <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            {t('finance:form.chequeNumber')}
+                          </Typography>
+                          <Typography variant="body2" className="tabular-nums">
+                            {payment.chequeNumber}
+                          </Typography>
+                        </Stack>
+                      ) : null}
+                      {payment.referenceNumber ? (
+                        <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            {t('finance:form.paymentReference')}
+                          </Typography>
+                          <Typography variant="body2" className="tabular-nums">
+                            {payment.referenceNumber}
+                          </Typography>
+                        </Stack>
+                      ) : null}
+                      {showDepositDate && depositDual ? (
+                        <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            {t('finance:form.depositDate')}
+                          </Typography>
+                          <Typography variant="body2">
+                            {depositDual.ec
+                              ? `${depositDual.gc} (${depositDual.ec})`
+                              : formatDisplayDate(payment.depositDate!)}
+                          </Typography>
+                        </Stack>
+                      ) : null}
+                      {payment.reason ? (
+                        <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            {t('finance:form.remarkNotes')}
+                          </Typography>
+                          <Typography variant="body2" sx={{ textAlign: 'right' }}>
+                            {payment.reason}
+                          </Typography>
+                        </Stack>
+                      ) : null}
+                      {payment.recordedByUsername ? (
+                        <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
+                          <Typography variant="caption" color="text.secondary">
+                            {t('finance:paymentDrawer.recordedByLabel')}
+                          </Typography>
+                          <Typography variant="body2">{payment.recordedByUsername}</Typography>
+                        </Stack>
+                      ) : null}
+                    </Stack>
+
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      sx={{ mt: 1.5, flexWrap: 'wrap' }}
+                      useFlexGap
+                    >
+                      {onInspectPayment ? (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          startIcon={<OpenInNewOutlinedIcon fontSize="small" />}
+                          onClick={() => onInspectPayment(payment.id)}
+                        >
+                          {t('finance:invoiceDrawer.viewFullPaymentDetails')}
+                        </Button>
+                      ) : null}
+                      {onReversePayment ? (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="error"
+                          startIcon={<UndoOutlinedIcon fontSize="small" />}
+                          onClick={() => onReversePayment(payment)}
+                        >
+                          {t('finance:actions.reversePayment')}
+                        </Button>
+                      ) : null}
+                    </Stack>
+                  </Box>
+                );
+              })}
+            </Stack>
+          </Paper>
+        ) : null}
+
+        {priorActivity.length > 0 ? (
+          <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+            <Typography variant="subtitle2" sx={{ mb: 1.25, fontWeight: 700 }}>
+              {t('finance:invoiceDrawer.priorActivityTitle')}
+            </Typography>
+            <Stack spacing={1}>
+              {priorActivity.map((entry) => {
+                const paidDual = formatDualCalendarDate(entry.paidAt, dualLocale);
+                return (
+                  <Paper
+                    key={entry.id}
+                    variant="outlined"
+                    tabIndex={onInspectPayment ? 0 : undefined}
+                    onClick={onInspectPayment ? () => onInspectPayment(entry.id) : undefined}
+                    onKeyDown={
+                      onInspectPayment
+                        ? (event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              onInspectPayment(entry.id);
+                            }
+                          }
+                        : undefined
+                    }
+                    sx={{
+                      p: 1.25,
+                      cursor: onInspectPayment ? 'pointer' : 'default',
+                      '&:hover': onInspectPayment ? { bgcolor: 'action.hover' } : undefined,
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      sx={{ justifyContent: 'space-between', alignItems: 'center' }}
+                    >
+                      <Box sx={{ minWidth: 0 }}>
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+                        >
+                          <Typography
+                            variant="body2"
+                            className="tabular-nums"
+                            sx={{ fontWeight: 600 }}
+                          >
+                            {entry.entryNumber}
+                          </Typography>
+                          <StatusChip status={entry.entryType} />
+                          {entry.isReversed ? (
+                            <Chip
+                              size="small"
+                              color="warning"
+                              variant="outlined"
+                              label={t('finance:ledger.reversedBadge')}
+                            />
+                          ) : null}
+                        </Stack>
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ display: 'block', mt: 0.25 }}
+                        >
+                          {paidDual.ec
+                            ? `${paidDual.gc} (${paidDual.ec})`
+                            : formatDisplayDate(entry.paidAt)}
+                          {entry.reason ? ` · ${entry.reason}` : ''}
+                        </Typography>
+                      </Box>
+                      <Typography
+                        variant="body2"
+                        className="tabular-nums"
+                        sx={{
+                          fontWeight: 700,
+                          color: entry.amountCents < 0 ? 'error.main' : 'text.primary',
+                          textDecoration: entry.isReversed ? 'line-through' : 'none',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {formatMoney(entry.amountCents)}
+                      </Typography>
+                    </Stack>
+                  </Paper>
+                );
+              })}
+            </Stack>
+          </Paper>
+        ) : null}
       </Stack>
 
       <ConfirmDeleteDialog

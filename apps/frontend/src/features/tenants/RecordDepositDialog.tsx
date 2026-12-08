@@ -1,20 +1,5 @@
-import {
-  Autocomplete,
-  Box,
-  Grid,
-  InputAdornment,
-  Stack,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
-} from '@mui/material';
-import {
-  ETHIOPIAN_BANKS,
-  type LeaseRecord,
-  PAYMENT_METHODS,
-  type PaymentMethod,
-} from '@rent/shared-types';
+import { Box, Grid, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { type LeaseRecord, PAYMENT_METHODS, type PaymentMethod } from '@rent/shared-types';
 import { type RecordDepositInput, recordDepositSchema } from '@rent/shared-validation';
 import { useEffect, useState } from 'react';
 import { Controller, useWatch } from 'react-hook-form';
@@ -28,8 +13,7 @@ import {
 } from '../../components/index.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
 import { financeService } from '../../services/finance.service.ts';
-import { translateValidationMessage } from '../../i18n/translate-validation.ts';
-import { BankIcon } from '../finance/BankIcon.tsx';
+import { BankAutocompleteField } from '../finance/BankAutocompleteField.tsx';
 
 type DepositFormInput = z.input<typeof recordDepositSchema>;
 
@@ -46,7 +30,6 @@ function cleanOptional(value: string | null | undefined): string | undefined {
 
 export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDialogProps) {
   const { t } = useTranslation(['tenants', 'finance', 'common']);
-  const { t: tValidation } = useTranslation('validation');
   const { showToast } = useToast();
   const [todayIso] = useState(() => new Date().toISOString().slice(0, 10));
 
@@ -55,6 +38,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
     handleSubmit,
     reset,
     setValue,
+    clearErrors,
     formState: { isSubmitting },
   } = useZodForm<RecordDepositInput, DepositFormInput>(recordDepositSchema, {
     defaultValues: {
@@ -101,7 +85,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
         bankName: supportsBank ? cleanOptional(values.bankName) : undefined,
         chequeNumber: method === 'CHECK' ? cleanOptional(values.chequeNumber) : undefined,
         referenceNumber: cleanOptional(values.referenceNumber),
-        paidAt: cleanOptional(values.paidAt),
+        paidAt: values.paidAt.trim(),
         depositDate: method === 'CHECK' ? cleanOptional(values.depositDate) : undefined,
         reason: cleanOptional(values.reason),
       });
@@ -113,10 +97,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
     }
   };
 
-  const supportsBank =
-    watchedMethod === 'BANK_TRANSFER' ||
-    watchedMethod === 'CHECK' ||
-    watchedMethod === 'MOBILE_MONEY';
+  const isBankOrCheque = watchedMethod === 'BANK_TRANSFER' || watchedMethod === 'CHECK';
 
   return (
     <FormDialog
@@ -160,6 +141,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
                 onChange={(_e, next: PaymentMethod | null) => {
                   if (!next) return;
                   field.onChange(next);
+                  clearErrors(['bankName', 'chequeNumber', 'referenceNumber', 'depositDate']);
                   if (next === 'CHECK' && !watchedDepositDate) {
                     setValue('depositDate', watchedPaidAt || todayIso);
                   }
@@ -186,69 +168,21 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
           required
         />
 
-        {supportsBank ? (
-          <Controller
+        {isBankOrCheque ? (
+          <BankAutocompleteField
             name="bankName"
             control={control}
-            render={({ field, fieldState }) => {
-              const textValue = typeof field.value === 'string' ? field.value : '';
-              return (
-                <Autocomplete<string, false, false, true>
-                  freeSolo
-                  options={[...ETHIOPIAN_BANKS]}
-                  value={textValue || null}
-                  inputValue={textValue}
-                  onChange={(_e, next) => field.onChange(next ?? '')}
-                  onInputChange={(_e, next) => field.onChange(next)}
-                  renderOption={(props, option) => {
-                    const { key, ...optionProps } = props;
-                    return (
-                      <Box
-                        component="li"
-                        key={key}
-                        {...optionProps}
-                        sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}
-                      >
-                        <BankIcon bankName={option} size={22} />
-                        <Typography variant="body2" noWrap>
-                          {option}
-                        </Typography>
-                      </Box>
-                    );
-                  }}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label={t('tenants:deposit.bankLabel')}
-                      placeholder={t('tenants:deposit.bankPlaceholder')}
-                      size="small"
-                      error={Boolean(fieldState.error)}
-                      helperText={
-                        fieldState.error?.message
-                          ? translateValidationMessage(tValidation, fieldState.error.message)
-                          : undefined
-                      }
-                      slotProps={{
-                        ...params.slotProps,
-                        input: {
-                          ...params.slotProps.input,
-                          startAdornment: textValue.trim() ? (
-                            <>
-                              <InputAdornment position="start" sx={{ mr: 0.25 }}>
-                                <BankIcon bankName={textValue} size={20} />
-                              </InputAdornment>
-                              {params.slotProps.input.startAdornment}
-                            </>
-                          ) : (
-                            params.slotProps.input.startAdornment
-                          ),
-                        },
-                      }}
-                    />
-                  )}
-                />
-              );
-            }}
+            label={t('tenants:deposit.bankLabel')}
+            placeholder={t('tenants:deposit.bankPlaceholder')}
+            required
+          />
+        ) : watchedMethod === 'MOBILE_MONEY' ? (
+          <FormTextField
+            name="bankName"
+            control={control}
+            label={t('finance:form.mobileProviderLabel')}
+            placeholder={t('finance:form.mobileProviderPlaceholder')}
+            required
           />
         ) : null}
 
@@ -259,6 +193,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
                 name="chequeNumber"
                 control={control}
                 label={t('tenants:deposit.chequeLabel')}
+                required
               />
             </Grid>
           ) : null}
@@ -266,7 +201,12 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
             <FormTextField
               name="referenceNumber"
               control={control}
-              label={t('tenants:deposit.referenceLabel')}
+              label={
+                watchedMethod === 'MOBILE_MONEY'
+                  ? t('finance:form.mobileTransactionRef')
+                  : t('tenants:deposit.referenceLabel')
+              }
+              required
             />
           </Grid>
         </Grid>
@@ -276,6 +216,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
             name="depositDate"
             control={control}
             label={t('tenants:deposit.depositDateLabel')}
+            required
           />
         ) : null}
 

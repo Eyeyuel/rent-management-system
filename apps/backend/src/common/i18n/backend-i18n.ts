@@ -134,6 +134,10 @@ export interface BackendDocumentDictionary {
     totalPayable: string;
     paidToDate: string;
     outstandingBalance: string;
+    paymentDetailsTitle: string;
+    receiptEntryNumber: string;
+    paidDate: string;
+    paidClosingNote: string;
     lineTypes: Record<string, string>;
     chargeStatuses: Record<string, string>;
   };
@@ -692,6 +696,11 @@ const EN_DICT: BackendDocumentDictionary = {
     totalPayable: 'Net Collectible Total',
     paidToDate: 'Paid to Date',
     outstandingBalance: 'Outstanding Balance',
+    paymentDetailsTitle: 'Payment & Settlement Details',
+    receiptEntryNumber: 'Payment / Receipt #',
+    paidDate: 'Paid Date',
+    paidClosingNote:
+      'Thank you for your timely payment. Please retain this statement for your records.',
     lineTypes: {
       BASE_RENT: 'Base Rent',
       UTILITY: 'Utility',
@@ -1313,6 +1322,10 @@ const AM_DICT: BackendDocumentDictionary = {
     totalPayable: 'ጠቅላላ የሚከፈል መጠን',
     paidToDate: 'እስካሁን የተከፈለ',
     outstandingBalance: 'ቀሪ ሂሳብ',
+    paymentDetailsTitle: 'የክፍያ እና ማጠናቀቂያ ዝርዝሮች',
+    receiptEntryNumber: 'የክፍያ / ደረሰኝ ቁ.',
+    paidDate: 'የተከፈለበት ቀን',
+    paidClosingNote: 'ስለ ወቅታዊ ክፍያዎ እናመሰግናለን። እባክዎ ይህን መግለጫ ለመዝገብዎ ያስቀምጡ።',
     lineTypes: {
       BASE_RENT: 'መሰረታዊ ኪራይ',
       UTILITY: 'መገልገያ',
@@ -1892,6 +1905,10 @@ const TI_DICT: BackendDocumentDictionary = {
     totalPayable: 'ጠቕላላ ዝኽፈል መጠን',
     paidToDate: 'ክሳብ ሕጂ ዝተኸፈለ',
     outstandingBalance: 'ዝተረፈ ሒሳብ',
+    paymentDetailsTitle: 'ዝርዝር ክፍሊትን መፈጸምታን',
+    receiptEntryNumber: 'ቁጽሪ ክፍሊት / ደረሰኝ',
+    paidDate: 'ዝተኸፈለሉ ዕለት',
+    paidClosingNote: 'ንእዋናዊ ክፍሊትኩም ነመስግን። በጃኹም ነዚ መግለጺ ንመዝገብኩም ዓቅብዎ።',
     lineTypes: {
       BASE_RENT: 'መሰረታዊ ክራይ',
       UTILITY: 'መገልገሊ',

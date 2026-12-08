@@ -33,6 +33,7 @@ import {
 } from '../components/index.ts';
 import { BankIcon } from '../features/finance/BankIcon.tsx';
 import { ChargeDetailsHost } from '../features/finance/ChargeDetailsHost.tsx';
+import { PaymentDetailsHost } from '../features/finance/PaymentDetailsHost.tsx';
 import { RecordPaymentDialog } from '../features/finance/RecordPaymentDialog.tsx';
 import {
   type PaymentDialogPreset,
@@ -44,6 +45,7 @@ import {
   buildUncollectedColumns,
 } from '../features/reports/management-report-columns.tsx';
 import { LeaseDetailsHost } from '../features/tenants/LeaseDetailsHost.tsx';
+import { useInspectionDrawerStack } from '../hooks/useDrawerStack.ts';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import {
   invalidateFinanceGraph,
@@ -143,9 +145,7 @@ export function ManagementReportPage() {
   const [busy, setBusy] = useState<'excel' | 'word' | 'pdf' | null>(null);
   const [lastFile, setLastFile] = useState<ExportedFileNotice | null>(null);
 
-  const [inspectLeaseId, setInspectLeaseId] = useState<string | null>(null);
-  const [inspectChargeId, setInspectChargeId] = useState<string | null>(null);
-  const [returnChargeId, setReturnChargeId] = useState<string | null>(null);
+  const drawerStack = useInspectionDrawerStack();
   const [confirmedPayment, setConfirmedPayment] = useState<PaymentEntryRecord | null>(null);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [paymentCharges, setPaymentCharges] = useState<RentChargeRecord[]>([]);
@@ -259,18 +259,15 @@ export function ManagementReportPage() {
       formatMoney,
       dualLocale,
       onOpenLease: (leaseId: string) => {
-        setReturnChargeId(null);
-        setInspectChargeId(null);
-        setInspectLeaseId(leaseId);
+        setConfirmedPayment(null);
+        drawerStack.openRoot('lease', leaseId);
       },
       onOpenCharge: (chargeId: string) => {
-        setReturnChargeId(null);
         setConfirmedPayment(null);
-        setInspectLeaseId(null);
-        setInspectChargeId(chargeId);
+        drawerStack.openRoot('charge', chargeId);
       },
     }),
-    [dualLocale, formatMoney, t],
+    [drawerStack, dualLocale, formatMoney, t],
   );
 
   const uncollectedColumns = useMemo(() => buildUncollectedColumns(colCtx), [colCtx]);
@@ -803,6 +800,11 @@ export function ManagementReportPage() {
                   columns={collectedColumns}
                   loading={reportQuery.isLoading}
                   fetching={reportQuery.isFetching}
+                  onRowClick={(row) => {
+                    setConfirmedPayment(null);
+                    drawerStack.openRoot('payment', row.paymentId);
+                  }}
+                  getRowAriaLabel={(row) => row.entryNumber}
                 />
               </Paper>
             ))
@@ -923,48 +925,52 @@ export function ManagementReportPage() {
       ) : null}
 
       <ChargeDetailsHost
-        chargeId={inspectChargeId}
+        chargeId={drawerStack.activeChargeId}
         canEdit={canManage}
+        canReverse={canManage}
         confirmedPayment={confirmedPayment}
         onClose={() => {
-          setInspectChargeId(null);
-          setReturnChargeId(null);
           setConfirmedPayment(null);
+          drawerStack.closeAll();
         }}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
         onChanged={refreshAll}
-        onViewLease={(leaseId) => {
-          setReturnChargeId(inspectChargeId);
-          setInspectChargeId(null);
-          setInspectLeaseId(leaseId);
-        }}
+        onViewLease={(leaseId) => drawerStack.pushTarget('lease', leaseId)}
+        onInspectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
         onPayCharge={(ch) => openPaymentForCharge(ch)}
       />
 
+      <PaymentDetailsHost
+        paymentId={drawerStack.activePaymentId}
+        canReverse={canManage}
+        onClose={() => {
+          setConfirmedPayment(null);
+          drawerStack.closeAll();
+        }}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
+        onChanged={refreshAll}
+        onViewInvoice={(chargeId) => drawerStack.pushTarget('charge', chargeId)}
+        onViewLease={(leaseId) => drawerStack.pushTarget('lease', leaseId)}
+        onSelectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
+      />
+
       <LeaseDetailsHost
-        leaseId={inspectLeaseId}
+        leaseId={drawerStack.activeLeaseId}
         canManage={canManage}
         onClose={() => {
-          setInspectLeaseId(null);
-          setReturnChargeId(null);
           setConfirmedPayment(null);
+          drawerStack.closeAll();
         }}
-        onBack={
-          returnChargeId
-            ? () => {
-                setInspectLeaseId(null);
-                setInspectChargeId(returnChargeId);
-                setReturnChargeId(null);
-              }
-            : undefined
-        }
-        backLabel={returnChargeId ? t('tenants:drawer.backToInvoice') : undefined}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
         onChanged={refreshAll}
         onInspectCharge={(ch) => {
-          setInspectLeaseId(null);
-          setReturnChargeId(null);
           setConfirmedPayment(null);
-          setInspectChargeId(ch.id);
+          drawerStack.pushTarget('charge', ch.id);
         }}
+        onInspectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
         onPayCharge={(ch) => openPaymentForCharge(ch)}
       />
 
@@ -979,9 +985,7 @@ export function ManagementReportPage() {
         onSaved={async (createdPayment) => {
           if (createdPayment?.chargeId) {
             setConfirmedPayment(createdPayment);
-            setInspectLeaseId(null);
-            setReturnChargeId(null);
-            setInspectChargeId(createdPayment.chargeId);
+            drawerStack.openRoot('charge', createdPayment.chargeId);
           }
           await refreshAll();
         }}

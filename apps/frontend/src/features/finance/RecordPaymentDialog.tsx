@@ -1,20 +1,16 @@
 import {
-  Autocomplete,
   Box,
   Chip,
   Divider,
   Grid,
-  InputAdornment,
   Paper,
   Stack,
-  TextField,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import {
   type AppLanguage,
-  ETHIOPIAN_BANKS,
   PAYMENT_METHODS,
   type PaymentEntryRecord,
   type PaymentMethod,
@@ -35,9 +31,8 @@ import {
 } from '../../components/index.ts';
 import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 import { useZodForm } from '../../hooks/useZodForm.ts';
-import { translateValidationMessage } from '../../i18n/translate-validation.ts';
 import { financeService } from '../../services/finance.service.ts';
-import { BankIcon } from './BankIcon.tsx';
+import { BankAutocompleteField } from './BankAutocompleteField.tsx';
 import type { PaymentDialogPreset } from './payment-preset.ts';
 
 export type { PaymentDialogPreset };
@@ -85,86 +80,6 @@ function cleanOptionalText(value: string | null | undefined): string | undefined
   return trimmed ? trimmed : undefined;
 }
 
-interface BankAutocompleteFieldProps {
-  control: ReturnType<typeof useZodForm<RecordPaymentInput, PaymentFormInput>>['control'];
-  label: string;
-  placeholder: string;
-  translateValidation: (message: string | undefined) => string | undefined;
-}
-
-function BankAutocompleteField({
-  control,
-  label,
-  placeholder,
-  translateValidation,
-}: BankAutocompleteFieldProps) {
-  return (
-    <Controller
-      name="bankName"
-      control={control}
-      render={({ field, fieldState }) => {
-        const textValue = typeof field.value === 'string' ? field.value : '';
-        return (
-          <Autocomplete<string, false, false, true>
-            freeSolo
-            options={[...ETHIOPIAN_BANKS]}
-            value={textValue || null}
-            inputValue={textValue}
-            onChange={(_e, next) => field.onChange(next ?? '')}
-            onInputChange={(_e, next) => field.onChange(next)}
-            renderOption={(props, option) => {
-              const { key, ...optionProps } = props;
-              return (
-                <Box
-                  component="li"
-                  key={key}
-                  {...optionProps}
-                  sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}
-                >
-                  <BankIcon bankName={option} size={22} />
-                  <Typography variant="body2" noWrap>
-                    {option}
-                  </Typography>
-                </Box>
-              );
-            }}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                label={label}
-                placeholder={placeholder}
-                size="small"
-                error={Boolean(fieldState.error)}
-                helperText={
-                  fieldState.error?.message
-                    ? translateValidation(fieldState.error.message)
-                    : undefined
-                }
-                slotProps={{
-                  ...params.slotProps,
-                  input: {
-                    ...params.slotProps.input,
-                    startAdornment: textValue.trim() ? (
-                      <>
-                        <InputAdornment position="start" sx={{ mr: 0.25 }}>
-                          <BankIcon bankName={textValue} size={20} />
-                        </InputAdornment>
-                        {params.slotProps.input.startAdornment}
-                      </>
-                    ) : (
-                      params.slotProps.input.startAdornment
-                    ),
-                  },
-                }}
-              />
-            )}
-          />
-        );
-      }}
-    />
-  );
-}
-
 export function RecordPaymentDialog({
   open,
   charges,
@@ -173,7 +88,6 @@ export function RecordPaymentDialog({
   onSaved,
 }: RecordPaymentDialogProps) {
   const { t, i18n } = useTranslation(['finance', 'tenants', 'common']);
-  const { t: tValidation } = useTranslation('validation');
   const dualLocale: AppLanguage =
     i18n.language === 'am' || i18n.language === 'ti' ? i18n.language : 'en';
   const formatMoney = useFormatMoney();
@@ -209,6 +123,7 @@ export function RecordPaymentDialog({
     handleSubmit,
     reset,
     setValue,
+    clearErrors,
     formState: { isSubmitting },
   } = useZodForm<RecordPaymentInput, PaymentFormInput>(recordPaymentSchema, {
     defaultValues: {
@@ -357,7 +272,6 @@ export function RecordPaymentDialog({
     const method = values.paymentMethod;
     const isBankOrCheque = method === 'BANK_TRANSFER' || method === 'CHECK';
     const supportsBank = isBankOrCheque || method === 'MOBILE_MONEY';
-    const paidAtClean = cleanOptionalText(values.paidAt);
 
     try {
       const createdPayment = await financeService.recordPayment({
@@ -368,7 +282,7 @@ export function RecordPaymentDialog({
         bankName: supportsBank ? cleanOptionalText(values.bankName) : undefined,
         chequeNumber: method === 'CHECK' ? cleanOptionalText(values.chequeNumber) : undefined,
         referenceNumber: cleanOptionalText(values.referenceNumber),
-        paidAt: paidAtClean,
+        paidAt: values.paidAt.trim(),
         depositDate: method === 'CHECK' ? cleanOptionalText(values.depositDate) : undefined,
         reason: cleanOptionalText(values.reason),
       });
@@ -674,6 +588,7 @@ export function RecordPaymentDialog({
                     onChange={(_e, next: PaymentMethod | null) => {
                       if (!next) return;
                       field.onChange(next);
+                      clearErrors(['bankName', 'chequeNumber', 'referenceNumber', 'depositDate']);
                       if (next === 'CHECK' && !watchedDepositDate) {
                         setValue('depositDate', watchedPaidAt || todayIso);
                       }
@@ -703,24 +618,27 @@ export function RecordPaymentDialog({
             {watchedMethod === 'BANK_TRANSFER' ? (
               <>
                 <BankAutocompleteField
+                  name="bankName"
                   control={control}
                   label={t('finance:form.bankName')}
                   placeholder={t('finance:form.bankPlaceholder')}
-                  translateValidation={(msg) => translateValidationMessage(tValidation, msg)}
+                  required
                 />
                 <FormTextField
                   name="referenceNumber"
                   control={control}
                   label={t('finance:form.creditTransferRef')}
+                  required
                 />
               </>
             ) : watchedMethod === 'CHECK' ? (
               <>
                 <BankAutocompleteField
+                  name="bankName"
                   control={control}
                   label={t('finance:form.bankName')}
                   placeholder={t('finance:form.bankPlaceholder')}
-                  translateValidation={(msg) => translateValidationMessage(tValidation, msg)}
+                  required
                 />
                 <Grid container spacing={1.5}>
                   <Grid size={{ xs: 12, sm: 6 }}>
@@ -728,6 +646,7 @@ export function RecordPaymentDialog({
                       name="chequeNumber"
                       control={control}
                       label={t('finance:form.chequeNumber')}
+                      required
                     />
                   </Grid>
                   <Grid size={{ xs: 12, sm: 6 }}>
@@ -735,6 +654,7 @@ export function RecordPaymentDialog({
                       name="referenceNumber"
                       control={control}
                       label={t('finance:form.paymentReference')}
+                      required
                     />
                   </Grid>
                 </Grid>
@@ -742,6 +662,7 @@ export function RecordPaymentDialog({
                   name="depositDate"
                   control={control}
                   label={t('finance:form.depositDate')}
+                  required
                 />
               </>
             ) : watchedMethod === 'MOBILE_MONEY' ? (
@@ -750,12 +671,14 @@ export function RecordPaymentDialog({
                   name="referenceNumber"
                   control={control}
                   label={t('finance:form.mobileTransactionRef')}
+                  required
                 />
                 <FormTextField
                   name="bankName"
                   control={control}
                   label={t('finance:form.mobileProviderLabel')}
                   placeholder={t('finance:form.mobileProviderPlaceholder')}
+                  required
                 />
               </>
             ) : (
@@ -763,6 +686,7 @@ export function RecordPaymentDialog({
                 name="referenceNumber"
                 control={control}
                 label={t('finance:form.paymentReference')}
+                required
               />
             )}
 

@@ -3,7 +3,6 @@ import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import GavelOutlinedIcon from '@mui/icons-material/GavelOutlined';
 import SavingsOutlinedIcon from '@mui/icons-material/SavingsOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
-import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   Alert,
   Box,
@@ -11,15 +10,13 @@ import {
   Chip,
   Divider,
   Grid,
-  IconButton,
   Paper,
   Skeleton,
   Stack,
-  Tooltip,
   Typography,
 } from '@mui/material';
 import type { AppLanguage, LeaseRecord, RentChargeRecord } from '@rent/shared-types';
-import { formatDualCalendarDate } from '@rent/shared-utils';
+import { formatDisplayDate, formatDualCalendarDate } from '@rent/shared-utils';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,6 +25,7 @@ import { useFormatMoney } from '../../hooks/useFormatMoney.ts';
 import { financeService } from '../../services/finance.service.ts';
 import { queryKeys } from '../../services/query-keys.ts';
 import { useAppStore } from '../../stores/app-store.ts';
+import { BankIcon } from '../finance/BankIcon.tsx';
 
 interface LeaseDetailsDrawerProps {
   open?: boolean;
@@ -45,6 +43,7 @@ interface LeaseDetailsDrawerProps {
   onRecordDeposit?: (lease: LeaseRecord) => void;
   onExportWord: (lease: LeaseRecord) => void;
   onInspectCharge?: (charge: RentChargeRecord) => void;
+  onInspectPayment?: (paymentId: string) => void;
   onPayCharge?: (charge: RentChargeRecord) => void;
 }
 
@@ -64,6 +63,7 @@ export function LeaseDetailsDrawer({
   onRecordDeposit,
   onExportWord,
   onInspectCharge,
+  onInspectPayment,
   onPayCharge,
 }: LeaseDetailsDrawerProps) {
   const { t, i18n } = useTranslation(['tenants', 'buildings', 'finance', 'common']);
@@ -98,6 +98,12 @@ export function LeaseDetailsDrawer({
   const chargesQuery = useQuery({
     queryKey: [...queryKeys.financeCharges(lease?.buildingId), 'lease', lease?.id ?? ''],
     queryFn: () => financeService.listCharges({ leaseId: lease!.id, page: 1, pageSize: 100 }),
+    enabled: Boolean(lease?.id),
+  });
+
+  const paymentsQuery = useQuery({
+    queryKey: [...queryKeys.financePayments(lease?.buildingId), 'lease', lease?.id ?? ''],
+    queryFn: () => financeService.listPayments({ leaseId: lease!.id, page: 1, pageSize: 50 }),
     enabled: Boolean(lease?.id),
   });
 
@@ -458,7 +464,36 @@ export function LeaseDetailsDrawer({
                     ? `${ch.periodStartDate.slice(0, 10)} → ${ch.periodEndDate.slice(0, 10)}`
                     : ch.periodMonth;
                 return (
-                  <Paper key={ch.id} variant="outlined" sx={{ p: 1.25 }}>
+                  <Paper
+                    key={ch.id}
+                    variant="outlined"
+                    tabIndex={onInspectCharge ? 0 : undefined}
+                    aria-label={onInspectCharge ? t('finance:tooltips.viewInvoice') : undefined}
+                    onClick={onInspectCharge ? () => onInspectCharge(ch) : undefined}
+                    onKeyDown={
+                      onInspectCharge
+                        ? (event) => {
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              onInspectCharge(ch);
+                            }
+                          }
+                        : undefined
+                    }
+                    sx={{
+                      p: 1.25,
+                      cursor: onInspectCharge ? 'pointer' : 'default',
+                      '&:hover': onInspectCharge ? { bgcolor: 'action.hover' } : undefined,
+                      '&:focus-visible': onInspectCharge
+                        ? {
+                            outline: '2px solid',
+                            outlineColor: 'primary.main',
+                            outlineOffset: -2,
+                          }
+                        : undefined,
+                    }}
+                  >
                     <Stack
                       direction="row"
                       spacing={1}
@@ -502,24 +537,155 @@ export function LeaseDetailsDrawer({
                               label={t('tenants:drawer.scheduledTag')}
                             />
                           ) : null}
-                          {onInspectCharge ? (
-                            <Tooltip title={t('finance:tooltips.viewInvoice')}>
-                              <IconButton
-                                size="small"
-                                aria-label={t('finance:tooltips.viewInvoice')}
-                                onClick={() => onInspectCharge(ch)}
-                              >
-                                <VisibilityOutlinedIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                          ) : null}
                           {onPayCharge && ch.status === 'OPEN' && ch.outstandingCents > 0 ? (
-                            <Button size="small" variant="outlined" onClick={() => onPayCharge(ch)}>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onPayCharge(ch);
+                              }}
+                            >
                               {t('common:actions.pay')}
                             </Button>
                           ) : null}
                         </Stack>
                       </Stack>
+                    </Stack>
+                  </Paper>
+                );
+              })}
+            </Stack>
+          )}
+        </Stack>
+
+        <Divider />
+
+        <Stack spacing={1}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+            {t('tenants:drawer.paymentHistoryTitle', {
+              count: paymentsQuery.data?.items.length ?? 0,
+            })}
+          </Typography>
+          {paymentsQuery.isLoading ? (
+            <Skeleton variant="rounded" height={84} />
+          ) : (paymentsQuery.data?.items.length ?? 0) === 0 ? (
+            <Typography variant="body2" color="text.secondary">
+              {t('tenants:drawer.noPaymentsYet')}
+            </Typography>
+          ) : (
+            <Stack spacing={0.75} sx={{ maxHeight: 240, overflowY: 'auto', pr: 0.5 }}>
+              {(paymentsQuery.data?.items ?? []).map((entry) => {
+                const paidDual = formatDualCalendarDate(entry.paidAt, dualLocale);
+                const paidText = paidDual.ec
+                  ? `${paidDual.gc} (${paidDual.ec})`
+                  : formatDisplayDate(entry.paidAt);
+                const isReversal = entry.entryType === 'REVERSAL' || entry.amountCents < 0;
+                const refOrCheque = entry.chequeNumber || entry.referenceNumber;
+                return (
+                  <Paper
+                    key={entry.id}
+                    variant="outlined"
+                    tabIndex={onInspectPayment ? 0 : undefined}
+                    aria-label={
+                      onInspectPayment ? t('finance:tooltips.viewPaymentDetails') : undefined
+                    }
+                    onClick={onInspectPayment ? () => onInspectPayment(entry.id) : undefined}
+                    onKeyDown={
+                      onInspectPayment
+                        ? (event) => {
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              onInspectPayment(entry.id);
+                            }
+                          }
+                        : undefined
+                    }
+                    sx={{
+                      p: 1.25,
+                      cursor: onInspectPayment ? 'pointer' : 'default',
+                      '&:hover': onInspectPayment ? { bgcolor: 'action.hover' } : undefined,
+                      '&:focus-visible': onInspectPayment
+                        ? {
+                            outline: '2px solid',
+                            outlineColor: 'primary.main',
+                            outlineOffset: -2,
+                          }
+                        : undefined,
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      sx={{ justifyContent: 'space-between', alignItems: 'center' }}
+                    >
+                      <Box sx={{ minWidth: 0 }}>
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+                        >
+                          <Typography
+                            variant="body2"
+                            className="tabular-nums"
+                            sx={{ fontWeight: 600 }}
+                          >
+                            {entry.entryNumber}
+                          </Typography>
+                          <StatusChip status={entry.entryType} />
+                          {entry.isReversed ? (
+                            <Chip
+                              size="small"
+                              color="warning"
+                              variant="outlined"
+                              label={t('finance:ledger.reversedBadge')}
+                            />
+                          ) : null}
+                        </Stack>
+                        <Stack
+                          direction="row"
+                          spacing={0.5}
+                          sx={{ alignItems: 'center', mt: 0.25, flexWrap: 'wrap' }}
+                        >
+                          {entry.bankName ? <BankIcon bankName={entry.bankName} size={14} /> : null}
+                          <Typography variant="caption" color="text.secondary" noWrap>
+                            {[
+                              t(`common:status.${entry.paymentMethod}`, {
+                                defaultValue: entry.paymentMethod,
+                              }),
+                              entry.bankName,
+                              refOrCheque ? `#${refOrCheque}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Typography>
+                        </Stack>
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ display: 'block' }}
+                        >
+                          {paidText}
+                          {entry.chargePeriodMonth ? ` · ${entry.chargePeriodMonth}` : ''}
+                        </Typography>
+                      </Box>
+                      <Typography
+                        variant="body2"
+                        className="tabular-nums"
+                        sx={{
+                          fontWeight: 700,
+                          color: entry.isReversed
+                            ? 'text.secondary'
+                            : isReversal
+                              ? 'error.main'
+                              : 'success.main',
+                          textDecoration: entry.isReversed ? 'line-through' : 'none',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {formatMoney(entry.amountCents)}
+                      </Typography>
                     </Stack>
                   </Paper>
                 );

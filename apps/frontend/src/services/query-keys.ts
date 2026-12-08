@@ -29,6 +29,7 @@ export const queryKeys = {
     ['upcoming-reminders', buildingId ?? '', days] as const,
   financePayments: (buildingId?: string | null, paramsKey = '') =>
     ['finance-payments', buildingId ?? '', paramsKey] as const,
+  paymentById: (id?: string | null) => ['finance-payment-by-id', id ?? ''] as const,
   financeExpenses: (buildingId?: string | null, paramsKey = '') =>
     ['finance-expenses', buildingId ?? '', paramsKey] as const,
   reportsOverview: (filters: ReportFilterInput) =>
@@ -91,6 +92,7 @@ export async function invalidateLeasingGraph(queryClient: QueryClient): Promise<
     queryClient.invalidateQueries({ queryKey: ['leases'] }),
     queryClient.invalidateQueries({ queryKey: ['lease-by-id'] }),
     queryClient.invalidateQueries({ queryKey: ['finance-charge-by-id'] }),
+    queryClient.invalidateQueries({ queryKey: ['finance-payment-by-id'] }),
     queryClient.invalidateQueries({ queryKey: ['upcoming-reminders'] }),
     queryClient.invalidateQueries({ queryKey: ['reports', 'management'] }),
     queryClient.invalidateQueries({ queryKey: ['reports', 'detailed-accrual'] }),
@@ -106,6 +108,7 @@ export async function invalidateFinanceGraph(queryClient: QueryClient): Promise<
     queryClient.invalidateQueries({ queryKey: ['monthly-billing-preview'] }),
     queryClient.invalidateQueries({ queryKey: ['upcoming-reminders'] }),
     queryClient.invalidateQueries({ queryKey: ['finance-payments'] }),
+    queryClient.invalidateQueries({ queryKey: ['finance-payment-by-id'] }),
     queryClient.invalidateQueries({ queryKey: ['finance-expenses'] }),
     queryClient.invalidateQueries({ queryKey: ['leases'] }),
     queryClient.invalidateQueries({ queryKey: ['lease-by-id'] }),

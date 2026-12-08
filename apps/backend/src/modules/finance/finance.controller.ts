@@ -151,6 +151,11 @@ export class FinanceController {
     return this.financeService.listPayments(query);
   }
 
+  @Get('payments/:id')
+  getPaymentById(@Param('id') id: string): Promise<PaymentEntryRecord> {
+    return this.financeService.getPaymentById(id);
+  }
+
   @Post('payments')
   recordPayment(
     @Body() body: RecordPaymentDto,

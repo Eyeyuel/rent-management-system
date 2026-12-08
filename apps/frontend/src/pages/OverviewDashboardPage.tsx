@@ -15,6 +15,7 @@ import {
   Grid,
   List,
   ListItem,
+  ListItemButton,
   ListItemText,
   Stack,
   Typography,
@@ -31,12 +32,14 @@ import { DashboardKpiCard } from '../features/dashboard/DashboardKpiCard.tsx';
 import { RevenueChartsSection } from '../features/dashboard/RevenueChartsSection.tsx';
 import { RoomOccupancyMixCard } from '../features/dashboard/RoomOccupancyMixCard.tsx';
 import { ChargeDetailsHost } from '../features/finance/ChargeDetailsHost.tsx';
+import { PaymentDetailsHost } from '../features/finance/PaymentDetailsHost.tsx';
 import { RecordPaymentDialog } from '../features/finance/RecordPaymentDialog.tsx';
 import {
   type PaymentDialogPreset,
   buildChargePaymentPreset,
 } from '../features/finance/payment-preset.ts';
 import { LeaseDetailsHost } from '../features/tenants/LeaseDetailsHost.tsx';
+import { useInspectionDrawerStack } from '../hooks/useDrawerStack.ts';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
 import {
@@ -59,9 +62,7 @@ export function OverviewDashboardPage() {
   const dualLocale: AppLanguage =
     i18n.language === 'am' || i18n.language === 'ti' ? i18n.language : 'en';
   const [roomDialogOpen, setRoomDialogOpen] = useState(false);
-  const [inspectChargeId, setInspectChargeId] = useState<string | null>(null);
-  const [inspectLeaseId, setInspectLeaseId] = useState<string | null>(null);
-  const [returnChargeId, setReturnChargeId] = useState<string | null>(null);
+  const drawerStack = useInspectionDrawerStack();
   const [confirmedPayment, setConfirmedPayment] = useState<PaymentEntryRecord | null>(null);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [paymentCharges, setPaymentCharges] = useState<RentChargeRecord[]>([]);
@@ -254,9 +255,8 @@ export function OverviewDashboardPage() {
                   variant="outlined"
                   label={`${r.tenantName} (${r.roomNumber}) · ${dayText} (${dueLabel}) · ${formatMoney(r.outstandingCents)}`}
                   onClick={() => {
-                    setReturnChargeId(null);
                     setConfirmedPayment(null);
-                    setInspectChargeId(r.chargeId);
+                    drawerStack.openRoot('charge', r.chargeId);
                   }}
                 />
               );
@@ -407,7 +407,13 @@ export function OverviewDashboardPage() {
                   {dashboard.recentPayments.slice(0, 6).map((entry, index) => (
                     <Box key={entry.id}>
                       {index > 0 ? <Divider /> : null}
-                      <ListItem disableGutters sx={{ py: 1, gap: 1 }}>
+                      <ListItemButton
+                        onClick={() => {
+                          setConfirmedPayment(null);
+                          drawerStack.openRoot('payment', entry.id);
+                        }}
+                        sx={{ px: 0.75, py: 1, borderRadius: 1, gap: 1 }}
+                      >
                         <ListItemText
                           primary={`${entry.tenantName} (${entry.roomNumber})`}
                           secondary={`${entry.entryNumber} • ${entry.paidAt.slice(0, 10)}`}
@@ -426,7 +432,7 @@ export function OverviewDashboardPage() {
                             {formatMoney(entry.amountCents)}
                           </Typography>
                         </Stack>
-                      </ListItem>
+                      </ListItemButton>
                     </Box>
                   ))}
                 </List>
@@ -448,50 +454,54 @@ export function OverviewDashboardPage() {
       />
 
       <ChargeDetailsHost
-        chargeId={inspectChargeId}
+        chargeId={drawerStack.activeChargeId}
         canEdit={canManage}
+        canReverse={canManage}
         confirmedPayment={confirmedPayment}
         onClose={() => {
-          setInspectChargeId(null);
-          setReturnChargeId(null);
           setConfirmedPayment(null);
+          drawerStack.closeAll();
         }}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
         onChanged={refreshAll}
-        onViewLease={(leaseId) => {
-          setReturnChargeId(inspectChargeId);
-          setInspectChargeId(null);
-          setInspectLeaseId(leaseId);
-        }}
+        onViewLease={(leaseId) => drawerStack.pushTarget('lease', leaseId)}
+        onInspectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
         onPayCharge={(charge) => {
           openPaymentForCharge(charge);
         }}
       />
 
+      <PaymentDetailsHost
+        paymentId={drawerStack.activePaymentId}
+        canReverse={canManage}
+        onClose={() => {
+          setConfirmedPayment(null);
+          drawerStack.closeAll();
+        }}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
+        onChanged={refreshAll}
+        onViewInvoice={(chargeId) => drawerStack.pushTarget('charge', chargeId)}
+        onViewLease={(leaseId) => drawerStack.pushTarget('lease', leaseId)}
+        onSelectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
+      />
+
       <LeaseDetailsHost
-        leaseId={inspectLeaseId}
+        leaseId={drawerStack.activeLeaseId}
         canManage={canManage}
         onClose={() => {
-          setInspectLeaseId(null);
-          setReturnChargeId(null);
           setConfirmedPayment(null);
+          drawerStack.closeAll();
         }}
-        onBack={
-          returnChargeId
-            ? () => {
-                setInspectLeaseId(null);
-                setInspectChargeId(returnChargeId);
-                setReturnChargeId(null);
-              }
-            : undefined
-        }
-        backLabel={returnChargeId ? t('tenants:drawer.backToInvoice') : undefined}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
         onChanged={refreshAll}
         onInspectCharge={(charge) => {
-          setInspectLeaseId(null);
-          setReturnChargeId(null);
           setConfirmedPayment(null);
-          setInspectChargeId(charge.id);
+          drawerStack.pushTarget('charge', charge.id);
         }}
+        onInspectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
         onPayCharge={(charge) => {
           openPaymentForCharge(charge);
         }}
@@ -508,9 +518,7 @@ export function OverviewDashboardPage() {
         onSaved={async (createdPayment) => {
           if (createdPayment?.chargeId) {
             setConfirmedPayment(createdPayment);
-            setInspectLeaseId(null);
-            setReturnChargeId(null);
-            setInspectChargeId(createdPayment.chargeId);
+            drawerStack.openRoot('charge', createdPayment.chargeId);
           }
           await refreshAll();
         }}

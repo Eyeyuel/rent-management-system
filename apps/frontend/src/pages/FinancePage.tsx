@@ -4,7 +4,6 @@ import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import UndoIcon from '@mui/icons-material/Undo';
-import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   Alert,
   Button,
@@ -61,6 +60,7 @@ import {
 import { ChargeDetailsHost } from '../features/finance/ChargeDetailsHost.tsx';
 import { BankIcon } from '../features/finance/BankIcon.tsx';
 import { FinanceKpiStrip } from '../features/finance/FinanceKpiStrip.tsx';
+import { PaymentDetailsHost } from '../features/finance/PaymentDetailsHost.tsx';
 import { PostAdjustmentDialog } from '../features/finance/PostAdjustmentDialog.tsx';
 import { RecordExpenseDialog } from '../features/finance/RecordExpenseDialog.tsx';
 import {
@@ -72,6 +72,7 @@ import {
   buildReminderPaymentPreset,
 } from '../features/finance/payment-preset.ts';
 import { LeaseDetailsHost } from '../features/tenants/LeaseDetailsHost.tsx';
+import { useInspectionDrawerStack } from '../hooks/useDrawerStack.ts';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
 import { financeService } from '../services/finance.service.ts';
@@ -126,7 +127,6 @@ export function FinancePage() {
   const [chargePage, setChargePage] = useState(0);
   const [chargePageSize, setChargePageSize] = useState(25);
   const [selectedChargeIds, setSelectedChargeIds] = useState<Set<string>>(() => new Set());
-  const [selectedPaymentIds, setSelectedPaymentIds] = useState<Set<string>>(() => new Set());
   const [batchBusy, setBatchBusy] = useState(false);
 
   // Tab 2: Payment History server filters
@@ -188,9 +188,7 @@ export function FinancePage() {
       ),
     };
   });
-  const [selectedChargeId, setSelectedChargeId] = useState<string | null>(null);
-  const [selectedLeaseId, setSelectedLeaseId] = useState<string | null>(null);
-  const [returnChargeId, setReturnChargeId] = useState<string | null>(null);
+  const drawerStack = useInspectionDrawerStack();
   const [confirmedPayment, setConfirmedPayment] = useState<PaymentEntryRecord | null>(null);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(() =>
     Boolean(initialNavState?.openPaymentForReminder?.chargeId),
@@ -220,7 +218,6 @@ export function FinancePage() {
     setPaymentPage(0);
     setExpensePage(0);
     setSelectedChargeIds(new Set());
-    setSelectedPaymentIds(new Set());
   }
 
   const chargeParamsKey = `${chargeBucket}|${debouncedChargeSearch}|${chargePeriodMonth}|${chargeSort}|${chargePage}|${chargePageSize}`;
@@ -320,7 +317,10 @@ export function FinancePage() {
         <Button
           size="small"
           variant="text"
-          onClick={() => setSelectedLeaseId(leaseId)}
+          onClick={() => {
+            setConfirmedPayment(null);
+            drawerStack.openRoot('lease', leaseId);
+          }}
           sx={{
             px: 0.5,
             minWidth: 0,
@@ -333,13 +333,13 @@ export function FinancePage() {
         </Button>
       </Tooltip>
     ),
-    [t],
+    [drawerStack, t],
   );
 
   const handlePrintInvoice = useCallback(
-    async (ch: RentChargeRecord, lang: AppLanguage) => {
+    async (chargeId: string, lang: AppLanguage) => {
       try {
-        const payload = await financeService.getInvoiceHtml(ch.id, lang);
+        const payload = await financeService.getInvoiceHtml(chargeId, lang);
         const saved = await printPdfViaDesktop(payload, showToast);
         if (saved) {
           setLastExport({ ...saved, kind: 'pdf' });
@@ -424,52 +424,6 @@ export function FinancePage() {
     [showToast, t],
   );
 
-  const handleExportBatchReceiptSeparatePdfs = useCallback(
-    async (paymentIds: string[], lang: AppLanguage) => {
-      if (paymentIds.length === 0) return;
-      setBatchBusy(true);
-      try {
-        const result = await financeService.getBatchReceiptItems(paymentIds, lang);
-        const saved = await printBatchPdfsViaDesktop(result.items, showToast, {
-          batchFolderName: `Payment-Receipts_${new Date().toISOString().slice(0, 10)}`,
-        });
-        if (saved) {
-          setLastExport(saved);
-        }
-      } catch (err) {
-        showToast(
-          err instanceof Error ? err.message : t('finance:toasts.unableToRenderBatchReceipts'),
-          'error',
-        );
-      } finally {
-        setBatchBusy(false);
-      }
-    },
-    [showToast, t],
-  );
-
-  const handlePrintBatchReceiptsCombined = useCallback(
-    async (paymentIds: string[], lang: AppLanguage) => {
-      if (paymentIds.length === 0) return;
-      setBatchBusy(true);
-      try {
-        const payload = await financeService.getBatchReceiptsHtml(paymentIds, lang);
-        const saved = await printPdfViaDesktop(payload, showToast);
-        if (saved) {
-          setLastExport({ ...saved, kind: 'pdf' });
-        }
-      } catch (err) {
-        showToast(
-          err instanceof Error ? err.message : t('finance:toasts.unableToRenderBatchReceipts'),
-          'error',
-        );
-      } finally {
-        setBatchBusy(false);
-      }
-    },
-    [showToast, t],
-  );
-
   const handleExportOverdueNoticeWord = useCallback(
     async (ch: RentChargeRecord) => {
       try {
@@ -483,24 +437,6 @@ export function FinancePage() {
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('finance:toasts.unableToExportOverdueNotice'),
-          'error',
-        );
-      }
-    },
-    [showToast, t],
-  );
-
-  const handlePrintReceipt = useCallback(
-    async (entry: PaymentEntryRecord, lang: AppLanguage) => {
-      try {
-        const payload = await financeService.getReceiptHtml(entry.id, lang);
-        const saved = await printPdfViaDesktop(payload, showToast);
-        if (saved) {
-          setLastExport({ ...saved, kind: 'pdf' });
-        }
-      } catch (err) {
-        showToast(
-          err instanceof Error ? err.message : t('finance:toasts.unableToRenderReceipt'),
           'error',
         );
       }
@@ -665,18 +601,6 @@ export function FinancePage() {
           const isOverdue = ch.status === 'OPEN' && new Date(ch.dueDate).getTime() < startOfTodayMs;
           return (
             <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-              <Tooltip title={t('finance:tooltips.viewInvoice')}>
-                <IconButton
-                  size="small"
-                  onClick={() => {
-                    setReturnChargeId(null);
-                    setConfirmedPayment(null);
-                    setSelectedChargeId(ch.id);
-                  }}
-                >
-                  <VisibilityOutlinedIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
               <PrintLanguageMenuButton
                 mode="icon"
                 tooltip={
@@ -684,7 +608,7 @@ export function FinancePage() {
                     ? t('finance:tooltips.printPaidStatementPdf')
                     : t('finance:tooltips.printNoticePdf')
                 }
-                onSelectLanguage={(lang) => void handlePrintInvoice(ch, lang)}
+                onSelectLanguage={(lang) => void handlePrintInvoice(ch.id, lang)}
               />
               {isOverdue ? (
                 <Tooltip title={t('finance:tooltips.exportOverdueNoticeWord')}>
@@ -730,11 +654,44 @@ export function FinancePage() {
 
   const ledgerColumns = useMemo<Array<DataTableColumn<PaymentEntryRecord, unknown>>>(
     () => [
-      { accessorKey: 'entryNumber', header: t('finance:columns.entryNumber') },
+      {
+        accessorKey: 'entryNumber',
+        header: t('finance:columns.entryNumber'),
+        cell: (i) => {
+          const entry = i.row.original;
+          return (
+            <Stack spacing={0.15}>
+              <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 600 }}>
+                {entry.entryNumber}
+              </Typography>
+              {entry.chargePeriodMonth ? (
+                <Typography variant="caption" color="text.secondary">
+                  {entry.chargePeriodMonth}
+                </Typography>
+              ) : null}
+            </Stack>
+          );
+        },
+      },
       {
         accessorKey: 'entryType',
         header: t('finance:columns.type'),
-        cell: (i) => <StatusChip status={i.getValue<PaymentEntryRecord['entryType']>()} />,
+        cell: (i) => {
+          const entry = i.row.original;
+          return (
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <StatusChip status={entry.entryType} />
+              {entry.isReversed ? (
+                <Chip
+                  size="small"
+                  color="warning"
+                  variant="outlined"
+                  label={t('finance:ledger.reversedBadge')}
+                />
+              ) : null}
+            </Stack>
+          );
+        },
       },
       ...(!activeBuildingId
         ? [
@@ -802,7 +759,23 @@ export function FinancePage() {
       {
         accessorKey: 'amountCents',
         header: t('finance:columns.amount'),
-        cell: (i) => formatMoney(i.getValue<number>()),
+        cell: (i) => {
+          const entry = i.row.original;
+          const isNegative = entry.entryType === 'REVERSAL' || entry.amountCents < 0;
+          return (
+            <Typography
+              variant="body2"
+              className="tabular-nums"
+              sx={{
+                fontWeight: 600,
+                color: entry.isReversed ? 'text.secondary' : isNegative ? 'error.main' : 'inherit',
+                textDecoration: entry.isReversed ? 'line-through' : 'none',
+              }}
+            >
+              {formatMoney(entry.amountCents)}
+            </Typography>
+          );
+        },
       },
       {
         accessorKey: 'paidAt',
@@ -817,11 +790,13 @@ export function FinancePage() {
           const entry = info.row.original;
           return (
             <Stack direction="row" spacing={0.5}>
-              <PrintLanguageMenuButton
-                mode="icon"
-                tooltip={t('finance:tooltips.printReceipt')}
-                onSelectLanguage={(lang) => void handlePrintReceipt(entry, lang)}
-              />
+              {entry.chargeId && entry.entryType !== 'REVERSAL' ? (
+                <PrintLanguageMenuButton
+                  mode="icon"
+                  tooltip={t('finance:tooltips.printPaidStatementPdf')}
+                  onSelectLanguage={(lang) => void handlePrintInvoice(entry.chargeId!, lang)}
+                />
+              ) : null}
               {canAdjust &&
               (entry.entryType === 'PAYMENT' || entry.entryType === 'DEPOSIT') &&
               !entry.isReversed ? (
@@ -836,7 +811,7 @@ export function FinancePage() {
         },
       },
     ],
-    [activeBuildingId, canAdjust, formatMoney, handlePrintReceipt, renderLeaseNumberLink, t],
+    [activeBuildingId, canAdjust, formatMoney, handlePrintInvoice, renderLeaseNumberLink, t],
   );
 
   const expenseColumns = useMemo<Array<DataTableColumn<ExpenseRecord, unknown>>>(
@@ -968,7 +943,6 @@ export function FinancePage() {
   }, [charges, chargesQuery.data?.summary]);
 
   const selectedChargesArray = useMemo(() => Array.from(selectedChargeIds), [selectedChargeIds]);
-  const selectedPaymentsArray = useMemo(() => Array.from(selectedPaymentIds), [selectedPaymentIds]);
   const selectedOverdueLeaseIds = useMemo(
     () =>
       Array.from(
@@ -1150,9 +1124,8 @@ export function FinancePage() {
                   variant="outlined"
                   label={`${r.tenantName} · ${t('finance:generate.roomLabel', { roomNumber: r.roomNumber })} · ${dayText} (${dueLabel}) · ${formatMoney(r.outstandingCents)}`}
                   onClick={() => {
-                    setReturnChargeId(null);
                     setConfirmedPayment(null);
-                    setSelectedChargeId(r.chargeId);
+                    drawerStack.openRoot('charge', r.chargeId);
                   }}
                 />
               );
@@ -1290,6 +1263,11 @@ export function FinancePage() {
             getRowId={(row) => row.id}
             selectedIds={selectedChargeIds}
             onSelectionChange={setSelectedChargeIds}
+            onRowClick={(ch) => {
+              setConfirmedPayment(null);
+              drawerStack.openRoot('charge', ch.id);
+            }}
+            getRowAriaLabel={(ch) => `${t('finance:tooltips.viewInvoice')} ${ch.periodMonth}`}
             loading={chargesQuery.isLoading}
             fetching={chargesQuery.isFetching}
             searchPlaceholder={t('finance:searchCharges')}
@@ -1368,37 +1346,6 @@ export function FinancePage() {
         </Stack>
       ) : tab === 'ledger' ? (
         <Stack spacing={1.5}>
-          {selectedPaymentsArray.length > 0 ? (
-            <BatchSelectionBar
-              selectedLabel={t('finance:batch.selectedPaymentsCount', {
-                count: selectedPaymentsArray.length,
-              })}
-              clearLabel={t('finance:batch.clearSelection')}
-              busy={batchBusy}
-              onClear={() => setSelectedPaymentIds(new Set())}
-            >
-              <PrintLanguageMenuButton
-                mode="button"
-                size="small"
-                variant="contained"
-                disabled={batchBusy}
-                label={t('finance:batch.exportSeparateReceipts')}
-                onSelectLanguage={(lang) =>
-                  void handleExportBatchReceiptSeparatePdfs(selectedPaymentsArray, lang)
-                }
-              />
-              <PrintLanguageMenuButton
-                mode="button"
-                size="small"
-                variant="outlined"
-                disabled={batchBusy}
-                label={t('finance:batch.printCombinedReceipts')}
-                onSelectLanguage={(lang) =>
-                  void handlePrintBatchReceiptsCombined(selectedPaymentsArray, lang)
-                }
-              />
-            </BatchSelectionBar>
-          ) : null}
           <DataTable
             serverMode
             data={paymentsQuery.data?.items ?? []}
@@ -1415,12 +1362,14 @@ export function FinancePage() {
             onSearchChange={(next) => {
               setPaymentSearch(next);
               setPaymentPage(0);
-              setSelectedPaymentIds(new Set());
             }}
-            selectable
-            getRowId={(row) => row.id}
-            selectedIds={selectedPaymentIds}
-            onSelectionChange={setSelectedPaymentIds}
+            onRowClick={(entry) => {
+              setConfirmedPayment(null);
+              drawerStack.openRoot('payment', entry.id);
+            }}
+            getRowAriaLabel={(entry) =>
+              `${t('finance:tooltips.viewPaymentDetails')} ${entry.entryNumber}`
+            }
             loading={paymentsQuery.isLoading}
             fetching={paymentsQuery.isFetching}
             searchPlaceholder={t('finance:searchLedger')}
@@ -1434,7 +1383,6 @@ export function FinancePage() {
                   onChange={(e) => {
                     setEntryTypeFilter(e.target.value as LedgerEntryType | '');
                     setPaymentPage(0);
-                    setSelectedPaymentIds(new Set());
                   }}
                   sx={{ minWidth: 145 }}
                 >
@@ -1453,7 +1401,6 @@ export function FinancePage() {
                   onChange={(e) => {
                     setPaymentMethodFilter(e.target.value as PaymentMethod | '');
                     setPaymentPage(0);
-                    setSelectedPaymentIds(new Set());
                   }}
                   sx={{ minWidth: 155 }}
                 >
@@ -1472,7 +1419,6 @@ export function FinancePage() {
                   onChange={(e) => {
                     setPaymentDateFrom(e.target.value);
                     setPaymentPage(0);
-                    setSelectedPaymentIds(new Set());
                   }}
                   slotProps={{ inputLabel: { shrink: true } }}
                   sx={{ width: 150 }}
@@ -1485,7 +1431,6 @@ export function FinancePage() {
                   onChange={(e) => {
                     setPaymentDateTo(e.target.value);
                     setPaymentPage(0);
-                    setSelectedPaymentIds(new Set());
                   }}
                   slotProps={{ inputLabel: { shrink: true } }}
                   sx={{ width: 150 }}
@@ -1528,7 +1473,6 @@ export function FinancePage() {
                       setPaymentDateTo('');
                       setPaymentSort('paidAtDesc');
                       setPaymentPage(0);
-                      setSelectedPaymentIds(new Set());
                     }}
                   >
                     {t('finance:controls.clearFilters')}
@@ -1689,30 +1633,29 @@ export function FinancePage() {
           setPaymentPreset(null);
         }}
         onSaved={async (createdPayment) => {
-          if (selectedChargeId && createdPayment?.chargeId) {
+          if (drawerStack.activeChargeId && createdPayment?.chargeId) {
             setConfirmedPayment(createdPayment);
-            setSelectedChargeId(createdPayment.chargeId);
+            drawerStack.openRoot('charge', createdPayment.chargeId);
           }
           await refreshFinance();
         }}
       />
 
       <ChargeDetailsHost
-        chargeId={selectedChargeId}
+        chargeId={drawerStack.activeChargeId}
         cachedCharges={charges}
         canEdit={canAdjust}
+        canReverse={canAdjust}
         confirmedPayment={confirmedPayment}
         onClose={() => {
-          setSelectedChargeId(null);
-          setReturnChargeId(null);
           setConfirmedPayment(null);
+          drawerStack.closeAll();
         }}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
         onChanged={refreshLeaseAndFinance}
-        onViewLease={(leaseId) => {
-          setReturnChargeId(selectedChargeId);
-          setSelectedChargeId(null);
-          setSelectedLeaseId(leaseId);
-        }}
+        onViewLease={(leaseId) => drawerStack.pushTarget('lease', leaseId)}
+        onInspectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
         onPayCharge={(ch) => {
           setConfirmedPayment(null);
           setPaymentPreset(buildChargePaymentPreset(ch));
@@ -1720,32 +1663,38 @@ export function FinancePage() {
         }}
       />
 
+      <PaymentDetailsHost
+        paymentId={drawerStack.activePaymentId}
+        cachedPayments={paymentsQuery.data?.items}
+        canReverse={canAdjust}
+        onClose={() => {
+          setConfirmedPayment(null);
+          drawerStack.closeAll();
+        }}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
+        onChanged={refreshLeaseAndFinance}
+        onViewInvoice={(chargeId) => drawerStack.pushTarget('charge', chargeId)}
+        onViewLease={(leaseId) => drawerStack.pushTarget('lease', leaseId)}
+        onSelectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
+      />
+
       <LeaseDetailsHost
-        leaseId={selectedLeaseId}
+        leaseId={drawerStack.activeLeaseId}
         cachedLeases={leases}
         canManage={canAdjust}
         onClose={() => {
-          setSelectedLeaseId(null);
-          setReturnChargeId(null);
           setConfirmedPayment(null);
+          drawerStack.closeAll();
         }}
-        onBack={
-          returnChargeId
-            ? () => {
-                setSelectedLeaseId(null);
-                setSelectedChargeId(returnChargeId);
-                setReturnChargeId(null);
-              }
-            : undefined
-        }
-        backLabel={returnChargeId ? t('tenants:drawer.backToInvoice') : undefined}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
         onChanged={refreshLeaseAndFinance}
         onInspectCharge={(ch) => {
-          setSelectedLeaseId(null);
-          setReturnChargeId(null);
           setConfirmedPayment(null);
-          setSelectedChargeId(ch.id);
+          drawerStack.pushTarget('charge', ch.id);
         }}
+        onInspectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
         onPayCharge={(ch) => {
           setConfirmedPayment(null);
           setPaymentPreset(buildChargePaymentPreset(ch));

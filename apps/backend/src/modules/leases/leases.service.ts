@@ -296,7 +296,7 @@ export class LeasesService {
         },
       }),
       this.prisma.tenant.findFirst({
-        where: { id: input.tenantId, deletedAt: null, isActive: true },
+        where: { id: input.tenantId, deletedAt: null },
       }),
       this.prisma.lease.count({
         where: { roomId: input.roomId, status: 'ACTIVE', deletedAt: null },
@@ -307,7 +307,7 @@ export class LeasesService {
       throw new NotFoundException('Room not found');
     }
     if (!tenant) {
-      throw new NotFoundException('Active tenant not found');
+      throw new NotFoundException('Tenant not found');
     }
     if (tenant.buildingId !== room.buildingId) {
       throw new BadRequestException('Selected tenant and room must belong to the same building');
@@ -358,6 +358,13 @@ export class LeasesService {
     const paymentFrequencyMonths = input.paymentFrequencyMonths ?? 1;
 
     const created = await this.prisma.$transaction(async (tx) => {
+      if (!tenant.isActive) {
+        await tx.tenant.update({
+          where: { id: tenant.id },
+          data: { isActive: true },
+        });
+      }
+
       const lease = await tx.lease.create({
         data: {
           leaseNumber,
@@ -402,6 +409,19 @@ export class LeasesService {
       let firstInvoicePaid = false;
       if (input.markFirstInvoicePaid && createdCharges.length > 0) {
         const firstCharge = createdCharges[0]!;
+        const initialMethod = input.initialPaymentMethod ?? 'CASH';
+        const supportsInitialBank =
+          initialMethod === 'BANK_TRANSFER' ||
+          initialMethod === 'CHECK' ||
+          initialMethod === 'MOBILE_MONEY';
+        let initialDepositDate: Date | null = null;
+        if (initialMethod === 'CHECK' && input.initialDepositDate) {
+          const parsedDeposit = new Date(input.initialDepositDate);
+          if (Number.isNaN(parsedDeposit.getTime())) {
+            throw new BadRequestException('Invalid initialDepositDate');
+          }
+          initialDepositDate = parsedDeposit;
+        }
         const stamp = new Date().toISOString().slice(0, 10).replaceAll('-', '');
         const payRand = crypto.randomBytes(3).toString('hex').toUpperCase();
         await tx.paymentEntry.create({
@@ -411,8 +431,12 @@ export class LeasesService {
             leaseId: lease.id,
             chargeId: firstCharge.id,
             amountCents: firstCharge.amountCents,
-            paymentMethod: input.initialPaymentMethod ?? 'CASH',
+            paymentMethod: initialMethod,
+            bankName: supportsInitialBank ? input.initialBankName?.trim() || null : null,
+            chequeNumber:
+              initialMethod === 'CHECK' ? input.initialChequeNumber?.trim() || null : null,
             referenceNumber: input.initialPaymentReference?.trim() || null,
+            depositDate: initialDepositDate,
             paidAt: new Date(),
             recordedByUserId: actorId,
           },

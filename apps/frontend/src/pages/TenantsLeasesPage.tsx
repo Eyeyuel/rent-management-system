@@ -38,6 +38,7 @@ import {
   useToast,
 } from '../components/index.ts';
 import { ChargeDetailsHost } from '../features/finance/ChargeDetailsHost.tsx';
+import { PaymentDetailsHost } from '../features/finance/PaymentDetailsHost.tsx';
 import { LeaseBillingDialog } from '../features/tenants/LeaseBillingDialog.tsx';
 import { LeaseDetailsDrawer } from '../features/tenants/LeaseDetailsDrawer.tsx';
 import { LeaseFormDialog } from '../features/tenants/LeaseFormDialog.tsx';
@@ -46,6 +47,7 @@ import { LeaseRenewDialog } from '../features/tenants/LeaseRenewDialog.tsx';
 import { RecordDepositDialog } from '../features/tenants/RecordDepositDialog.tsx';
 import { TenantDocumentsDialog } from '../features/tenants/TenantDocumentsDialog.tsx';
 import { TenantFormDialog } from '../features/tenants/TenantFormDialog.tsx';
+import { useInspectionDrawerStack } from '../hooks/useDrawerStack.ts';
 import { useFormatMoney } from '../hooks/useFormatMoney.ts';
 import { buildingsService } from '../services/buildings.service.ts';
 import {
@@ -85,8 +87,7 @@ export function TenantsLeasesPage() {
   const [litigationTarget, setLitigationTarget] = useState<LeaseRecord | null>(null);
   const [depositTarget, setDepositTarget] = useState<LeaseRecord | null>(null);
   const [deleteTenantTarget, setDeleteTenantTarget] = useState<TenantRecord | null>(null);
-  const [detailsLeaseId, setDetailsLeaseId] = useState<string | null>(null);
-  const [inspectChargeId, setInspectChargeId] = useState<string | null>(null);
+  const drawerStack = useInspectionDrawerStack();
   const [prevBuildingId, setPrevBuildingId] = useState(activeBuildingId);
   const [selectedLeaseIds, setSelectedLeaseIds] = useState<Set<string>>(() => new Set());
   const [batchBusy, setBatchBusy] = useState(false);
@@ -319,7 +320,7 @@ export function TenantsLeasesPage() {
             <Button
               size="small"
               variant="text"
-              onClick={() => setDetailsLeaseId(lease.id)}
+              onClick={() => drawerStack.openRoot('lease', lease.id)}
               sx={{ px: 0.5, minWidth: 0, fontWeight: 600 }}
             >
               {lease.leaseNumber}
@@ -465,7 +466,7 @@ export function TenantsLeasesPage() {
           return (
             <Stack direction="row" spacing={0.5}>
               <Tooltip title={t('tenants:tooltips.viewLeaseHistory')}>
-                <IconButton size="small" onClick={() => setDetailsLeaseId(lease.id)}>
+                <IconButton size="small" onClick={() => drawerStack.openRoot('lease', lease.id)}>
                   <HistoryOutlinedIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
@@ -506,7 +507,7 @@ export function TenantsLeasesPage() {
         },
       },
     ],
-    [canTerminate, formatMoney, handleWordAgreement, language, t],
+    [canTerminate, drawerStack, formatMoney, handleWordAgreement, language, t],
   );
 
   const selectedLeasesArray = useMemo(() => Array.from(selectedLeaseIds), [selectedLeaseIds]);
@@ -532,8 +533,8 @@ export function TenantsLeasesPage() {
   const tenants = tenantsQuery.data?.items ?? [];
   const leases = leasesQuery.data?.items ?? [];
   const vacantRooms = vacantRoomsQuery.data?.items ?? [];
-  const detailsLease = detailsLeaseId
-    ? (leases.find((item) => item.id === detailsLeaseId) ?? null)
+  const detailsLease = drawerStack.activeLeaseId
+    ? (leases.find((item) => item.id === drawerStack.activeLeaseId) ?? null)
     : null;
 
   return (
@@ -682,27 +683,40 @@ export function TenantsLeasesPage() {
       <LeaseDetailsDrawer
         lease={detailsLease}
         canManage={canTerminate}
-        onClose={() => setDetailsLeaseId(null)}
+        onClose={drawerStack.closeAll}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
         onRenew={(target) => setRenewTarget(target)}
         onEditBilling={(target) => setBillingTarget(target)}
         onManageLitigation={(target) => setLitigationTarget(target)}
         onRecordDeposit={(target) => setDepositTarget(target)}
         onExportWord={(target) => void handleWordAgreement(target)}
-        onInspectCharge={(ch) => {
-          setDetailsLeaseId(null);
-          setInspectChargeId(ch.id);
-        }}
+        onInspectCharge={(ch) => drawerStack.pushTarget('charge', ch.id)}
+        onInspectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
       />
 
       <ChargeDetailsHost
-        chargeId={inspectChargeId}
+        chargeId={drawerStack.activeChargeId}
         canEdit={canTerminate}
-        onClose={() => setInspectChargeId(null)}
+        canReverse={canTerminate}
+        onClose={drawerStack.closeAll}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
         onChanged={refreshLeasing}
-        onViewLease={(leaseId) => {
-          setInspectChargeId(null);
-          setDetailsLeaseId(leaseId);
-        }}
+        onViewLease={(leaseId) => drawerStack.pushTarget('lease', leaseId)}
+        onInspectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
+      />
+
+      <PaymentDetailsHost
+        paymentId={drawerStack.activePaymentId}
+        canReverse={canTerminate}
+        onClose={drawerStack.closeAll}
+        onBack={drawerStack.goBack}
+        backLabel={drawerStack.backLabel}
+        onChanged={refreshLeasing}
+        onViewInvoice={(chargeId) => drawerStack.pushTarget('charge', chargeId)}
+        onViewLease={(leaseId) => drawerStack.pushTarget('lease', leaseId)}
+        onSelectPayment={(paymentId) => drawerStack.pushTarget('payment', paymentId)}
       />
 
       <LeaseLitigationDialog

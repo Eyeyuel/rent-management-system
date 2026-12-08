@@ -343,7 +343,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
               email: histBlueprint.email,
               idNumber: histBlueprint.idNumber,
               emergencyContact: histBlueprint.emergencyContact,
-              isActive: false,
+              isActive: true,
               createdAt: monthStartUtc(now, 23),
             },
           });
