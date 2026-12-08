@@ -709,9 +709,10 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
     expect(screen.getByLabelText(/Cheque Number/i)).toBeInTheDocument();
     expect(screen.getByText(/Date of Deposit/i)).toBeInTheDocument();
 
-    // Switch to Bank Transfer -> Cheque Number hides, Credit Reference stays
+    // Switch to Bank Transfer -> Cheque Number and Date of Deposit hide, Credit Reference stays
     await user.click(screen.getByRole('button', { name: 'Bank Transfer' }));
     expect(screen.queryByLabelText(/Cheque Number/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Date of Deposit/i)).not.toBeInTheDocument();
     const bankInput = screen.getByLabelText(/^Bank$/i);
     await user.click(bankInput);
     await user.type(bankInput, 'Abyssinia');
@@ -732,6 +733,7 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
           bankName: 'Bank of Abyssinia',
           chequeNumber: undefined,
           referenceNumber: 'FT-55001',
+          depositDate: undefined,
           reason: 'Paid at Bole branch',
         }),
       );

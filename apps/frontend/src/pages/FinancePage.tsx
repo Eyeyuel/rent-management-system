@@ -771,7 +771,9 @@ export function FinancePage() {
             entry.referenceNumber
               ? t('finance:ledgerMeta.refShort', { value: entry.referenceNumber })
               : null,
-            entry.depositDate
+            entry.depositDate &&
+            (entry.paymentMethod === 'CHECK' ||
+              entry.depositDate.slice(0, 10) !== entry.paidAt.slice(0, 10))
               ? t('finance:ledgerMeta.depositShort', { date: entry.depositDate.slice(0, 10) })
               : null,
           ].filter((part): part is string => Boolean(part));

@@ -1,4 +1,5 @@
 import {
+  Autocomplete,
   Button,
   Card,
   CardContent,
@@ -175,6 +176,32 @@ describe('createAppTheme & Appearance Switching', () => {
 
     const selectInput = screen.getByRole('combobox');
     expect(getComputedStyle(selectInput).paddingRight).toBe('32px');
+  });
+
+  it('keeps Autocomplete clear indicator IconButtons borderless and transparent in Light and Dark modes', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      useAppStore.getState().setThemePreference(mode);
+      const { container, unmount } = render(
+        <AppProviders
+          queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <Autocomplete
+            size="small"
+            freeSolo
+            options={['Zemen Bank']}
+            value="Zemen Bank"
+            renderInput={(params) => <TextField {...params} label="Bank" size="small" />}
+          />
+        </AppProviders>,
+      );
+
+      const clearBtn = container.querySelector('.MuiAutocomplete-clearIndicator');
+      expect(clearBtn).not.toBeNull();
+      const computed = getComputedStyle(clearBtn as Element);
+      expect(computed.borderStyle).toBe('none');
+      expect(computed.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+      unmount();
+    }
   });
 
   it('defines crisp success contained button contrast across all presets in both Light and Dark modes', () => {

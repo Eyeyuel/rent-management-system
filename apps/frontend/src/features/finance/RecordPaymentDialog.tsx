@@ -108,7 +108,7 @@ function BankAutocompleteField({
           <Autocomplete<string, false, false, true>
             freeSolo
             options={[...ETHIOPIAN_BANKS]}
-            value={textValue}
+            value={textValue || null}
             inputValue={textValue}
             onChange={(_e, next) => field.onChange(next ?? '')}
             onInputChange={(_e, next) => field.onChange(next)}
@@ -357,6 +357,7 @@ export function RecordPaymentDialog({
     const method = values.paymentMethod;
     const isBankOrCheque = method === 'BANK_TRANSFER' || method === 'CHECK';
     const supportsBank = isBankOrCheque || method === 'MOBILE_MONEY';
+    const paidAtClean = cleanOptionalText(values.paidAt);
 
     try {
       const createdPayment = await financeService.recordPayment({
@@ -367,8 +368,8 @@ export function RecordPaymentDialog({
         bankName: supportsBank ? cleanOptionalText(values.bankName) : undefined,
         chequeNumber: method === 'CHECK' ? cleanOptionalText(values.chequeNumber) : undefined,
         referenceNumber: cleanOptionalText(values.referenceNumber),
-        paidAt: cleanOptionalText(values.paidAt),
-        depositDate: isBankOrCheque ? cleanOptionalText(values.depositDate) : undefined,
+        paidAt: paidAtClean,
+        depositDate: method === 'CHECK' ? cleanOptionalText(values.depositDate) : undefined,
         reason: cleanOptionalText(values.reason),
       });
       showToast(t('finance:toasts.paymentSaved'), 'success');
@@ -673,7 +674,7 @@ export function RecordPaymentDialog({
                     onChange={(_e, next: PaymentMethod | null) => {
                       if (!next) return;
                       field.onChange(next);
-                      if ((next === 'BANK_TRANSFER' || next === 'CHECK') && !watchedDepositDate) {
+                      if (next === 'CHECK' && !watchedDepositDate) {
                         setValue('depositDate', watchedPaidAt || todayIso);
                       }
                     }}
@@ -711,11 +712,6 @@ export function RecordPaymentDialog({
                   name="referenceNumber"
                   control={control}
                   label={t('finance:form.creditTransferRef')}
-                />
-                <DualCalendarDateField
-                  name="depositDate"
-                  control={control}
-                  label={t('finance:form.depositDate')}
                 />
               </>
             ) : watchedMethod === 'CHECK' ? (

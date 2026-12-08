@@ -1393,9 +1393,11 @@ export class FinanceService {
     const paidDateText = paidDual.ec
       ? `${paidDual.gc} (${paidDual.ec})`
       : entry.paidAt.slice(0, 10);
-    const depositDual = entry.depositDate
-      ? formatDualCalendarDate(entry.depositDate, locale)
-      : null;
+    const showDepositDate =
+      Boolean(entry.depositDate) &&
+      (entry.paymentMethod === 'CHECK' ||
+        entry.depositDate!.slice(0, 10) !== entry.paidAt.slice(0, 10));
+    const depositDual = showDepositDate ? formatDualCalendarDate(entry.depositDate!, locale) : null;
     const depositDateText = depositDual
       ? depositDual.ec
         ? `${depositDual.gc} (${depositDual.ec})`

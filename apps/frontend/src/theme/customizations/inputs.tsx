@@ -391,17 +391,43 @@ export function getInputsCustomizations(preset: ThemePresetDefinition): Componen
               },
             },
           ],
-          '.MuiInputAdornment-root &': {
+          '.MuiInputAdornment-root &, .MuiInputAdornment-root &:not(.Mui-disabled)': {
             width: 'auto',
             height: 'auto',
             padding: '6px',
             border: 'none',
             backgroundColor: 'transparent',
             borderRadius: '999px',
+            ...theme.applyStyles('dark', {
+              border: 'none',
+              backgroundColor: 'transparent',
+            }),
           },
           '.MuiInputAdornment-root &:hover:not(.Mui-disabled)': {
+            border: 'none',
             backgroundColor: isMonochrome ? MUI_GRAY[100] : preset.light.actionHover,
             ...theme.applyStyles('dark', {
+              border: 'none',
+              backgroundColor: isMonochrome ? MUI_GRAY[800] : preset.dark.actionHover,
+            }),
+          },
+          '.MuiAutocomplete-endAdornment &, .MuiAutocomplete-endAdornment &:not(.Mui-disabled)': {
+            width: 'auto',
+            height: 'auto',
+            padding: '4px',
+            border: 'none',
+            backgroundColor: 'transparent',
+            borderRadius: '999px',
+            ...theme.applyStyles('dark', {
+              border: 'none',
+              backgroundColor: 'transparent',
+            }),
+          },
+          '.MuiAutocomplete-endAdornment &:hover:not(.Mui-disabled)': {
+            border: 'none',
+            backgroundColor: isMonochrome ? MUI_GRAY[100] : preset.light.actionHover,
+            ...theme.applyStyles('dark', {
+              border: 'none',
               backgroundColor: isMonochrome ? MUI_GRAY[800] : preset.dark.actionHover,
             }),
           },

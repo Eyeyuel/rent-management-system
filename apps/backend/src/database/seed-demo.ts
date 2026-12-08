@@ -639,8 +639,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
                     : null;
             const seededChequeNumber =
               payMethod === 'CHECK' ? `CHQ-${String(10000 + paymentSeq)}` : null;
-            const seededDepositDate =
-              payMethod === 'BANK_TRANSFER' || payMethod === 'CHECK' ? safePaidAt : null;
+            const seededDepositDate = payMethod === 'CHECK' ? safePaidAt : null;
 
             await tx.paymentEntry.create({
               data: {
@@ -682,7 +681,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
                 bankName: 'Commercial Bank of Ethiopia',
                 referenceNumber: `DUP-${inv.periodMonth.replace('-', '')}`,
                 paidAt: safePaidAt,
-                depositDate: safePaidAt,
+                depositDate: null,
                 recordedByUserId: staffUser.id,
                 createdAt: safePaidAt,
               },
@@ -757,7 +756,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
           bankName: bank,
           referenceNumber: `DEP-${String(1000 + depIdx)}`,
           paidAt: safeDepPaidAt,
-          depositDate: safeDepPaidAt,
+          depositDate: null,
           reason: 'Security deposit / guarantee received',
           recordedByUserId: adminUser.id,
           createdAt: safeDepPaidAt,

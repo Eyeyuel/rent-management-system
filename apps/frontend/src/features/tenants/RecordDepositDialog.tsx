@@ -65,7 +65,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
       chequeNumber: '',
       referenceNumber: '',
       paidAt: todayIso,
-      depositDate: todayIso,
+      depositDate: '',
       reason: '',
     },
   });
@@ -80,7 +80,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
       chequeNumber: '',
       referenceNumber: '',
       paidAt: todayIso,
-      depositDate: todayIso,
+      depositDate: '',
       reason: '',
     });
   }, [lease, reset, todayIso]);
@@ -102,7 +102,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
         chequeNumber: method === 'CHECK' ? cleanOptional(values.chequeNumber) : undefined,
         referenceNumber: cleanOptional(values.referenceNumber),
         paidAt: cleanOptional(values.paidAt),
-        depositDate: isBankOrCheque ? cleanOptional(values.depositDate) : undefined,
+        depositDate: method === 'CHECK' ? cleanOptional(values.depositDate) : undefined,
         reason: cleanOptional(values.reason),
       });
       showToast(t('tenants:deposit.savedToast'), 'success');
@@ -160,7 +160,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
                 onChange={(_e, next: PaymentMethod | null) => {
                   if (!next) return;
                   field.onChange(next);
-                  if ((next === 'BANK_TRANSFER' || next === 'CHECK') && !watchedDepositDate) {
+                  if (next === 'CHECK' && !watchedDepositDate) {
                     setValue('depositDate', watchedPaidAt || todayIso);
                   }
                 }}
@@ -196,7 +196,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
                 <Autocomplete<string, false, false, true>
                   freeSolo
                   options={[...ETHIOPIAN_BANKS]}
-                  value={textValue}
+                  value={textValue || null}
                   inputValue={textValue}
                   onChange={(_e, next) => field.onChange(next ?? '')}
                   onInputChange={(_e, next) => field.onChange(next)}
@@ -271,7 +271,7 @@ export function RecordDepositDialog({ lease, onClose, onSaved }: RecordDepositDi
           </Grid>
         </Grid>
 
-        {watchedMethod === 'BANK_TRANSFER' || watchedMethod === 'CHECK' ? (
+        {watchedMethod === 'CHECK' ? (
           <DualCalendarDateField
             name="depositDate"
             control={control}
