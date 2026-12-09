@@ -3,7 +3,6 @@ import type { reportsEn } from '../en/reports.ts';
 
 export const reportsAm: DeepWidenString<typeof reportsEn> = {
   title: 'ሪፖርቶች እና ወጪዎች',
-  subtitle: 'በህንጻ፣ በወለል፣ በክፍል፣ በመገልገያ ቆጣሪ፣ በግብር፣ በተከራይ መግለጫ እና በትርፍ/ኪሳራ ከExcel፣ PDF እና Word ጋር።',
   loading: 'የአስተዳደር እና የሂሳብ ሪፖርቶች በማስላት ላይ...',
   loadError: 'ሪፖርቶችን ማመንጨት አልተቻለም',
   month: 'ወር',

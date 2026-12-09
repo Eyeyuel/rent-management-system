@@ -3,7 +3,6 @@ import type { reportsEn } from '../en/reports.ts';
 
 export const reportsTi: DeepWidenString<typeof reportsEn> = {
   title: 'ጸብጻባትን ሰደድን',
-  subtitle: 'ብህንጻ፣ ብደርቢ፣ ብክፍሊ፣ ብቆጻሪ መገልገልቲ፣ ብግብሪ፣ ብመግለጺ ተኻራዪን ትርፊ/ክሳራን ምስ Excel፣ PDF ከምኡውን Word።',
   loading: 'ጸብጻባት ምምሕዳርን ሒሳብን ይጽብጸብ ኣሎ...',
   loadError: 'ጸብጻባት ምፍጣር ኣይተኻእለን',
   month: 'ወርሒ',

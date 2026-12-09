@@ -1,7 +1,5 @@
 export const reportsEn = {
   title: 'Reports & Exports',
-  subtitle:
-    'Building, floor, room, utility meter, tax, tenant statement, and P&L reports with Excel, PDF, and Word exports.',
   loading: 'Calculating management and accounting reports...',
   loadError: 'Unable to generate reports',
   month: 'Month',

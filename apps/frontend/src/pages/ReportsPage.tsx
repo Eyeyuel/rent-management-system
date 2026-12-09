@@ -306,7 +306,6 @@ export function ReportsPage() {
     <Stack spacing={2.5}>
       <PageHeader
         title={t('reports:title')}
-        subtitle={t('reports:subtitle')}
         actions={
           <>
             <Button
