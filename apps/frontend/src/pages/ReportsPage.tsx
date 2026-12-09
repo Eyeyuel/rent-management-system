@@ -1,3 +1,4 @@
+import ApartmentIcon from '@mui/icons-material/Apartment';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
@@ -25,15 +26,15 @@ import {
   PrintLanguageMenuButton,
   useToast,
 } from '../components/index.ts';
+import { BuildingSummaryVisualPanel } from '../features/reports/BuildingSummaryVisualPanel.tsx';
+import { ExpenseCategoryVisualPanel } from '../features/reports/ExpenseCategoryVisualPanel.tsx';
+import { OccupancyVisualPanel } from '../features/reports/OccupancyVisualPanel.tsx';
 import { ReportsFilterBar } from '../features/reports/ReportsFilterBar.tsx';
 import { ReportsSummaryStrip } from '../features/reports/ReportsSummaryStrip.tsx';
 import {
-  buildCollectionReportColumns,
   buildExpenseLedgerColumns,
-  buildExpenseReportColumns,
   buildInvoiceTaxColumns,
   buildLeaseRenewalHistoryColumns,
-  buildOccupancyReportColumns,
   buildOverdueReportColumns,
   buildTenantRosterColumns,
   buildUnitPerformanceColumns,
@@ -216,16 +217,8 @@ export function ReportsPage() {
     [showToast, t],
   );
 
-  const collectionCols = useMemo(
-    () => buildCollectionReportColumns(t, formatMoney),
-    [formatMoney, t],
-  );
   const utilityCols = useMemo(() => buildUtilityUsageColumns(t, formatMoney), [formatMoney, t]);
   const invoiceTaxCols = useMemo(() => buildInvoiceTaxColumns(t, formatMoney), [formatMoney, t]);
-  const occupancyCols = useMemo(
-    () => buildOccupancyReportColumns(t, formatMoney),
-    [formatMoney, t],
-  );
   const unitPerformanceCols = useMemo(
     () =>
       buildUnitPerformanceColumns(t, formatMoney, (roomType) =>
@@ -237,10 +230,6 @@ export function ReportsPage() {
     () =>
       buildOverdueReportColumns((leaseId) => void handleOverdueWordNotice(leaseId), t, formatMoney),
     [formatMoney, handleOverdueWordNotice, t],
-  );
-  const expenseSummaryCols = useMemo(
-    () => buildExpenseReportColumns(t, formatMoney),
-    [formatMoney, t],
   );
   const expenseLedgerCols = useMemo(
     () => buildExpenseLedgerColumns(t, formatMoney),
@@ -272,9 +261,9 @@ export function ReportsPage() {
     () => overview?.filterOptions.buildings.find((b) => b.id === activeBuildingId) ?? null,
     [activeBuildingId, overview?.filterOptions.buildings],
   );
-  const buildingScopeLabel = activeBuilding
-    ? `${activeBuilding.name} (${activeBuilding.code})`
-    : t('reports:filters.allBuildings');
+  const pageTitle = activeBuilding
+    ? `${activeBuilding.name} — ${t('reports:title')}`
+    : t('reports:title');
 
   const filteredUtilityUsage = useMemo(() => {
     const rows = overview?.utilityUsage ?? [];
@@ -310,7 +299,19 @@ export function ReportsPage() {
   return (
     <Stack spacing={2.5}>
       <PageHeader
-        title={t('reports:title')}
+        title={pageTitle}
+        badge={
+          activeBuilding ? (
+            <Chip
+              icon={<ApartmentIcon fontSize="small" />}
+              size="small"
+              color="primary"
+              variant="outlined"
+              label={activeBuilding.code}
+              sx={{ fontWeight: 600 }}
+            />
+          ) : undefined
+        }
         actions={
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
             <PrintLanguageMenuButton
@@ -338,7 +339,6 @@ export function ReportsPage() {
       />
 
       <ReportsFilterBar
-        buildingLabel={buildingScopeLabel}
         allTime={allTime}
         fromMonth={allTime ? (overview?.fromMonth ?? dateRange.fromMonth) : dateRange.fromMonth}
         toMonth={allTime ? (overview?.toMonth ?? dateRange.toMonth) : dateRange.toMonth}
@@ -350,7 +350,12 @@ export function ReportsPage() {
         onSelectAllTime={() => setAllTime(true)}
       />
 
-      <ReportsSummaryStrip summary={overview?.summary} formatMoney={formatMoney} />
+      <ReportsSummaryStrip
+        summary={overview?.summary}
+        monthlyTrend={overview?.monthlyTrend}
+        expenseSummary={overview?.expenseSummary}
+        formatMoney={formatMoney}
+      />
 
       <Tabs
         value={kind}
@@ -367,12 +372,12 @@ export function ReportsPage() {
       </Tabs>
 
       {kind === 'collection-summary' ? (
-        <DataTable
-          data={overview?.collectionSummary ?? []}
-          columns={collectionCols}
-          loading={overviewQuery.isLoading}
-          fetching={overviewQuery.isFetching}
-          minBodyHeight={300}
+        <BuildingSummaryVisualPanel
+          rows={overview?.collectionSummary ?? []}
+          monthlyTrend={overview?.monthlyTrend ?? []}
+          fromMonth={overview?.fromMonth ?? dateRange.fromMonth}
+          toMonth={overview?.toMonth ?? dateRange.toMonth}
+          formatMoney={formatMoney}
         />
       ) : kind === 'invoice-tax-detail' ? (
         <Stack spacing={1.5}>
@@ -397,7 +402,7 @@ export function ReportsPage() {
               columns={invoiceTaxCols}
               loading={overviewQuery.isLoading}
               fetching={overviewQuery.isFetching}
-              minBodyHeight={300}
+              minBodyHeight={200}
             />
           ) : (
             <Stack spacing={1.5}>
@@ -441,7 +446,7 @@ export function ReportsPage() {
                 columns={utilityCols}
                 loading={overviewQuery.isLoading}
                 fetching={overviewQuery.isFetching}
-                minBodyHeight={300}
+                minBodyHeight={200}
               />
             </Stack>
           )}
@@ -462,13 +467,11 @@ export function ReportsPage() {
             </ToggleButtonGroup>
           </Stack>
           {occupancyView === 'summary' ? (
-            <DataTable
-              data={overview?.occupancy ?? []}
-              columns={occupancyCols}
-              toolbarExtra={liveSnapshotChip}
-              loading={overviewQuery.isLoading}
-              fetching={overviewQuery.isFetching}
-              minBodyHeight={300}
+            <OccupancyVisualPanel
+              occupancy={overview?.occupancy ?? []}
+              unitPerformance={overview?.unitPerformance ?? []}
+              liveBadge={liveSnapshotChip}
+              formatMoney={formatMoney}
             />
           ) : (
             <DataTable
@@ -476,7 +479,7 @@ export function ReportsPage() {
               columns={unitPerformanceCols}
               loading={overviewQuery.isLoading}
               fetching={overviewQuery.isFetching}
-              minBodyHeight={300}
+              minBodyHeight={200}
             />
           )}
         </Stack>
@@ -526,15 +529,12 @@ export function ReportsPage() {
               columns={expenseLedgerCols}
               loading={overviewQuery.isLoading}
               fetching={overviewQuery.isFetching}
-              minBodyHeight={300}
+              minBodyHeight={200}
             />
           ) : (
-            <DataTable
-              data={overview?.expenseSummary ?? []}
-              columns={expenseSummaryCols}
-              loading={overviewQuery.isLoading}
-              fetching={overviewQuery.isFetching}
-              minBodyHeight={300}
+            <ExpenseCategoryVisualPanel
+              categories={overview?.expenseSummary ?? []}
+              formatMoney={formatMoney}
             />
           )}
         </Stack>
@@ -573,7 +573,7 @@ export function ReportsPage() {
             onSelectionChange={setSelectedOverdueLeaseIds}
             loading={overviewQuery.isLoading}
             fetching={overviewQuery.isFetching}
-            minBodyHeight={300}
+            minBodyHeight={200}
           />
         </Stack>
       ) : (
@@ -602,7 +602,7 @@ export function ReportsPage() {
               toolbarExtra={liveSnapshotChip}
               loading={overviewQuery.isLoading}
               fetching={overviewQuery.isFetching}
-              minBodyHeight={300}
+              minBodyHeight={200}
             />
           ) : (
             <DataTable
@@ -611,7 +611,7 @@ export function ReportsPage() {
               toolbarExtra={liveSnapshotChip}
               loading={overviewQuery.isLoading}
               fetching={overviewQuery.isFetching}
-              minBodyHeight={300}
+              minBodyHeight={200}
             />
           )}
         </Stack>

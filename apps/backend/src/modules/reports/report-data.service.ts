@@ -12,6 +12,7 @@ import type {
   OverdueBalanceRow,
   ReportAppliedFilters,
   ReportFilterOptions,
+  ReportMonthlyTrendPoint,
   ReportsOverview,
   ReportsSummaryMetrics,
   TenantRosterRow,
@@ -109,6 +110,85 @@ function formatRatioPercent(numerator: number, denominator: number): number | nu
     return null;
   }
   return Math.round((numerator / denominator) * 1000) / 10;
+}
+
+function enumerateMonthsBetween(fromMonth: string, toMonth: string): string[] {
+  const [fromY, fromM] = fromMonth.split('-').map(Number);
+  const [toY, toM] = toMonth.split('-').map(Number);
+  if (!fromY || !fromM || !toY || !toM || fromMonth > toMonth) {
+    return fromMonth <= toMonth ? [fromMonth] : [];
+  }
+  const result: string[] = [];
+  let y = fromY;
+  let m = fromM;
+  while (y < toY || (y === toY && m <= toM)) {
+    result.push(`${y}-${String(m).padStart(2, '0')}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return result;
+}
+
+function buildMonthlyTrend(
+  fromMonth: string,
+  toMonth: string,
+  invoiceTaxDetails: InvoiceTaxDetailRow[],
+  expenseEntries: ExpenseLedgerRow[],
+): ReportMonthlyTrendPoint[] {
+  const map = new Map<string, ReportMonthlyTrendPoint>();
+  const ensureBucket = (periodMonth: string): ReportMonthlyTrendPoint => {
+    const existing = map.get(periodMonth);
+    if (existing) return existing;
+    const created: ReportMonthlyTrendPoint = {
+      periodMonth,
+      baseRentCents: 0,
+      vatCents: 0,
+      withholdingCents: 0,
+      utilitiesTotalCents: 0,
+      billedCents: 0,
+      collectedCents: 0,
+      outstandingCents: 0,
+      expensesCents: 0,
+      netOperatingCents: 0,
+      invoiceCount: 0,
+      expenseCount: 0,
+    };
+    map.set(periodMonth, created);
+    return created;
+  };
+
+  for (const ym of enumerateMonthsBetween(fromMonth, toMonth)) {
+    ensureBucket(ym);
+  }
+
+  for (const inv of invoiceTaxDetails) {
+    const bucket = ensureBucket(inv.periodMonth);
+    bucket.baseRentCents += inv.baseRentCents;
+    bucket.vatCents += inv.vatCents;
+    bucket.withholdingCents += inv.withholdingCents;
+    bucket.utilitiesTotalCents += inv.utilitiesTotalCents;
+    bucket.billedCents += inv.amountCents;
+    bucket.collectedCents += inv.paidCents;
+    bucket.outstandingCents += inv.outstandingCents;
+    bucket.invoiceCount += 1;
+  }
+
+  for (const exp of expenseEntries) {
+    const ym = exp.expenseDate.slice(0, 7);
+    const bucket = ensureBucket(ym);
+    bucket.expensesCents += exp.amountCents;
+    bucket.expenseCount += 1;
+  }
+
+  return Array.from(map.values())
+    .sort((a, b) => a.periodMonth.localeCompare(b.periodMonth))
+    .map((point) => ({
+      ...point,
+      netOperatingCents: point.collectedCents - point.expensesCents,
+    }));
 }
 
 /**
@@ -998,6 +1078,8 @@ export class ReportDataService {
       overdueLeaseCount: overdueBalances.length,
     };
 
+    const monthlyTrend = buildMonthlyTrend(fromMonth, toMonth, invoiceTaxDetails, expenseEntries);
+
     const appliedFilters: ReportAppliedFilters = {
       fromMonth,
       toMonth,
@@ -1018,6 +1100,7 @@ export class ReportDataService {
       toMonth,
       appliedFilters,
       summary,
+      monthlyTrend,
       filterOptions,
       collectionSummary,
       utilityUsage,

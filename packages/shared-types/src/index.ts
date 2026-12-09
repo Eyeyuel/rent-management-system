@@ -757,6 +757,21 @@ export interface ReportAppliedFilters {
   leaseStatus?: LeaseStatus;
 }
 
+export interface ReportMonthlyTrendPoint {
+  periodMonth: string;
+  baseRentCents: number;
+  vatCents: number;
+  withholdingCents: number;
+  utilitiesTotalCents: number;
+  billedCents: number;
+  collectedCents: number;
+  outstandingCents: number;
+  expensesCents: number;
+  netOperatingCents: number;
+  invoiceCount: number;
+  expenseCount: number;
+}
+
 export interface ReportsOverview {
   generatedAt: string;
   month: string;
@@ -764,6 +779,7 @@ export interface ReportsOverview {
   toMonth: string;
   appliedFilters: ReportAppliedFilters;
   summary: ReportsSummaryMetrics;
+  monthlyTrend: ReportMonthlyTrendPoint[];
   filterOptions: ReportFilterOptions;
   collectionSummary: CollectionSummaryRow[];
   utilityUsage: UtilityUsageReportRow[];

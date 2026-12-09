@@ -388,6 +388,19 @@ describe('Document Generation Reports (e2e)', () => {
     expect(
       legacyOverview.summary.totalCollectedCents - legacyOverview.summary.totalExpensesCents,
     ).toBe(legacyOverview.summary.netOperatingCents);
+    expect(legacyOverview.monthlyTrend.length).toBe(3);
+    expect(legacyOverview.monthlyTrend.reduce((s, m) => s + m.billedCents, 0)).toBe(
+      legacyOverview.summary.totalBilledCents,
+    );
+    expect(legacyOverview.monthlyTrend.reduce((s, m) => s + m.collectedCents, 0)).toBe(
+      legacyOverview.summary.totalCollectedCents,
+    );
+    expect(legacyOverview.monthlyTrend.reduce((s, m) => s + m.expensesCents, 0)).toBe(
+      legacyOverview.summary.totalExpensesCents,
+    );
+    expect(legacyOverview.monthlyTrend.reduce((s, m) => s + m.netOperatingCents, 0)).toBe(
+      legacyOverview.summary.netOperatingCents,
+    );
     expect(legacyOverview.summary.expenseEntryCount).toBeGreaterThanOrEqual(0);
     const l2Roster = legacyOverview.tenantRoster.find((row) => row.leaseId === l2.id);
     expect(l2Roster).toBeDefined();

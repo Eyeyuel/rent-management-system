@@ -358,6 +358,22 @@ describe('Phase 8 Domain UI Modules', () => {
         expenseEntryCount: 1,
         overdueLeaseCount: 0,
       },
+      monthlyTrend: [
+        {
+          periodMonth: '2026-12',
+          baseRentCents: 1200000,
+          vatCents: 180000,
+          withholdingCents: 24000,
+          utilitiesTotalCents: 144000,
+          billedCents: 1500000,
+          collectedCents: 1200000,
+          outstandingCents: 300000,
+          expensesCents: 200000,
+          netOperatingCents: 1000000,
+          invoiceCount: 1,
+          expenseCount: 1,
+        },
+      ],
       filterOptions: {
         buildings: [{ id: 'b1', code: 'BLD-A', name: 'Bole Tower' }],
         floors: [2],
@@ -441,11 +457,52 @@ describe('Phase 8 Domain UI Modules', () => {
         },
       ],
       invoiceTaxDetails: [],
-      occupancy: [],
-      unitPerformance: [],
+      occupancy: [
+        {
+          buildingId: 'b1',
+          buildingName: 'Bole Tower',
+          buildingCode: 'BLD-A',
+          totalRooms: 1,
+          occupiedRooms: 1,
+          vacantRooms: 0,
+          maintenanceRooms: 0,
+          occupancyRatePercent: 100,
+          monthlyPotentialCents: 1200000,
+          activeContractRentCents: 1200000,
+          totalSizeSqm: 40,
+          occupiedSizeSqm: 40,
+        },
+      ],
+      unitPerformance: [
+        {
+          roomId: 'r1',
+          buildingId: 'b1',
+          buildingCode: 'BLD-A',
+          buildingName: 'Bole Tower',
+          floor: 2,
+          roomNumber: '204',
+          roomType: 'Office',
+          sizeSqm: 40,
+          monthlyRateCents: 1200000,
+          ratePerSqmCents: 30000,
+          status: 'OCCUPIED',
+          activeTenantName: 'Dawit Tesfaye',
+          leaseCount: 1,
+          billedCents: 1500000,
+          utilitiesBilledCents: 144000,
+          collectedCents: 1200000,
+          outstandingCents: 300000,
+        },
+      ],
       accountStatement: [],
       overdueBalances: [],
-      expenseSummary: [],
+      expenseSummary: [
+        {
+          category: 'Maintenance',
+          expenseCount: 1,
+          totalAmountCents: 200000,
+        },
+      ],
       expenseEntries: [],
       tenantRoster: [],
       leaseRenewals: [
@@ -494,13 +551,26 @@ describe('Phase 8 Domain UI Modules', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/BLD-A · Bole Tower/i)).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: /Bole Tower — Reports & Exports/i }),
+      ).toBeInTheDocument();
     });
-    expect(screen.getByText(/Building: Bole Tower \(BLD-A\)/i)).toBeInTheDocument();
+    expect(screen.getByText('BLD-A')).toBeInTheDocument();
+    expect(screen.getByText('Collection & Financial Statement')).toBeInTheDocument();
     expect(screen.getAllByText('Operating Expenses').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('1 expense entries')).toBeInTheDocument();
-    expect(screen.getByText('WHT')).toBeInTheDocument();
+    expect(screen.getByText(/1 entries · Top: Maintenance \(100%\)/i)).toBeInTheDocument();
+    expect(screen.getByText('− WHT')).toBeInTheDocument();
     expect(screen.getAllByText('80%').length).toBeGreaterThanOrEqual(2);
+
+    // Switch to Rooms & Floors visual occupancy summary
+    await user.click(screen.getByRole('tab', { name: /Rooms & Floors/i }));
+    expect(await screen.findByText('Room Occupancy Mix')).toBeInTheDocument();
+    expect(screen.getByText(/Floor 2/i)).toBeInTheDocument();
+
+    // Switch to Operating Expenses -> By Category visual panel
+    await user.click(screen.getByRole('tab', { name: /Operating Expenses/i }));
+    await user.click(screen.getByRole('button', { name: /By Category/i }));
+    expect(await screen.findByText('Category Spend Breakdown')).toBeInTheDocument();
 
     // Switch to Invoices & Taxes -> Utilities & Services sub-view
     await user.click(screen.getByRole('tab', { name: /Invoices & Taxes/i }));

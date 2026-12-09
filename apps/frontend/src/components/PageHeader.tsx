@@ -4,10 +4,11 @@ import type { ReactNode } from 'react';
 interface PageHeaderProps {
   title: string;
   subtitle?: string;
+  badge?: ReactNode;
   actions?: ReactNode;
 }
 
-export function PageHeader({ title, subtitle, actions }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, badge, actions }: PageHeaderProps) {
   return (
     <Box
       sx={{
@@ -19,9 +20,17 @@ export function PageHeader({ title, subtitle, actions }: PageHeaderProps) {
       }}
     >
       <Box>
-        <Typography variant="h1" component="h1">
-          {title}
-        </Typography>
+        <Stack
+          direction="row"
+          spacing={1.25}
+          useFlexGap
+          sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+        >
+          <Typography variant="h1" component="h1">
+            {title}
+          </Typography>
+          {badge}
+        </Stack>
         {subtitle ? (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
             {subtitle}

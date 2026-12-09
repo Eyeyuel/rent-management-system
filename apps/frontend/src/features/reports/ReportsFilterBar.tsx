@@ -1,4 +1,3 @@
-import ApartmentIcon from '@mui/icons-material/Apartment';
 import RestartAltOutlinedIcon from '@mui/icons-material/RestartAltOutlined';
 import { Button, Chip, Paper, Stack, TextField } from '@mui/material';
 import { useMemo } from 'react';
@@ -31,7 +30,6 @@ export function getPresetRange(
 }
 
 interface ReportsFilterBarProps {
-  buildingLabel: string;
   allTime: boolean;
   fromMonth: string;
   toMonth: string;
@@ -41,7 +39,6 @@ interface ReportsFilterBarProps {
 }
 
 export function ReportsFilterBar({
-  buildingLabel,
   allTime,
   fromMonth,
   toMonth,
@@ -67,7 +64,7 @@ export function ReportsFilterBar({
   const presets: DatePresetKey[] = ['thisMonth', 'last3Months', 'last6Months', 'ytd'];
 
   return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
+    <Paper variant="outlined" sx={{ p: 1.75 }}>
       <Stack
         direction={{ xs: 'column', lg: 'row' }}
         spacing={1.5}
@@ -80,16 +77,28 @@ export function ReportsFilterBar({
       >
         <Stack
           direction="row"
-          spacing={1}
+          spacing={0.75}
           useFlexGap
           sx={{ flexWrap: 'wrap', alignItems: 'center' }}
         >
+          {presets.map((preset) => (
+            <Chip
+              key={preset}
+              size="small"
+              clickable
+              label={t(`datePresets.${preset}`)}
+              color={activePreset === preset ? 'primary' : 'default'}
+              variant={activePreset === preset ? 'filled' : 'outlined'}
+              onClick={() => onChangeRange(getPresetRange(preset, currentMonth))}
+            />
+          ))}
           <Chip
-            icon={<ApartmentIcon fontSize="small" />}
-            color="primary"
-            variant="outlined"
-            label={`${t('filters.buildingScope')}: ${buildingLabel}`}
-            sx={{ fontWeight: 600 }}
+            size="small"
+            clickable
+            label={t('datePresets.allTime')}
+            color={allTime ? 'primary' : 'default'}
+            variant={allTime ? 'filled' : 'outlined'}
+            onClick={onSelectAllTime}
           />
         </Stack>
 
@@ -99,33 +108,6 @@ export function ReportsFilterBar({
           useFlexGap
           sx={{ flexWrap: 'wrap', alignItems: 'center' }}
         >
-          <Stack
-            direction="row"
-            spacing={0.75}
-            useFlexGap
-            sx={{ flexWrap: 'wrap', alignItems: 'center' }}
-          >
-            {presets.map((preset) => (
-              <Chip
-                key={preset}
-                size="small"
-                clickable
-                label={t(`datePresets.${preset}`)}
-                color={activePreset === preset ? 'primary' : 'default'}
-                variant={activePreset === preset ? 'filled' : 'outlined'}
-                onClick={() => onChangeRange(getPresetRange(preset, currentMonth))}
-              />
-            ))}
-            <Chip
-              size="small"
-              clickable
-              label={t('datePresets.allTime')}
-              color={allTime ? 'primary' : 'default'}
-              variant={allTime ? 'filled' : 'outlined'}
-              onClick={onSelectAllTime}
-            />
-          </Stack>
-
           <TextField
             size="small"
             type="month"

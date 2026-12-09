@@ -64,6 +64,22 @@ describe('Backend i18n & Document Generators', () => {
         expenseEntryCount: 0,
         overdueLeaseCount: 0,
       },
+      monthlyTrend: [
+        {
+          periodMonth: '2026-12',
+          baseRentCents: 1300000,
+          vatCents: 195000,
+          withholdingCents: 0,
+          utilitiesTotalCents: 5000,
+          billedCents: 1500000,
+          collectedCents: 1200000,
+          outstandingCents: 300000,
+          expensesCents: 0,
+          netOperatingCents: 1200000,
+          invoiceCount: 1,
+          expenseCount: 0,
+        },
+      ],
       filterOptions: {
         buildings: [{ id: 'b1', code: 'BLD-A', name: 'Sunrise Tower' }],
         floors: [2],
