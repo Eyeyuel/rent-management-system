@@ -7,6 +7,7 @@ export interface ToastAction {
 }
 
 export interface ToastOptions {
+  description?: string;
   actions?: ToastAction[];
   durationMs?: number;
 }

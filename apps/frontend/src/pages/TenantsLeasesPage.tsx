@@ -31,7 +31,6 @@ import {
   DataTable,
   type DataTableColumn,
   ErrorState,
-  ExportResultBanner,
   PageHeader,
   PrintLanguageMenuButton,
   StatusChip,
@@ -60,7 +59,6 @@ import { tenantsLeasesService } from '../services/tenants-leases.service.ts';
 import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
 import {
-  type ExportedFileNotice,
   saveBatchExportedDocumentsViaDesktop,
   saveExportedDocumentViaDesktop,
 } from '../utils/desktop-files.ts';
@@ -91,7 +89,6 @@ export function TenantsLeasesPage() {
   const [prevBuildingId, setPrevBuildingId] = useState(activeBuildingId);
   const [selectedLeaseIds, setSelectedLeaseIds] = useState<Set<string>>(() => new Set());
   const [batchBusy, setBatchBusy] = useState(false);
-  const [lastExport, setLastExport] = useState<ExportedFileNotice | null>(null);
 
   if (prevBuildingId !== activeBuildingId) {
     setPrevBuildingId(activeBuildingId);
@@ -161,12 +158,9 @@ export function TenantsLeasesPage() {
     async (lease: LeaseRecord) => {
       try {
         const doc = await reportsService.exportLeaseAgreementWord(lease.id);
-        const saved = await saveExportedDocumentViaDesktop(doc, 'word', showToast, {
+        await saveExportedDocumentViaDesktop(doc, 'word', showToast, {
           successMessage: t('tenants:toasts.savedWordAgreement', { fileName: doc.fileName }),
         });
-        if (saved) {
-          setLastExport({ ...saved, kind: 'word' });
-        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('tenants:toasts.exportAgreementError'),
@@ -183,15 +177,12 @@ export function TenantsLeasesPage() {
       setBatchBusy(true);
       try {
         const result = await reportsService.exportBatchLeaseAgreementsWord(leaseIds, lang);
-        const saved = await saveBatchExportedDocumentsViaDesktop(result.items, 'word', showToast, {
+        await saveBatchExportedDocumentsViaDesktop(result.items, 'word', showToast, {
           batchFolderName: `Lease-Agreements_${new Date().toISOString().slice(0, 10)}`,
           successMessage: t('tenants:toasts.savedBatchWordAgreements', {
             count: result.items.length,
           }),
         });
-        if (saved) {
-          setLastExport(saved);
-        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('tenants:toasts.exportAgreementError'),
@@ -569,8 +560,6 @@ export function TenantsLeasesPage() {
           </>
         }
       />
-
-      <ExportResultBanner file={lastExport} onDismiss={() => setLastExport(null)} />
 
       {requiresRoomFirst ? (
         <Alert severity="info" variant="outlined">

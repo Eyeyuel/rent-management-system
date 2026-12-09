@@ -51,7 +51,6 @@ import {
   DataTable,
   type DataTableColumn,
   ErrorState,
-  ExportResultBanner,
   PageHeader,
   PrintLanguageMenuButton,
   StatusChip,
@@ -86,7 +85,6 @@ import { tenantsLeasesService } from '../services/tenants-leases.service.ts';
 import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
 import {
-  type ExportedFileNotice,
   printBatchPdfsViaDesktop,
   printPdfViaDesktop,
   saveBatchExportedDocumentsViaDesktop,
@@ -116,7 +114,6 @@ export function FinancePage() {
   const [handledLocationKey, setHandledLocationKey] = useState(location.key);
   const [prevBuildingId, setPrevBuildingId] = useState(activeBuildingId);
   const [tab, setTab] = useState<'charges' | 'ledger' | 'expenses'>('charges');
-  const [lastExport, setLastExport] = useState<ExportedFileNotice | null>(null);
 
   // Tab 1: Invoices & Notices server filters
   const [chargeBucket, setChargeBucket] = useState<ChargeFilterBucket>('all');
@@ -340,10 +337,7 @@ export function FinancePage() {
     async (chargeId: string, lang: AppLanguage) => {
       try {
         const payload = await financeService.getInvoiceHtml(chargeId, lang);
-        const saved = await printPdfViaDesktop(payload, showToast);
-        if (saved) {
-          setLastExport({ ...saved, kind: 'pdf' });
-        }
+        await printPdfViaDesktop(payload, showToast);
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('finance:toasts.unableToRenderInvoice'),
@@ -360,10 +354,7 @@ export function FinancePage() {
       setBatchBusy(true);
       try {
         const payload = await financeService.getBatchInvoicesHtml(chargeIds, lang, context);
-        const saved = await printPdfViaDesktop(payload, showToast);
-        if (saved) {
-          setLastExport({ ...saved, kind: 'pdf' });
-        }
+        await printPdfViaDesktop(payload, showToast);
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('finance:toasts.unableToRenderBatchNotices'),
@@ -382,12 +373,9 @@ export function FinancePage() {
       setBatchBusy(true);
       try {
         const result = await financeService.getBatchInvoiceItems(chargeIds, lang);
-        const saved = await printBatchPdfsViaDesktop(result.items, showToast, {
+        await printBatchPdfsViaDesktop(result.items, showToast, {
           batchFolderName: `${folderPrefix}_${new Date().toISOString().slice(0, 10)}`,
         });
-        if (saved) {
-          setLastExport(saved);
-        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('finance:toasts.unableToRenderBatchNotices'),
@@ -406,12 +394,9 @@ export function FinancePage() {
       setBatchBusy(true);
       try {
         const result = await reportsService.exportBatchOverdueNoticesWord(leaseIds, lang);
-        const saved = await saveBatchExportedDocumentsViaDesktop(result.items, 'word', showToast, {
+        await saveBatchExportedDocumentsViaDesktop(result.items, 'word', showToast, {
           batchFolderName: `Overdue-Notices_${new Date().toISOString().slice(0, 10)}`,
         });
-        if (saved) {
-          setLastExport(saved);
-        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('finance:toasts.unableToExportOverdueNotice'),
@@ -428,12 +413,9 @@ export function FinancePage() {
     async (ch: RentChargeRecord) => {
       try {
         const doc = await reportsService.exportOverdueNoticeWord(ch.leaseId);
-        const saved = await saveExportedDocumentViaDesktop(doc, 'word', showToast, {
+        await saveExportedDocumentViaDesktop(doc, 'word', showToast, {
           successMessage: t('finance:toasts.savedOverdueNotice', { fileName: doc.fileName }),
         });
-        if (saved) {
-          setLastExport({ ...saved, kind: 'word' });
-        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('finance:toasts.unableToExportOverdueNotice'),
@@ -1031,8 +1013,6 @@ export function FinancePage() {
           </>
         }
       />
-
-      <ExportResultBanner file={lastExport} onDismiss={() => setLastExport(null)} />
 
       {overviewQuery.isLoading && !overview ? (
         <Skeleton variant="rounded" height={116} />

@@ -71,6 +71,7 @@ export async function saveExportedDocumentViaDesktop(
         fileName: saved.fileName,
       });
     showToast(message, 'success', {
+      description: i18n.t('health:savedToFolder', { folder: getParentFolderPath(saved.filePath) }),
       actions: buildFileSavedToastActions(saved.filePath, showToast),
     });
     return saved;
@@ -86,7 +87,11 @@ export async function saveExportedDocumentViaDesktop(
     i18n.t(kind === 'excel' ? 'health:savedExcelToast' : 'health:savedWordToast', {
       fileName: fallbackResult.fileName,
     });
-  showToast(message, 'success');
+  showToast(message, 'success', {
+    description: i18n.t('health:savedToFolder', {
+      folder: getParentFolderPath(fallbackResult.filePath),
+    }),
+  });
   return fallbackResult;
 }
 
@@ -110,6 +115,7 @@ export async function printPdfViaDesktop(
   }
   const fileName = saved.fileName || payload.defaultFileName;
   showToast(i18n.t('health:savedPdfToast', { fileName }), 'success', {
+    description: i18n.t('health:savedToFolder', { folder: getParentFolderPath(saved.filePath) }),
     actions: buildFileSavedToastActions(saved.filePath, showToast),
   });
   return { ...saved, fileName };
@@ -188,6 +194,9 @@ export async function saveBatchExportedDocumentsViaDesktop(
           fileName: saved.files[0].fileName,
         });
       showToast(message, 'success', {
+        description: i18n.t('health:savedToFolder', {
+          folder: getParentFolderPath(saved.files[0].filePath),
+        }),
         actions: buildFileSavedToastActions(saved.files[0].filePath, showToast),
       });
     } else {
@@ -197,6 +206,7 @@ export async function saveBatchExportedDocumentsViaDesktop(
           count: saved.files.length,
         });
       showToast(message, 'success', {
+        description: i18n.t('health:savedToFolder', { folder: saved.folderPath }),
         actions: buildFolderSavedToastActions(saved.folderPath, showToast),
       });
     }
@@ -211,7 +221,9 @@ export async function saveBatchExportedDocumentsViaDesktop(
     i18n.t(kind === 'excel' ? 'health:savedBatchExcelToast' : 'health:savedBatchWordToast', {
       count: docs.length,
     });
-  showToast(message, 'success');
+  showToast(message, 'success', {
+    description: i18n.t('health:savedToFolder', { folder: fallbackFolder }),
+  });
   return {
     fileName:
       docs.length === 1
@@ -265,12 +277,16 @@ export async function printBatchPdfsViaDesktop(
   const notice = buildBatchNotice(saved, 'pdf');
   if (saved.files.length === 1 && saved.files[0]) {
     showToast(i18n.t('health:savedPdfToast', { fileName: saved.files[0].fileName }), 'success', {
+      description: i18n.t('health:savedToFolder', {
+        folder: getParentFolderPath(saved.files[0].filePath),
+      }),
       actions: buildFileSavedToastActions(saved.files[0].filePath, showToast),
     });
   } else {
     const message =
       options?.successMessage ?? i18n.t('health:savedBatchPdfToast', { count: saved.files.length });
     showToast(message, 'success', {
+      description: i18n.t('health:savedToFolder', { folder: saved.folderPath }),
       actions: buildFolderSavedToastActions(saved.folderPath, showToast),
     });
   }

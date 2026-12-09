@@ -544,7 +544,7 @@ describe('Phase 8 Domain UI Modules', () => {
         'en',
       );
     });
-    expect(await screen.findByText('utility-usage.xlsx')).toBeInTheDocument();
+    expect(await screen.findByText(/utility-usage\.xlsx/i)).toBeInTheDocument();
 
     // Switch to Tenant Roster -> Lease Renewal History sub-view (live snapshot chip in table toolbar)
     await user.click(screen.getByRole('tab', { name: /Tenant Roster/i }));

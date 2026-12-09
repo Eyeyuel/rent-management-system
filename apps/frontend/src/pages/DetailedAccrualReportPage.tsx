@@ -53,7 +53,6 @@ import { useTranslation } from 'react-i18next';
 import {
   EmptyState,
   ErrorState,
-  ExportResultBanner,
   PageHeader,
   PrintLanguageMenuButton,
   StatCard,
@@ -75,11 +74,7 @@ import {
 import { reportsService } from '../services/reports.service.ts';
 import { hasRole } from '../services/users-audit.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
-import {
-  type ExportedFileNotice,
-  printPdfViaDesktop,
-  saveExportedDocumentViaDesktop,
-} from '../utils/desktop-files.ts';
+import { printPdfViaDesktop, saveExportedDocumentViaDesktop } from '../utils/desktop-files.ts';
 
 function RangeCell({
   startIso,
@@ -140,7 +135,6 @@ export function DetailedAccrualReportPage() {
   }, [activeBuildingId]);
 
   const [busy, setBusy] = useState<'excel' | 'word' | 'pdf' | null>(null);
-  const [lastFile, setLastFile] = useState<ExportedFileNotice | null>(null);
 
   const [inspectLeaseId, setInspectLeaseId] = useState<string | null>(null);
   const [inspectChargeId, setInspectChargeId] = useState<string | null>(null);
@@ -201,17 +195,9 @@ export function DetailedAccrualReportPage() {
     setBusy('excel');
     try {
       const res = await reportsService.exportDetailedAccrualExcel(filterInput, lang);
-      const saved = await saveExportedDocumentViaDesktop(res, 'excel', showToast, {
+      await saveExportedDocumentViaDesktop(res, 'excel', showToast, {
         successMessage: t('reports:toasts.exportedExcel', { fileName: res.fileName }),
       });
-      if (saved) {
-        setLastFile({
-          fileName: saved.fileName,
-          filePath: saved.filePath,
-          sizeBytes: saved.sizeBytes,
-          kind: 'excel',
-        });
-      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('reports:toasts.exportExcelError'), 'error');
     } finally {
@@ -223,19 +209,11 @@ export function DetailedAccrualReportPage() {
     setBusy('word');
     try {
       const res = await reportsService.exportDetailedAccrualWord(filterInput, lang);
-      const saved = await saveExportedDocumentViaDesktop(res, 'word', showToast, {
+      await saveExportedDocumentViaDesktop(res, 'word', showToast, {
         successMessage: t('reports:management.exports.exportedWordToast', {
           fileName: res.fileName,
         }),
       });
-      if (saved) {
-        setLastFile({
-          fileName: saved.fileName,
-          filePath: saved.filePath,
-          sizeBytes: saved.sizeBytes,
-          kind: 'word',
-        });
-      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : t('reports:management.exports.exportWordErrorToast'),
@@ -250,15 +228,7 @@ export function DetailedAccrualReportPage() {
     setBusy('pdf');
     try {
       const payload = await reportsService.exportDetailedAccrualPdfHtml(filterInput, lang);
-      const saved = await printPdfViaDesktop(payload, showToast);
-      if (saved) {
-        setLastFile({
-          fileName: saved.fileName,
-          filePath: saved.filePath,
-          sizeBytes: saved.sizeBytes,
-          kind: 'pdf',
-        });
-      }
+      await printPdfViaDesktop(payload, showToast);
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('reports:toasts.exportPdfError'), 'error');
     } finally {
@@ -844,8 +814,6 @@ export function DetailedAccrualReportPage() {
           </Stack>
         }
       />
-
-      <ExportResultBanner file={lastFile} onDismiss={() => setLastFile(null)} />
 
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>

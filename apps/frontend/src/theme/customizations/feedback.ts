@@ -7,8 +7,19 @@ export function getFeedbackCustomizations(preset: ThemePresetDefinition): Compon
       styleOverrides: {
         root: ({ theme }) => ({
           borderRadius: 10,
-          color: (theme.vars ?? theme).palette.text.primary,
           variants: [
+            {
+              props: { variant: 'standard' },
+              style: {
+                color: (theme.vars ?? theme).palette.text.primary,
+              },
+            },
+            {
+              props: { variant: 'outlined' },
+              style: {
+                color: (theme.vars ?? theme).palette.text.primary,
+              },
+            },
             {
               props: { severity: 'warning' },
               style: {

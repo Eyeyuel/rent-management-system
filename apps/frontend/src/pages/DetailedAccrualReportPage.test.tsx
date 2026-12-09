@@ -151,8 +151,8 @@ describe('DetailedAccrualReportPage', () => {
         'en',
       );
     });
-    expect(await screen.findByText('detailed-accrual-en.xlsx')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show in Folder' })).toBeInTheDocument();
+    expect(await screen.findByText(/detailed-accrual-en\.xlsx/i)).toBeInTheDocument();
+    expect(screen.getByText(/Saved in: \/tmp/i)).toBeInTheDocument();
 
     // Export Word (Amharic)
     await user.click(screen.getByRole('button', { name: 'Export Word' }));

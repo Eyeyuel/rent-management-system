@@ -21,7 +21,6 @@ import {
   BatchSelectionBar,
   DataTable,
   ErrorState,
-  ExportResultBanner,
   PageHeader,
   PrintLanguageMenuButton,
   useToast,
@@ -45,7 +44,6 @@ import { queryKeys } from '../services/query-keys.ts';
 import { reportsService } from '../services/reports.service.ts';
 import { useAppStore } from '../stores/app-store.ts';
 import {
-  type ExportedFileNotice,
   printPdfViaDesktop,
   saveBatchExportedDocumentsViaDesktop,
   saveExportedDocumentViaDesktop,
@@ -99,7 +97,6 @@ export function ReportsPage() {
   const [selectedOverdueLeaseIds, setSelectedOverdueLeaseIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const [lastFile, setLastFile] = useState<ExportedFileNotice | null>(null);
 
   useEffect(() => {
     setSelectedOverdueLeaseIds(new Set());
@@ -133,17 +130,9 @@ export function ReportsPage() {
         },
         lang,
       );
-      const saved = await saveExportedDocumentViaDesktop(res, 'excel', showToast, {
+      await saveExportedDocumentViaDesktop(res, 'excel', showToast, {
         successMessage: t('reports:toasts.exportedExcel', { fileName: res.fileName }),
       });
-      if (saved) {
-        setLastFile({
-          fileName: saved.fileName,
-          filePath: saved.filePath,
-          sizeBytes: saved.sizeBytes,
-          kind: 'excel',
-        });
-      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('reports:toasts.exportExcelError'), 'error');
     } finally {
@@ -161,15 +150,7 @@ export function ReportsPage() {
         },
         lang,
       );
-      const saved = await printPdfViaDesktop(payload, showToast);
-      if (saved) {
-        setLastFile({
-          fileName: saved.fileName,
-          filePath: saved.filePath,
-          sizeBytes: saved.sizeBytes,
-          kind: 'pdf',
-        });
-      }
+      await printPdfViaDesktop(payload, showToast);
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('reports:toasts.exportPdfError'), 'error');
     } finally {
@@ -181,17 +162,9 @@ export function ReportsPage() {
     async (leaseId: string) => {
       try {
         const res = await reportsService.exportOverdueNoticeWord(leaseId);
-        const saved = await saveExportedDocumentViaDesktop(res, 'word', showToast, {
+        await saveExportedDocumentViaDesktop(res, 'word', showToast, {
           successMessage: t('reports:toasts.generatedWordNotice', { fileName: res.fileName }),
         });
-        if (saved) {
-          setLastFile({
-            fileName: saved.fileName,
-            filePath: saved.filePath,
-            sizeBytes: saved.sizeBytes,
-            kind: 'word',
-          });
-        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('reports:toasts.exportWordNoticeError'),
@@ -208,15 +181,12 @@ export function ReportsPage() {
       setBatchBusy(true);
       try {
         const result = await reportsService.exportBatchOverdueNoticesWord(leaseIds, lang);
-        const saved = await saveBatchExportedDocumentsViaDesktop(result.items, 'word', showToast, {
+        await saveBatchExportedDocumentsViaDesktop(result.items, 'word', showToast, {
           batchFolderName: `Overdue-Notices_${new Date().toISOString().slice(0, 10)}`,
           successMessage: t('reports:toasts.generatedBatchWordNotices', {
             count: result.items.length,
           }),
         });
-        if (saved) {
-          setLastFile(saved);
-        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('reports:toasts.exportWordNoticeError'),
@@ -233,17 +203,9 @@ export function ReportsPage() {
     async (leaseId: string) => {
       try {
         const res = await reportsService.exportLeaseAgreementWord(leaseId);
-        const saved = await saveExportedDocumentViaDesktop(res, 'word', showToast, {
+        await saveExportedDocumentViaDesktop(res, 'word', showToast, {
           successMessage: t('reports:toasts.generatedWordAgreement', { fileName: res.fileName }),
         });
-        if (saved) {
-          setLastFile({
-            fileName: saved.fileName,
-            filePath: saved.filePath,
-            sizeBytes: saved.sizeBytes,
-            kind: 'word',
-          });
-        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : t('reports:toasts.exportWordAgreementError'),
@@ -374,8 +336,6 @@ export function ReportsPage() {
           </Stack>
         }
       />
-
-      <ExportResultBanner file={lastFile} onDismiss={() => setLastFile(null)} />
 
       <ReportsFilterBar
         buildingLabel={buildingScopeLabel}
