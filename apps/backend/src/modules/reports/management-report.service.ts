@@ -57,6 +57,8 @@ export class ManagementReportService {
         : currentMonth;
     const selectedBuildingId = filter.buildingId?.trim() || null;
     const selectedBank = filter.bankName?.trim() || null;
+    const uncollectedStatus = filter.uncollectedStatus ?? 'all';
+    const expectedStatus = filter.expectedStatus ?? 'all';
 
     const availableBuildings = await this.prisma.building.findMany({
       where: { deletedAt: null },
@@ -91,7 +93,10 @@ export class ManagementReportService {
               dueDate: { lte: asOfEnd },
             },
             include: {
-              payments: { select: { amountCents: true } },
+              payments: {
+                where: { paidAt: { lte: asOfEnd } },
+                select: { amountCents: true },
+              },
             },
             orderBy: { dueDate: 'asc' },
           },
@@ -182,6 +187,8 @@ export class ManagementReportService {
         .filter((ch) => ch.outstandingCents > 0);
 
       if (unpaidCharges.length === 0) continue;
+      if (uncollectedStatus === 'unpaid' && lease.isUnderLitigation) continue;
+      if (uncollectedStatus === 'litigation' && !lease.isUnderLitigation) continue;
 
       const totalOutstandingCents = unpaidCharges.reduce((sum, c) => sum + c.outstandingCents, 0);
       const overdueMonths = unpaidCharges.reduce((sum, c) => sum + c.cycleMonths, 0);
@@ -349,8 +356,16 @@ export class ManagementReportService {
         charge.payments.reduce((sum, p) => sum + p.amountCents, 0),
       );
       const expectedTotalCents = charge.amountCents;
-      const collectedCents = netPaidCents;
+      const collectedCents = Math.min(expectedTotalCents, netPaidCents);
       const remainingUncollectedCents = Math.max(0, expectedTotalCents - collectedCents);
+
+      if (expectedStatus === 'pending' && remainingUncollectedCents <= 0) continue;
+      if (
+        expectedStatus === 'collected' &&
+        !(remainingUncollectedCents === 0 && collectedCents > 0)
+      ) {
+        continue;
+      }
 
       const activePayment = charge.payments.find(
         (p) => p.entryType === 'PAYMENT' && p.reversals.length === 0,
@@ -427,7 +442,7 @@ export class ManagementReportService {
         ...g,
         collectionRatePercent:
           g.expectedTotalCents > 0
-            ? Math.round((g.collectedCents / g.expectedTotalCents) * 100)
+            ? Math.round((g.collectedCents / g.expectedTotalCents) * 1000) / 10
             : null,
       }));
 
@@ -491,7 +506,7 @@ export class ManagementReportService {
         totalRemainingCents,
         collectionRatePercent:
           totalExpectedCents > 0
-            ? Math.round((totalExpectedCollectedCents / totalExpectedCents) * 100)
+            ? Math.round((totalExpectedCollectedCents / totalExpectedCents) * 1000) / 10
             : null,
         totalCount: totalExpectedCount,
         collectedCount: totalCollectedCount,

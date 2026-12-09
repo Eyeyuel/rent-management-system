@@ -121,7 +121,10 @@ export class DetailedAccrualService {
               dueDate: { lte: asOfEnd },
             },
             include: {
-              payments: { select: { amountCents: true } },
+              payments: {
+                where: { paidAt: { lte: asOfEnd } },
+                select: { amountCents: true },
+              },
             },
             orderBy: { dueDate: 'asc' },
           },
@@ -137,13 +140,12 @@ export class DetailedAccrualService {
     const groupMap = new Map<string, DetailedAccrualBuildingGroup>();
 
     for (const lease of leases) {
-      const unpaidCharges = lease.charges
-        .map((ch) => {
-          const paidCents = ch.payments.reduce((sum, p) => sum + p.amountCents, 0);
-          const outstandingCents = Math.max(0, ch.amountCents - paidCents);
-          return { ...ch, outstandingCents };
-        })
-        .filter((ch) => ch.outstandingCents > 0);
+      const evaluatedCharges = lease.charges.map((ch) => {
+        const paidCents = ch.payments.reduce((sum, p) => sum + p.amountCents, 0);
+        const outstandingCents = Math.max(0, ch.amountCents - paidCents);
+        return { ...ch, outstandingCents };
+      });
+      const unpaidCharges = evaluatedCharges.filter((ch) => ch.outstandingCents > 0);
 
       if (unpaidCharges.length === 0) continue;
 
@@ -181,10 +183,27 @@ export class DetailedAccrualService {
         0,
       );
 
+      const hasPaidGap = evaluatedCharges.some(
+        (ch) =>
+          ch.outstandingCents === 0 &&
+          ch.dueDate > earliestDueDate &&
+          ch.dueDate < lastCharge.dueDate,
+      );
+      const accrualDays = hasPaidGap
+        ? unpaidCharges.reduce((sum, ch) => {
+            const chStart = ch.periodStartDate ?? ch.dueDate;
+            const chEnd =
+              ch.periodEndDate && ch.periodEndDate < asOfEnd ? ch.periodEndDate : asOfEnd;
+            return (
+              sum + Math.max(0, Math.floor((chEnd.getTime() - chStart.getTime()) / 86_400_000))
+            );
+          }, 0)
+        : daysOverdue;
+
       const monthlyAccrualBaseCents = includeServiceChargeInAccrual
         ? pricePerMonthCents + serviceChargeMonthlyCents
         : pricePerMonthCents;
-      const rawAccrualCents = Math.round((monthlyAccrualBaseCents * daysOverdue) / 30);
+      const rawAccrualCents = Math.round((monthlyAccrualBaseCents * accrualDays) / 30);
       const accrualCents = capAccrualAtUnpaidTotal
         ? Math.min(rawAccrualCents, nextInvoicesTotalCents)
         : rawAccrualCents;

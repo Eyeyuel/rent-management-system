@@ -32,11 +32,12 @@ export const queryKeys = {
   paymentById: (id?: string | null) => ['finance-payment-by-id', id ?? ''] as const,
   financeExpenses: (buildingId?: string | null, paramsKey = '') =>
     ['finance-expenses', buildingId ?? '', paramsKey] as const,
-  reportsOverview: (filters: ReportFilterInput) =>
+  reportsOverview: (filters: Partial<ReportFilterInput>) =>
     [
       'reports-overview',
-      filters.fromMonth ?? filters.month ?? '',
-      filters.toMonth ?? filters.month ?? '',
+      filters.allTime ? '1' : '0',
+      filters.allTime ? '' : (filters.fromMonth ?? filters.month ?? ''),
+      filters.allTime ? '' : (filters.toMonth ?? filters.month ?? ''),
       filters.buildingId ?? '',
       filters.floor ?? '',
       filters.roomId ?? '',
@@ -55,6 +56,8 @@ export const queryKeys = {
       filters.toDate ?? '',
       filters.expectedMonth ?? '',
       filters.bankName ?? '',
+      filters.uncollectedStatus ?? 'all',
+      filters.expectedStatus ?? 'all',
     ] as const,
   detailedAccrual: (filters: DetailedAccrualFilterInput) =>
     [

@@ -17,11 +17,15 @@ import type {
 } from '@rent/shared-validation';
 import { apiRequest } from './api-client.ts';
 
-function serializeReportFilters(params: ReportFilterInput): URLSearchParams {
+function serializeReportFilters(params: Partial<ReportFilterInput>): URLSearchParams {
   const query = new URLSearchParams();
-  if (params.month) query.set('month', params.month);
-  if (params.fromMonth) query.set('fromMonth', params.fromMonth);
-  if (params.toMonth) query.set('toMonth', params.toMonth);
+  if (params.allTime) {
+    query.set('allTime', 'true');
+  } else {
+    if (params.month) query.set('month', params.month);
+    if (params.fromMonth) query.set('fromMonth', params.fromMonth);
+    if (params.toMonth) query.set('toMonth', params.toMonth);
+  }
   if (params.buildingId) query.set('buildingId', params.buildingId);
   if (params.floor !== undefined) query.set('floor', String(params.floor));
   if (params.roomId) query.set('roomId', params.roomId);
@@ -32,7 +36,7 @@ function serializeReportFilters(params: ReportFilterInput): URLSearchParams {
   return query;
 }
 
-function serializeManagementFilters(params: ManagementReportFilterInput): URLSearchParams {
+function serializeManagementFilters(params: Partial<ManagementReportFilterInput>): URLSearchParams {
   const query = new URLSearchParams();
   if (params.buildingId) query.set('buildingId', params.buildingId);
   if (params.asOfDate) query.set('asOfDate', params.asOfDate);
@@ -40,6 +44,12 @@ function serializeManagementFilters(params: ManagementReportFilterInput): URLSea
   if (params.toDate) query.set('toDate', params.toDate);
   if (params.expectedMonth) query.set('expectedMonth', params.expectedMonth);
   if (params.bankName) query.set('bankName', params.bankName);
+  if (params.uncollectedStatus && params.uncollectedStatus !== 'all') {
+    query.set('uncollectedStatus', params.uncollectedStatus);
+  }
+  if (params.expectedStatus && params.expectedStatus !== 'all') {
+    query.set('expectedStatus', params.expectedStatus);
+  }
   return query;
 }
 
@@ -66,27 +76,35 @@ function serializeDetailedAccrualFilters(
 }
 
 export const reportsService = {
-  getOverview(params: ReportFilterInput = {}): Promise<ReportsOverview> {
+  getOverview(params: Partial<ReportFilterInput> = {}): Promise<ReportsOverview> {
     const qs = serializeReportFilters(params).toString();
     return apiRequest<ReportsOverview>(`/reports/overview${qs ? `?${qs}` : ''}`);
   },
 
-  exportDomainExcel(params: ExportDomainReportInput): Promise<GeneratedDocumentResult> {
-    return apiRequest<GeneratedDocumentResult>('/reports/export-excel', {
+  exportDomainExcel(
+    params: Omit<ExportDomainReportInput, 'allTime'> & { allTime?: boolean },
+    lang?: AppLanguage,
+  ): Promise<GeneratedDocumentResult> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<GeneratedDocumentResult>(`/reports/export-excel${qs}`, {
       method: 'POST',
       body: JSON.stringify(params),
     });
   },
 
-  exportDomainPdfHtml(params: ExportDomainReportInput): Promise<PdfTemplatePayload> {
-    return apiRequest<PdfTemplatePayload>('/reports/export-pdf-html', {
+  exportDomainPdfHtml(
+    params: Omit<ExportDomainReportInput, 'allTime'> & { allTime?: boolean },
+    lang?: AppLanguage,
+  ): Promise<PdfTemplatePayload> {
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    return apiRequest<PdfTemplatePayload>(`/reports/export-pdf-html${qs}`, {
       method: 'POST',
       body: JSON.stringify(params),
     });
   },
 
   getManagementReports(
-    params: ManagementReportFilterInput = {},
+    params: Partial<ManagementReportFilterInput> = {},
   ): Promise<ManagementReportsOverview> {
     const qs = serializeManagementFilters(params).toString();
     return apiRequest<ManagementReportsOverview>(`/reports/management${qs ? `?${qs}` : ''}`);

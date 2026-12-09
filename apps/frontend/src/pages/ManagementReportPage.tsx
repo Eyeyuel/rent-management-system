@@ -159,8 +159,19 @@ export function ManagementReportPage() {
       toDate,
       expectedMonth,
       bankName: bankName || undefined,
+      uncollectedStatus: uncollectedFilter,
+      expectedStatus: expectedFilter,
     }),
-    [asOfDate, bankName, buildingId, expectedMonth, fromDate, toDate],
+    [
+      asOfDate,
+      bankName,
+      buildingId,
+      expectedFilter,
+      expectedMonth,
+      fromDate,
+      toDate,
+      uncollectedFilter,
+    ],
   );
 
   const reportQuery = useQuery({

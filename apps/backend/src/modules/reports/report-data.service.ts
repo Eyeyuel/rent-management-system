@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type {
   AccountStatementRow,
   CollectionSummaryRow,
@@ -77,6 +78,19 @@ export interface LeaseNoticeData {
   }>;
 }
 
+function buildMonthBounds(
+  fromMonth: string,
+  toMonth: string,
+): { fromMonth: string; toMonth: string; fromStart: Date; toEnd: Date } {
+  const [fromYear, fromM] = fromMonth.split('-').map(Number);
+  const [toYear, toM] = toMonth.split('-').map(Number);
+
+  const fromStart = new Date(Date.UTC(fromYear!, fromM! - 1, 1, 0, 0, 0, 0));
+  const toEnd = new Date(Date.UTC(toYear!, toM!, 0, 23, 59, 59, 999));
+
+  return { fromMonth, toMonth, fromStart, toEnd };
+}
+
 function resolvePeriodRange(filter: ReportFilterInput): {
   fromMonth: string;
   toMonth: string;
@@ -87,14 +101,7 @@ function resolvePeriodRange(filter: ReportFilterInput): {
   const rawFrom = filter.fromMonth || filter.month || fallbackMonth;
   const rawTo = filter.toMonth || filter.month || rawFrom;
   const [fromMonth, toMonth] = rawFrom <= rawTo ? [rawFrom, rawTo] : [rawTo, rawFrom];
-
-  const [fromYear, fromM] = fromMonth.split('-').map(Number);
-  const [toYear, toM] = toMonth.split('-').map(Number);
-
-  const fromStart = new Date(Date.UTC(fromYear!, fromM! - 1, 1, 0, 0, 0, 0));
-  const toEnd = new Date(Date.UTC(toYear!, toM!, 0, 23, 59, 59, 999));
-
-  return { fromMonth, toMonth, fromStart, toEnd };
+  return buildMonthBounds(fromMonth, toMonth);
 }
 
 function formatRatioPercent(numerator: number, denominator: number): number | null {
@@ -154,7 +161,7 @@ export class ReportDataService {
     };
   }
 
-  private async fetchFilterOptions(): Promise<ReportFilterOptions> {
+  private async fetchFilterOptions(buildingId?: string): Promise<ReportFilterOptions> {
     const [buildings, rooms, tenants, leases, utilityConfigs, utilityLineLabels] =
       await Promise.all([
         this.prisma.building.findMany({
@@ -163,17 +170,30 @@ export class ReportDataService {
           orderBy: [{ code: 'asc' }, { name: 'asc' }],
         }),
         this.prisma.room.findMany({
-          where: { deletedAt: null, building: { deletedAt: null } },
+          where: {
+            deletedAt: null,
+            building: { deletedAt: null },
+            ...(buildingId ? { buildingId } : {}),
+          },
           select: { id: true, buildingId: true, floor: true, roomNumber: true, roomType: true },
           orderBy: [{ buildingId: 'asc' }, { floor: 'asc' }, { roomNumber: 'asc' }],
         }),
         this.prisma.tenant.findMany({
-          where: { deletedAt: null },
+          where: {
+            deletedAt: null,
+            ...(buildingId ? { buildingId } : {}),
+          },
           select: { id: true, fullName: true, phone: true },
           orderBy: [{ fullName: 'asc' }],
         }),
         this.prisma.lease.findMany({
-          where: { deletedAt: null, room: { deletedAt: null } },
+          where: {
+            deletedAt: null,
+            room: {
+              deletedAt: null,
+              ...(buildingId ? { buildingId } : {}),
+            },
+          },
           select: {
             id: true,
             leaseNumber: true,
@@ -186,14 +206,25 @@ export class ReportDataService {
           orderBy: [{ leaseNumber: 'asc' }],
         }),
         this.prisma.leaseUtilityConfig.findMany({
-          where: { lease: { deletedAt: null } },
+          where: {
+            lease: {
+              deletedAt: null,
+              ...(buildingId ? { room: { buildingId } } : {}),
+            },
+          },
           select: { name: true },
           distinct: ['name'],
         }),
         this.prisma.chargeLineItem.findMany({
           where: {
             lineType: { in: ['UTILITY', 'SERVICE_FEE'] },
-            charge: { status: { not: 'VOID' }, lease: { deletedAt: null } },
+            charge: {
+              status: { not: 'VOID' },
+              lease: {
+                deletedAt: null,
+                ...(buildingId ? { room: { buildingId } } : {}),
+              },
+            },
           },
           select: { label: true },
           distinct: ['label'],
@@ -226,9 +257,66 @@ export class ReportDataService {
     };
   }
 
+  private async resolveAllTimeStartMonth(
+    leaseWhere: Prisma.LeaseWhereInput,
+    buildingId: string | undefined,
+    currentMonth: string,
+  ): Promise<string> {
+    const currentMonthEnd = buildMonthBounds(currentMonth, currentMonth).toEnd;
+    const [earliestCharge, earliestPayment, earliestExpense] = await Promise.all([
+      this.prisma.rentCharge.findFirst({
+        where: {
+          status: { not: 'VOID' },
+          periodMonth: { lte: currentMonth },
+          lease: leaseWhere,
+        },
+        select: { periodMonth: true },
+        orderBy: { periodMonth: 'asc' },
+      }),
+      this.prisma.paymentEntry.findFirst({
+        where: {
+          NOT: [
+            { entryType: 'DEPOSIT' as const },
+            {
+              entryType: 'REVERSAL' as const,
+              relatedEntry: { is: { entryType: 'DEPOSIT' as const } },
+            },
+          ],
+          paidAt: { lte: currentMonthEnd },
+          lease: leaseWhere,
+        },
+        select: { paidAt: true },
+        orderBy: { paidAt: 'asc' },
+      }),
+      this.prisma.expense.findFirst({
+        where: {
+          isVoided: false,
+          expenseDate: { lte: currentMonthEnd },
+          ...(buildingId ? { buildingId } : {}),
+        },
+        select: { expenseDate: true },
+        orderBy: { expenseDate: 'asc' },
+      }),
+    ]);
+
+    const candidates: string[] = [];
+    if (earliestCharge?.periodMonth) {
+      candidates.push(earliestCharge.periodMonth);
+    }
+    if (earliestPayment?.paidAt) {
+      candidates.push(earliestPayment.paidAt.toISOString().slice(0, 7));
+    }
+    if (earliestExpense?.expenseDate) {
+      candidates.push(earliestExpense.expenseDate.toISOString().slice(0, 7));
+    }
+
+    const bounded = candidates.filter((m) => /^\d{4}-\d{2}$/.test(m) && m <= currentMonth).sort();
+    return bounded[0] ?? currentMonth;
+  }
+
   async getReportsOverview(filter: ReportFilterInput): Promise<ReportsOverview> {
-    const { fromMonth, toMonth, fromStart, toEnd } = resolvePeriodRange(filter);
     const now = new Date();
+    const currentMonth = now.toISOString().slice(0, 7);
     const utilityFilterLower = filter.utilityName?.trim().toLowerCase() || undefined;
     const hasEntityNarrowing = Boolean(
       filter.floor !== undefined || filter.roomId || filter.tenantId || filter.leaseId,
@@ -249,8 +337,15 @@ export class ReportDataService {
       room: roomWhere,
     };
 
+    const { fromMonth, toMonth, fromStart, toEnd } = filter.allTime
+      ? buildMonthBounds(
+          await this.resolveAllTimeStartMonth(leaseWhere, filter.buildingId, currentMonth),
+          currentMonth,
+        )
+      : resolvePeriodRange(filter);
+
     const [filterOptions, buildings, matchingLeases, rangePayments] = await Promise.all([
-      this.fetchFilterOptions(),
+      this.fetchFilterOptions(filter.buildingId),
       this.prisma.building.findMany({
         where: {
           deletedAt: null,
@@ -324,7 +419,7 @@ export class ReportDataService {
                 },
               ],
             },
-            select: { amountCents: true },
+            select: { amountCents: true, paidAt: true },
           },
         },
         orderBy: [
@@ -555,9 +650,18 @@ export class ReportDataService {
     }
 
     const rawStatementEvents: RawStatementEvent[] = [];
+    const openingBalanceByLease = new Map<string, number>();
     const endOfToday = getEndOfUtcDay(now);
 
     for (const lease of matchingLeases) {
+      const openingChargesCents = lease.charges
+        .filter((c) => c.periodMonth < fromMonth)
+        .reduce((sum, c) => sum + c.amountCents, 0);
+      const openingPaymentsCents = lease.payments
+        .filter((p) => p.paidAt < fromStart)
+        .reduce((sum, p) => sum + p.amountCents, 0);
+      openingBalanceByLease.set(lease.id, openingChargesCents - openingPaymentsCents);
+
       const totalChargedDueOrPaid = lease.charges
         .filter((c) => c.dueDate <= endOfToday || c.status === 'PAID')
         .reduce((sum, c) => sum + c.amountCents, 0);
@@ -626,7 +730,7 @@ export class ReportDataService {
       }
 
       const overdueCharges = lease.charges.filter((c) => {
-        if (c.status === 'PAID' || c.dueDate > now) {
+        if (c.status === 'PAID' || c.dueDate > endOfToday) {
           return false;
         }
         const paid = c.payments.reduce((sum, p) => sum + p.amountCents, 0);
@@ -799,7 +903,7 @@ export class ReportDataService {
       return a.entryId.localeCompare(b.entryId);
     });
 
-    const runningByLease = new Map<string, number>();
+    const runningByLease = new Map<string, number>(openingBalanceByLease);
     const accountStatement: AccountStatementRow[] = rawStatementEvents.map((event) => {
       const nextBalance =
         (runningByLease.get(event.leaseId) ?? 0) + event.debitCents - event.creditCents;
@@ -874,7 +978,7 @@ export class ReportDataService {
     const totalBilledCents = invoiceTaxDetails.reduce((s, r) => s + r.amountCents, 0);
     const totalCollectedCents = invoiceTaxDetails.reduce((s, r) => s + r.paidCents, 0);
     const totalOutstandingCents = invoiceTaxDetails.reduce((s, r) => s + r.outstandingCents, 0);
-    const totalUtilitiesCents = utilityUsage.reduce((s, r) => s + r.amountCents, 0);
+    const totalUtilitiesCents = invoiceTaxDetails.reduce((s, r) => s + r.utilitiesTotalCents, 0);
     const totalExpensesCents = expenseEntries.reduce((s, e) => s + e.amountCents, 0);
 
     const summary: ReportsSummaryMetrics = {
@@ -890,12 +994,14 @@ export class ReportDataService {
       collectionRatePercent: formatRatioPercent(totalCollectedCents, totalBilledCents),
       utilityEntryCount: utilityUsage.length,
       invoiceCount: invoiceTaxDetails.length,
+      expenseEntryCount: expenseEntries.length,
       overdueLeaseCount: overdueBalances.length,
     };
 
     const appliedFilters: ReportAppliedFilters = {
       fromMonth,
       toMonth,
+      ...(filter.allTime ? { allTime: true } : {}),
       ...(filter.buildingId ? { buildingId: filter.buildingId } : {}),
       ...(filter.floor !== undefined ? { floor: filter.floor } : {}),
       ...(filter.roomId ? { roomId: filter.roomId } : {}),

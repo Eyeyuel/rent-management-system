@@ -67,7 +67,7 @@ function buildDomainWorkbookSpec(
   locale: AppLanguage,
 ): DomainWorkbookSpec {
   const dict = getBackendTranslations(locale);
-  const periodLabel = formatPeriodLabel(overview);
+  const periodLabel = formatPeriodLabel(overview, locale);
   const translateStatus = (key: string | null | undefined): string =>
     key ? (dict.statusMap[key] ?? key) : '—';
   const formatDualCell = (iso: string): string => {

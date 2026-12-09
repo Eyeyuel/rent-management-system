@@ -379,9 +379,47 @@ describe('Document Generation Reports (e2e)', () => {
       .set('Authorization', `Bearer ${sessionToken}`)
       .expect(200);
     const legacyOverview = legacyOverviewRes.body as ReportsOverview;
+    expect(
+      legacyOverview.summary.totalBaseRentCents +
+        legacyOverview.summary.totalVatCents -
+        legacyOverview.summary.totalWithholdingCents +
+        legacyOverview.summary.totalUtilitiesCents,
+    ).toBe(legacyOverview.summary.totalBilledCents);
+    expect(
+      legacyOverview.summary.totalCollectedCents - legacyOverview.summary.totalExpensesCents,
+    ).toBe(legacyOverview.summary.netOperatingCents);
+    expect(legacyOverview.summary.expenseEntryCount).toBeGreaterThanOrEqual(0);
     const l2Roster = legacyOverview.tenantRoster.find((row) => row.leaseId === l2.id);
     expect(l2Roster).toBeDefined();
     expect(l2Roster?.totalPaidCents).toBe(0);
+
+    // All-Time overview & PDF export for b1
+    const allTimeOverviewRes = await request(server)
+      .get(`/reports/overview?allTime=true&buildingId=${b1.id}`)
+      .set(API_HEADERS.appToken, testToken)
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .expect(200);
+    const allTimeOverview = allTimeOverviewRes.body as ReportsOverview;
+    const expectedCurrentMonth = new Date().toISOString().slice(0, 7);
+    expect(allTimeOverview.appliedFilters.allTime).toBe(true);
+    expect(allTimeOverview.toMonth).toBe(expectedCurrentMonth);
+    expect(allTimeOverview.fromMonth).toBe(
+      expectedCurrentMonth >= '2026-10' ? '2026-10' : expectedCurrentMonth,
+    );
+
+    const allTimePdfRes = await request(server)
+      .post('/reports/export-pdf-html?lang=en')
+      .set(API_HEADERS.appToken, testToken)
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .send({
+        kind: 'collection-summary',
+        buildingId: b1.id,
+        allTime: true,
+      })
+      .expect(200);
+    const allTimePdf = allTimePdfRes.body as PdfTemplatePayload;
+    expect(allTimePdf.defaultFileName).toContain('All-Time');
+    expect(allTimePdf.html).toContain('All Time');
 
     const litRes = await request(server)
       .patch(`/leases/${l2.id}/litigation`)
@@ -420,6 +458,39 @@ describe('Document Generation Reports (e2e)', () => {
     expect(mgmt.expected.buildings).toHaveLength(2);
     expect(mgmt.expected.totalCollectedCents).toBe(l1FirstCharge.amountCents);
     expect(mgmt.expected.totalRemainingCents).toBeGreaterThan(0);
+
+    // Historical asOfDate (before 2026-12-03 payment) must NOT deduct future payments
+    const historicalMgmtRes = await request(server)
+      .get('/reports/management?asOfDate=2026-12-02')
+      .set(API_HEADERS.appToken, testToken)
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .expect(200);
+    const historicalMgmt = historicalMgmtRes.body as ManagementReportsOverview;
+    expect(historicalMgmt.uncollected.totalUnpaidCents).toBeGreaterThanOrEqual(
+      l1FirstCharge.amountCents,
+    );
+
+    // Server-side status filters synchronize KPIs and rows
+    const litMgmtRes = await request(server)
+      .get('/reports/management?asOfDate=2026-12-10&uncollectedStatus=litigation')
+      .set(API_HEADERS.appToken, testToken)
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .expect(200);
+    const litMgmt = litMgmtRes.body as ManagementReportsOverview;
+    expect(litMgmt.uncollected.totalUnpaidCents).toBe(0);
+    expect(litMgmt.uncollected.overdueTenantCount).toBe(litMgmt.uncollected.litigationCount);
+    expect(litMgmt.uncollected.totalUnderLitigationCents).toBe(litMgmt.uncollected.grandTotalCents);
+
+    const collectedExpectedRes = await request(server)
+      .get('/reports/management?expectedMonth=2026-10&expectedStatus=collected')
+      .set(API_HEADERS.appToken, testToken)
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .expect(200);
+    const collectedExpected = collectedExpectedRes.body as ManagementReportsOverview;
+    expect(collectedExpected.expected.totalRemainingCents).toBe(0);
+    expect(collectedExpected.expected.totalCollectedCents).toBe(
+      collectedExpected.expected.totalExpectedCents,
+    );
 
     // Excel multi-tab export with dynamic =SUM(...) formulas
     const excelRes = await request(server)
@@ -694,7 +765,7 @@ describe('Document Generation Reports (e2e)', () => {
     await wb.xlsx.readFile(excelDoc.filePath);
     const ws = wb.getWorksheet('Accrual Plaza');
     expect(ws).toBeDefined();
-    expect(ws!.getCell('K4').text).toBe('Next Invoices');
+    expect(ws!.getCell('K4').text).toBe('Unpaid Billed Invoices');
     let hasSumFormula = false;
     ws!.eachRow((row) => {
       row.eachCell((cell) => {
@@ -727,7 +798,7 @@ describe('Document Generation Reports (e2e)', () => {
       .expect(200);
     const pdfPayload = pdfRes.body as PdfTemplatePayload;
     expect(pdfPayload.html).toContain('<html lang="ti">');
-    expect(pdfPayload.html).toContain('Next Invoices');
+    expect(pdfPayload.html).toContain('Unpaid Billed');
 
     // Batch Word Overdue Notices & Lease Agreements (deduplicating duplicate leaseIds)
     const batchOverdueRes = await request(server)

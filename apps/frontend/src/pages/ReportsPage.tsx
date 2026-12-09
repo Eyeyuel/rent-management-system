@@ -1,8 +1,8 @@
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import {
-  Button,
   Chip,
   Paper,
   Stack,
@@ -29,7 +29,6 @@ import {
 import { ReportsFilterBar } from '../features/reports/ReportsFilterBar.tsx';
 import { ReportsSummaryStrip } from '../features/reports/ReportsSummaryStrip.tsx';
 import {
-  buildAccountStatementColumns,
   buildCollectionReportColumns,
   buildExpenseLedgerColumns,
   buildExpenseReportColumns,
@@ -52,6 +51,14 @@ import {
   saveExportedDocumentViaDesktop,
 } from '../utils/desktop-files.ts';
 
+type ReportsTabKey =
+  | 'collection-summary'
+  | 'invoice-tax-detail'
+  | 'building-occupancy'
+  | 'expense-statement'
+  | 'overdue-balances'
+  | 'tenant-roster';
+
 export function ReportsPage() {
   const { t } = useTranslation(['reports', 'common', 'buildings']);
   const formatMoney = useFormatMoney();
@@ -59,27 +66,31 @@ export function ReportsPage() {
   const activeBuildingId = useAppStore((s) => s.activeBuildingId);
   const currentMonth = useMemo(() => new Date().toISOString().slice(0, 7), []);
 
-  const [filters, setFilters] = useState<ReportFilterInput>(() => ({
+  const [allTime, setAllTime] = useState(false);
+  const [dateRange, setDateRange] = useState<{ fromMonth: string; toMonth: string }>({
     fromMonth: currentMonth,
     toMonth: currentMonth,
-    buildingId: activeBuildingId || undefined,
-  }));
+  });
 
-  useEffect(() => {
-    setFilters((prev) => {
-      const nextBld = activeBuildingId || undefined;
-      if (prev.buildingId === nextBld) return prev;
-      return {
-        ...prev,
-        buildingId: nextBld,
-        floor: undefined,
-        roomId: undefined,
-        leaseId: undefined,
-      };
-    });
-  }, [activeBuildingId]);
+  const filters = useMemo<ReportFilterInput>(
+    () =>
+      allTime
+        ? {
+            allTime: true,
+            buildingId: activeBuildingId || undefined,
+          }
+        : {
+            allTime: false,
+            fromMonth: dateRange.fromMonth,
+            toMonth: dateRange.toMonth,
+            buildingId: activeBuildingId || undefined,
+          },
+    [activeBuildingId, allTime, dateRange.fromMonth, dateRange.toMonth],
+  );
 
-  const [kind, setKind] = useState<ReportKind>('collection-summary');
+  const [kind, setKind] = useState<ReportsTabKey>('collection-summary');
+  const [invoiceView, setInvoiceView] = useState<'invoices' | 'utilities'>('invoices');
+  const [selectedUtilityName, setSelectedUtilityName] = useState<string | undefined>(undefined);
   const [occupancyView, setOccupancyView] = useState<'summary' | 'rooms'>('summary');
   const [expenseView, setExpenseView] = useState<'ledger' | 'categories'>('ledger');
   const [rosterView, setRosterView] = useState<'roster' | 'renewals'>('roster');
@@ -88,18 +99,12 @@ export function ReportsPage() {
   const [selectedOverdueLeaseIds, setSelectedOverdueLeaseIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const [prevBuildingId, setPrevBuildingId] = useState(activeBuildingId);
-  const [prevKind, setPrevKind] = useState(kind);
   const [lastFile, setLastFile] = useState<ExportedFileNotice | null>(null);
 
-  if (prevBuildingId !== activeBuildingId) {
-    setPrevBuildingId(activeBuildingId);
+  useEffect(() => {
     setSelectedOverdueLeaseIds(new Set());
-  }
-  if (prevKind !== kind) {
-    setPrevKind(kind);
-    setSelectedOverdueLeaseIds(new Set());
-  }
+    setSelectedUtilityName(undefined);
+  }, [activeBuildingId, kind]);
 
   const overviewQuery = useQuery({
     queryKey: queryKeys.reportsOverview(filters),
@@ -107,13 +112,27 @@ export function ReportsPage() {
     placeholderData: keepPreviousData,
   });
 
-  const handleExportExcel = async () => {
+  const activeExportKind: ReportKind =
+    kind === 'invoice-tax-detail' && invoiceView === 'utilities' ? 'utility-usage' : kind;
+
+  const exportFilters = useMemo<ReportFilterInput>(
+    () =>
+      activeExportKind === 'utility-usage' && selectedUtilityName
+        ? { ...filters, utilityName: selectedUtilityName }
+        : filters,
+    [activeExportKind, filters, selectedUtilityName],
+  );
+
+  const handleExportExcel = async (lang: AppLanguage) => {
     setBusy('excel');
     try {
-      const res = await reportsService.exportDomainExcel({
-        ...filters,
-        kind,
-      });
+      const res = await reportsService.exportDomainExcel(
+        {
+          ...exportFilters,
+          kind: activeExportKind,
+        },
+        lang,
+      );
       const saved = await saveExportedDocumentViaDesktop(res, 'excel', showToast, {
         successMessage: t('reports:toasts.exportedExcel', { fileName: res.fileName }),
       });
@@ -132,13 +151,16 @@ export function ReportsPage() {
     }
   };
 
-  const handleExportPdf = async () => {
+  const handleExportPdf = async (lang: AppLanguage) => {
     setBusy('pdf');
     try {
-      const payload = await reportsService.exportDomainPdfHtml({
-        ...filters,
-        kind,
-      });
+      const payload = await reportsService.exportDomainPdfHtml(
+        {
+          ...exportFilters,
+          kind: activeExportKind,
+        },
+        lang,
+      );
       const saved = await printPdfViaDesktop(payload, showToast);
       if (saved) {
         setLastFile({
@@ -249,10 +271,6 @@ export function ReportsPage() {
       ),
     [formatMoney, t],
   );
-  const statementCols = useMemo(
-    () => buildAccountStatementColumns(t, formatMoney),
-    [formatMoney, t],
-  );
   const overdueCols = useMemo(
     () =>
       buildOverdueReportColumns((leaseId) => void handleOverdueWordNotice(leaseId), t, formatMoney),
@@ -286,6 +304,33 @@ export function ReportsPage() {
     [selectedOverdueLeaseIds],
   );
 
+  const overview = overviewQuery.data;
+
+  const activeBuilding = useMemo(
+    () => overview?.filterOptions.buildings.find((b) => b.id === activeBuildingId) ?? null,
+    [activeBuildingId, overview?.filterOptions.buildings],
+  );
+  const buildingScopeLabel = activeBuilding
+    ? `${activeBuilding.name} (${activeBuilding.code})`
+    : t('reports:filters.allBuildings');
+
+  const filteredUtilityUsage = useMemo(() => {
+    const rows = overview?.utilityUsage ?? [];
+    if (!selectedUtilityName) return rows;
+    const needle = selectedUtilityName.toLowerCase();
+    return rows.filter((u) => u.utilityName.toLowerCase() === needle);
+  }, [overview?.utilityUsage, selectedUtilityName]);
+
+  const liveSnapshotChip = (
+    <Chip
+      icon={<InfoOutlinedIcon fontSize="small" />}
+      size="small"
+      color="info"
+      variant="outlined"
+      label={t('reports:filters.liveSnapshotNote')}
+    />
+  );
+
   if (overviewQuery.isError) {
     return (
       <ErrorState
@@ -300,59 +345,64 @@ export function ReportsPage() {
     );
   }
 
-  const overview = overviewQuery.data;
-
   return (
     <Stack spacing={2.5}>
       <PageHeader
         title={t('reports:title')}
         actions={
-          <>
-            <Button
+          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+            <PrintLanguageMenuButton
+              mode="button"
+              size="small"
               variant="contained"
               startIcon={<TableChartOutlinedIcon />}
-              onClick={() => void handleExportExcel()}
+              menuTitle={t('common:actions.chooseExportLanguage')}
+              label={t('reports:exportExcel')}
               disabled={busy !== null}
-            >
-              {t('reports:exportExcel')}
-            </Button>
-            <Button
+              onSelectLanguage={(lang) => void handleExportExcel(lang)}
+            />
+            <PrintLanguageMenuButton
+              mode="button"
+              size="small"
               variant="outlined"
               startIcon={<PictureAsPdfOutlinedIcon />}
-              onClick={() => void handleExportPdf()}
+              menuTitle={t('common:actions.chooseExportLanguage')}
+              label={t('reports:printPdf')}
               disabled={busy !== null}
-            >
-              {t('reports:printPdf')}
-            </Button>
-          </>
+              onSelectLanguage={(lang) => void handleExportPdf(lang)}
+            />
+          </Stack>
         }
       />
 
       <ExportResultBanner file={lastFile} onDismiss={() => setLastFile(null)} />
 
       <ReportsFilterBar
-        filters={filters}
+        buildingLabel={buildingScopeLabel}
+        allTime={allTime}
+        fromMonth={allTime ? (overview?.fromMonth ?? dateRange.fromMonth) : dateRange.fromMonth}
+        toMonth={allTime ? (overview?.toMonth ?? dateRange.toMonth) : dateRange.toMonth}
         currentMonth={currentMonth}
-        defaultBuildingId={activeBuildingId || undefined}
-        filterOptions={overview?.filterOptions}
-        onChange={setFilters}
+        onChangeRange={(next) => {
+          setAllTime(false);
+          setDateRange(next);
+        }}
+        onSelectAllTime={() => setAllTime(true)}
       />
 
       <ReportsSummaryStrip summary={overview?.summary} formatMoney={formatMoney} />
 
       <Tabs
         value={kind}
-        onChange={(_e, next: ReportKind) => setKind(next)}
+        onChange={(_e, next: ReportsTabKey) => setKind(next)}
         variant="scrollable"
         scrollButtons="auto"
       >
         <Tab value="collection-summary" label={t('reports:tabs.collectionSummary')} />
-        <Tab value="utility-usage" label={t('reports:tabs.utilityUsage')} />
         <Tab value="invoice-tax-detail" label={t('reports:tabs.invoiceTaxDetail')} />
         <Tab value="building-occupancy" label={t('reports:tabs.buildingOccupancy')} />
-        <Tab value="account-statement" label={t('reports:tabs.accountStatement')} />
-        <Tab value="overdue-balances" label={t('reports:tabs.overdueBalances')} />
         <Tab value="expense-statement" label={t('reports:tabs.expenseStatement')} />
+        <Tab value="overdue-balances" label={t('reports:tabs.overdueBalances')} />
         <Tab value="tenant-roster" label={t('reports:tabs.tenantRoster')} />
       </Tabs>
 
@@ -364,63 +414,78 @@ export function ReportsPage() {
           fetching={overviewQuery.isFetching}
           minBodyHeight={300}
         />
-      ) : kind === 'utility-usage' ? (
-        <Stack spacing={1.5}>
-          {(overview?.utilitySubtotals?.length ?? 0) > 0 ? (
-            <Paper variant="outlined" sx={{ p: 1.5 }}>
-              <Stack
-                direction="row"
-                spacing={1}
-                useFlexGap
-                sx={{ flexWrap: 'wrap', alignItems: 'center' }}
-              >
-                {overview?.utilitySubtotals.map((sub) => {
-                  const qtyStr =
-                    sub.totalQuantity > 0
-                      ? ` · ${sub.totalQuantity.toLocaleString()}${sub.unitLabel ? ` ${sub.unitLabel}` : ''}`
-                      : '';
-                  return (
-                    <Chip
-                      key={`${sub.utilityName}-${sub.billingMode ?? ''}-${sub.unitLabel ?? ''}`}
-                      variant={
-                        filters.utilityName?.toLowerCase() === sub.utilityName.toLowerCase()
-                          ? 'filled'
-                          : 'outlined'
-                      }
-                      color="primary"
-                      clickable
-                      onClick={() =>
-                        setFilters((prev) => ({
-                          ...prev,
-                          utilityName:
-                            prev.utilityName?.toLowerCase() === sub.utilityName.toLowerCase()
-                              ? undefined
-                              : sub.utilityName,
-                        }))
-                      }
-                      label={`${sub.utilityName} (${sub.entryCount}${qtyStr}): ${formatMoney(sub.totalAmountCents)}`}
-                    />
-                  );
-                })}
-              </Stack>
-            </Paper>
-          ) : null}
-          <DataTable
-            data={overview?.utilityUsage ?? []}
-            columns={utilityCols}
-            loading={overviewQuery.isLoading}
-            fetching={overviewQuery.isFetching}
-            minBodyHeight={300}
-          />
-        </Stack>
       ) : kind === 'invoice-tax-detail' ? (
-        <DataTable
-          data={overview?.invoiceTaxDetails ?? []}
-          columns={invoiceTaxCols}
-          loading={overviewQuery.isLoading}
-          fetching={overviewQuery.isFetching}
-          minBodyHeight={300}
-        />
+        <Stack spacing={1.5}>
+          <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={invoiceView}
+              onChange={(_e, next: 'invoices' | 'utilities' | null) => {
+                if (next) setInvoiceView(next);
+              }}
+            >
+              <ToggleButton value="invoices">{t('reports:subViews.invoicesAndTaxes')}</ToggleButton>
+              <ToggleButton value="utilities">
+                {t('reports:subViews.utilitiesAndServices')}
+              </ToggleButton>
+            </ToggleButtonGroup>
+          </Stack>
+          {invoiceView === 'invoices' ? (
+            <DataTable
+              data={overview?.invoiceTaxDetails ?? []}
+              columns={invoiceTaxCols}
+              loading={overviewQuery.isLoading}
+              fetching={overviewQuery.isFetching}
+              minBodyHeight={300}
+            />
+          ) : (
+            <Stack spacing={1.5}>
+              {(overview?.utilitySubtotals?.length ?? 0) > 0 ? (
+                <Paper variant="outlined" sx={{ p: 1.5 }}>
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    useFlexGap
+                    sx={{ flexWrap: 'wrap', alignItems: 'center' }}
+                  >
+                    {overview?.utilitySubtotals.map((sub) => {
+                      const qtyStr =
+                        sub.totalQuantity > 0
+                          ? ` · ${sub.totalQuantity.toLocaleString()}${sub.unitLabel ? ` ${sub.unitLabel}` : ''}`
+                          : '';
+                      const isActive =
+                        selectedUtilityName?.toLowerCase() === sub.utilityName.toLowerCase();
+                      return (
+                        <Chip
+                          key={`${sub.utilityName}-${sub.billingMode ?? ''}-${sub.unitLabel ?? ''}`}
+                          variant={isActive ? 'filled' : 'outlined'}
+                          color="primary"
+                          clickable
+                          onClick={() =>
+                            setSelectedUtilityName((prev) =>
+                              prev?.toLowerCase() === sub.utilityName.toLowerCase()
+                                ? undefined
+                                : sub.utilityName,
+                            )
+                          }
+                          label={`${sub.utilityName} (${sub.entryCount}${qtyStr}): ${formatMoney(sub.totalAmountCents)}`}
+                        />
+                      );
+                    })}
+                  </Stack>
+                </Paper>
+              ) : null}
+              <DataTable
+                data={filteredUtilityUsage}
+                columns={utilityCols}
+                loading={overviewQuery.isLoading}
+                fetching={overviewQuery.isFetching}
+                minBodyHeight={300}
+              />
+            </Stack>
+          )}
+        </Stack>
       ) : kind === 'building-occupancy' ? (
         <Stack spacing={1.5}>
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
@@ -440,6 +505,7 @@ export function ReportsPage() {
             <DataTable
               data={overview?.occupancy ?? []}
               columns={occupancyCols}
+              toolbarExtra={liveSnapshotChip}
               loading={overviewQuery.isLoading}
               fetching={overviewQuery.isFetching}
               minBodyHeight={300}
@@ -453,51 +519,6 @@ export function ReportsPage() {
               minBodyHeight={300}
             />
           )}
-        </Stack>
-      ) : kind === 'account-statement' ? (
-        <DataTable
-          data={overview?.accountStatement ?? []}
-          columns={statementCols}
-          loading={overviewQuery.isLoading}
-          fetching={overviewQuery.isFetching}
-          minBodyHeight={300}
-        />
-      ) : kind === 'overdue-balances' ? (
-        <Stack spacing={1.5}>
-          {selectedOverdueArray.length > 0 ? (
-            <BatchSelectionBar
-              selectedLabel={t('reports:batch.selectedOverdueCount', {
-                count: selectedOverdueArray.length,
-              })}
-              clearLabel={t('reports:batch.clearSelection')}
-              busy={batchBusy}
-              onClear={() => setSelectedOverdueLeaseIds(new Set())}
-            >
-              <PrintLanguageMenuButton
-                mode="button"
-                size="small"
-                variant="contained"
-                color="error"
-                disabled={batchBusy}
-                startIcon={<DescriptionOutlinedIcon fontSize="small" />}
-                label={t('reports:batch.exportWordNotices')}
-                onSelectLanguage={(lang) =>
-                  void handleBatchOverdueWordNotices(selectedOverdueArray, lang)
-                }
-              />
-            </BatchSelectionBar>
-          ) : null}
-          <DataTable
-            data={overview?.overdueBalances ?? []}
-            columns={overdueCols}
-            selectable
-            getRowId={(row) => row.leaseId}
-            selectedIds={selectedOverdueLeaseIds}
-            onSelectionChange={setSelectedOverdueLeaseIds}
-            loading={overviewQuery.isLoading}
-            fetching={overviewQuery.isFetching}
-            minBodyHeight={300}
-          />
         </Stack>
       ) : kind === 'expense-statement' ? (
         <Stack spacing={1.5}>
@@ -557,6 +578,44 @@ export function ReportsPage() {
             />
           )}
         </Stack>
+      ) : kind === 'overdue-balances' ? (
+        <Stack spacing={1.5}>
+          {selectedOverdueArray.length > 0 ? (
+            <BatchSelectionBar
+              selectedLabel={t('reports:batch.selectedOverdueCount', {
+                count: selectedOverdueArray.length,
+              })}
+              clearLabel={t('reports:batch.clearSelection')}
+              busy={batchBusy}
+              onClear={() => setSelectedOverdueLeaseIds(new Set())}
+            >
+              <PrintLanguageMenuButton
+                mode="button"
+                size="small"
+                variant="contained"
+                color="error"
+                disabled={batchBusy}
+                startIcon={<DescriptionOutlinedIcon fontSize="small" />}
+                label={t('reports:batch.exportWordNotices')}
+                onSelectLanguage={(lang) =>
+                  void handleBatchOverdueWordNotices(selectedOverdueArray, lang)
+                }
+              />
+            </BatchSelectionBar>
+          ) : null}
+          <DataTable
+            data={overview?.overdueBalances ?? []}
+            columns={overdueCols}
+            toolbarExtra={liveSnapshotChip}
+            selectable
+            getRowId={(row) => row.leaseId}
+            selectedIds={selectedOverdueLeaseIds}
+            onSelectionChange={setSelectedOverdueLeaseIds}
+            loading={overviewQuery.isLoading}
+            fetching={overviewQuery.isFetching}
+            minBodyHeight={300}
+          />
+        </Stack>
       ) : (
         <Stack spacing={1.5}>
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
@@ -580,6 +639,7 @@ export function ReportsPage() {
             <DataTable
               data={overview?.tenantRoster ?? []}
               columns={rosterCols}
+              toolbarExtra={liveSnapshotChip}
               loading={overviewQuery.isLoading}
               fetching={overviewQuery.isFetching}
               minBodyHeight={300}
@@ -588,6 +648,7 @@ export function ReportsPage() {
             <DataTable
               data={overview?.leaseRenewals ?? []}
               columns={renewalHistoryCols}
+              toolbarExtra={liveSnapshotChip}
               loading={overviewQuery.isLoading}
               fetching={overviewQuery.isFetching}
               minBodyHeight={300}

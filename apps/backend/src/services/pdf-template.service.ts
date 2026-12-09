@@ -223,7 +223,7 @@ export class PdfTemplateService {
   ): PdfTemplatePayload {
     const dict = getBackendTranslations(locale);
     const intlLocale = getIntlLocale(locale);
-    const periodLabel = formatPeriodLabel(overview);
+    const periodLabel = formatPeriodLabel(overview, locale);
     const stamp = overview.generatedAt.slice(0, 10);
     const fmt = (cents: number): string => formatCents(cents, 'ETB', intlLocale);
     const fmtNum = (val: number | null): string =>
@@ -257,9 +257,9 @@ export class PdfTemplateService {
                 tone: 'positive',
               },
               {
-                label: dict.reports.kpis.outstanding,
-                value: fmt(s.totalOutstandingCents),
-                tone: s.totalOutstandingCents > 0 ? 'warning' : 'neutral',
+                label: dict.reports.kpis.expenses,
+                value: fmt(s.totalExpensesCents),
+                tone: s.totalExpensesCents > 0 ? 'warning' : 'neutral',
               },
               {
                 label: dict.reports.kpis.netOperating,

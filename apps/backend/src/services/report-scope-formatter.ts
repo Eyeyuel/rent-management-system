@@ -53,9 +53,11 @@ export function buildDomainReportFileName(
 
   const periodSegment = spec.snapshotOnly
     ? overview.generatedAt.slice(0, 10)
-    : overview.fromMonth === overview.toMonth
-      ? overview.fromMonth
-      : `${overview.fromMonth}-to-${overview.toMonth}`;
+    : f.allTime
+      ? 'All-Time'
+      : overview.fromMonth === overview.toMonth
+        ? overview.fromMonth
+        : `${overview.fromMonth}-to-${overview.toMonth}`;
 
   return buildExportFileName(
     [spec.label, buildingSegment, ...extraScopes, periodSegment, locale],
@@ -138,10 +140,16 @@ export function computeOverdueDaysAndBucket(
   return { daysOverdue, agingBucket };
 }
 
-export function formatPeriodLabel(overview: ReportsOverview): string {
-  return overview.fromMonth === overview.toMonth
-    ? overview.fromMonth
-    : `${overview.fromMonth} – ${overview.toMonth}`;
+export function formatPeriodLabel(overview: ReportsOverview, locale: AppLanguage = 'en'): string {
+  const baseRange =
+    overview.fromMonth === overview.toMonth
+      ? overview.fromMonth
+      : `${overview.fromMonth} – ${overview.toMonth}`;
+  if (overview.appliedFilters.allTime) {
+    const dict = getBackendTranslations(locale);
+    return `${dict.allTimeLabel} (${baseRange})`;
+  }
+  return baseRange;
 }
 
 export function buildScopeMetaPairs(
@@ -150,7 +158,9 @@ export function buildScopeMetaPairs(
 ): Array<[string, string]> {
   const dict = getBackendTranslations(locale);
   const { appliedFilters: f, filterOptions: opts } = overview;
-  const pairs: Array<[string, string]> = [[dict.periodRangeLabel, formatPeriodLabel(overview)]];
+  const pairs: Array<[string, string]> = [
+    [dict.periodRangeLabel, formatPeriodLabel(overview, locale)],
+  ];
 
   const building = f.buildingId ? opts.buildings.find((b) => b.id === f.buildingId) : undefined;
   if (building) {

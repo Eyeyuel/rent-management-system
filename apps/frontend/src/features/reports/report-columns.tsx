@@ -54,6 +54,12 @@ export function buildCollectionReportColumns(
       cell: (i) => formatMoney(i.getValue<number>()),
     },
     {
+      accessorKey: 'withholdingCents',
+      header: t('columns.withholding'),
+      align: 'right',
+      cell: (i) => formatMoney(i.getValue<number>()),
+    },
+    {
       accessorKey: 'utilitiesTotalCents',
       header: t('columns.utilities'),
       align: 'right',

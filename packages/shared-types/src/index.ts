@@ -715,6 +715,7 @@ export interface ReportsSummaryMetrics {
   collectionRatePercent: number | null;
   utilityEntryCount: number;
   invoiceCount: number;
+  expenseEntryCount: number;
   overdueLeaseCount: number;
 }
 
@@ -746,6 +747,7 @@ export interface ReportFilterOptions {
 export interface ReportAppliedFilters {
   fromMonth: string;
   toMonth: string;
+  allTime?: boolean;
   buildingId?: string;
   floor?: number;
   roomId?: string;

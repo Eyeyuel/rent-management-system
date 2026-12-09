@@ -34,6 +34,7 @@ export interface BackendDocumentDictionary {
   asOfLabel: string;
   monthLabel: string;
   periodRangeLabel: string;
+  allTimeLabel: string;
   noRecordsFilter: string;
   registeredUsersLabel: string;
   auditLogEntriesLabel: string;
@@ -575,6 +576,7 @@ const EN_DICT: BackendDocumentDictionary = {
   asOfLabel: 'As Of',
   monthLabel: 'Month',
   periodRangeLabel: 'Reporting Period',
+  allTimeLabel: 'All Time',
   noRecordsFilter: 'No records for selected filter.',
   registeredUsersLabel: 'Registered Users',
   auditLogEntriesLabel: 'Audit Log Entries',
@@ -1078,7 +1080,7 @@ const EN_DICT: BackendDocumentDictionary = {
       'Entries',
       'Rent Collected',
       'Guarantee / Deposit',
-      'Total Deposited',
+      'Total Collected',
     ],
     expectedTitle: (month) => `Expected vs. Collected Report — ${month}`,
     expectedSubtitle: 'Monthly expected receivables, collected receipts, and remaining balance',
@@ -1113,7 +1115,7 @@ const EN_DICT: BackendDocumentDictionary = {
       overdueCases: 'Overdue Tenants',
       rentCollected: 'Rent Collected',
       guaranteeDeposit: 'Guarantee / Deposit',
-      totalCollected: 'Total Deposited',
+      totalCollected: 'Total Collected',
       paymentEntries: 'Payment Entries',
       expectedTotal: 'Expected Collection',
       collectedAmount: 'Collected Amount',
@@ -1126,7 +1128,7 @@ const EN_DICT: BackendDocumentDictionary = {
     allBuildingsTitle: 'All Buildings — Detailed Accrual Statement',
     reportUntil: (dateText) => `Accrual Report Until ${dateText}`,
     accrualGroupLabel: 'Accrued Arrears Breakdown (30-Day Basis)',
-    nextInvoicesGroupLabel: 'Next Invoices',
+    nextInvoicesGroupLabel: 'Unpaid Billed Invoices',
     headers: [
       'No.',
       'Tenant',
@@ -1156,7 +1158,7 @@ const EN_DICT: BackendDocumentDictionary = {
     daysSuffix: (days) => `${days} days`,
     kpis: {
       totalAccrual: 'Total Accrued',
-      nextInvoicesTotal: 'Next Invoices Total',
+      nextInvoicesTotal: 'Unpaid Billed Total',
       unearnedBilled: 'Unearned Billed',
       monthlyRentTotal: 'Monthly Rent Total',
       serviceChargeTotal: 'Monthly Service Charge',
@@ -1201,6 +1203,7 @@ const AM_DICT: BackendDocumentDictionary = {
   asOfLabel: 'እስከ ቀን',
   monthLabel: 'ወር',
   periodRangeLabel: 'የሪፖርት ጊዜ',
+  allTimeLabel: 'ሁሉም ጊዜ',
   noRecordsFilter: 'ለተመረጠው ማጣሪያ ምንም መዝገብ የለም።',
   registeredUsersLabel: 'የተመዘገቡ ተጠቃሚዎች',
   auditLogEntriesLabel: 'የኦዲት መዝገቦች',
@@ -1671,7 +1674,7 @@ const AM_DICT: BackendDocumentDictionary = {
     ],
     collectedSummaryHeaders: ['ኮድ', 'ህንጻ', 'ክፍያዎች', 'የተሰበሰበ ኪራይ', 'ዋስትና / ተቀማጭ', 'ጠቅላላ የተሰበሰበ'],
     bankSummaryTitle: 'የባንክ ተቀማጭ ማጠቃለያ',
-    bankSummaryHeaders: ['ባንክ / የክፍያ ዘዴ', 'መዝገቦች', 'የተሰበሰበ ኪራይ', 'ዋስትና / ተቀማጭ', 'ጠቅላላ ተቀማጭ'],
+    bankSummaryHeaders: ['ባንክ / የክፍያ ዘዴ', 'መዝገቦች', 'የተሰበሰበ ኪራይ', 'ዋስትና / ተቀማጭ', 'ጠቅላላ የተሰበሰበ'],
     expectedTitle: (month) => `የሚጠበቅ እና የተሰበሰበ ሪፖርት — ${month}`,
     expectedSubtitle: 'የወሩ የሚጠበቅ ገቢ፣ የተሰበሰበ ክፍያ እና ቀሪ ያልተሰበሰበ ሂሳብ',
     expectedHeaders: [
@@ -1705,7 +1708,7 @@ const AM_DICT: BackendDocumentDictionary = {
       overdueCases: 'የዘገዩ ተከራዮች',
       rentCollected: 'የተሰበሰበ ኪራይ',
       guaranteeDeposit: 'ዋስትና / ተቀማጭ',
-      totalCollected: 'ጠቅላላ ተቀማጭ',
+      totalCollected: 'ጠቅላላ የተሰበሰበ',
       paymentEntries: 'የክፍያ መዝገቦች',
       expectedTotal: 'የሚጠበቅ ጠቅላላ',
       collectedAmount: 'የተሰበሰበ',
@@ -1718,7 +1721,7 @@ const AM_DICT: BackendDocumentDictionary = {
     allBuildingsTitle: 'ሁሉም ህንጻዎች — ዝርዝር የዕለት ክምችት (Accrual) ሪፖርት',
     reportUntil: (dateText) => `እስከ ${dateText} ድረስ የተሰላ የኪራይ ክምችት ሪፖርት`,
     accrualGroupLabel: 'የዕለት ክምችት ዝርዝር (በ30 ቀን ወር ስሌት)',
-    nextInvoicesGroupLabel: 'ቀጣይ ደረሰኞች (Next Invoices)',
+    nextInvoicesGroupLabel: 'ያልተከፈሉ ደረሰኞች (Unpaid Billed)',
     headers: [
       'ተ.ቁ',
       'ተከራይ',
@@ -1739,7 +1742,7 @@ const AM_DICT: BackendDocumentDictionary = {
     daysSuffix: (days) => `${days} ቀን`,
     kpis: {
       totalAccrual: 'ጠቅላላ ክምችት',
-      nextInvoicesTotal: 'ቀጣይ ደረሰኞች ጠቅላላ',
+      nextInvoicesTotal: 'ጠቅላላ ያልተከፈሉ ደረሰኞች',
       unearnedBilled: 'ያልተከማቸ የደረሰኝ ቀሪ',
       monthlyRentTotal: 'ወርሃዊ ኪራይ ድምር',
       serviceChargeTotal: 'ወርሃዊ የአገልግሎት ክፍያ',
@@ -1784,6 +1787,7 @@ const TI_DICT: BackendDocumentDictionary = {
   asOfLabel: 'ክሳብ ዕለት',
   monthLabel: 'ወርሒ',
   periodRangeLabel: 'ግዜ ጸብጻብ',
+  allTimeLabel: 'ኩሉ ግዜ',
   noRecordsFilter: 'ንዝተመርጸ መጻረዪ ዝተረኽበ መዝገብ የለን።',
   registeredUsersLabel: 'ዝተመዝገቡ ተጠቀምቲ',
   auditLogEntriesLabel: 'መዝገባት ኦዲት',
@@ -2255,7 +2259,7 @@ const TI_DICT: BackendDocumentDictionary = {
     ],
     collectedSummaryHeaders: ['ኮድ', 'ህንጻ', 'መዝገባት', 'ዝተኣከበ ክራይ', 'ዋሕስ / መትሓዚ', 'ጠቕላላ ዝተኣከበ'],
     bankSummaryTitle: 'ጽማቕ ዝኣተወ ባንኪ',
-    bankSummaryHeaders: ['ባንኪ / ኣገባብ ክፍሊት', 'መዝገባት', 'ዝተኣከበ ክራይ', 'ዋሕስ / መትሓዚ', 'ጠቕላላ ኣታዊ'],
+    bankSummaryHeaders: ['ባንኪ / ኣገባብ ክፍሊት', 'መዝገባት', 'ዝተኣከበ ክራይ', 'ዋሕስ / መትሓዚ', 'ጠቕላላ ዝተኣከበ'],
     expectedTitle: (month) => `ዝጽበን ዝተኣከበን ጸብጻብ — ${month}`,
     expectedSubtitle: 'ናይ ወርሒ ዝጽበ ኣታዊ፣ ዝተኣከበ ክፍሊትን ዝተረፈ ዘይተኣከበን',
     expectedHeaders: [
@@ -2289,7 +2293,7 @@ const TI_DICT: BackendDocumentDictionary = {
       overdueCases: 'ዝደንጎዩ ተኻረይቲ',
       rentCollected: 'ዝተኣከበ ክራይ',
       guaranteeDeposit: 'ዋሕስ / መትሓዚ',
-      totalCollected: 'ጠቕላላ ኣታዊ',
+      totalCollected: 'ጠቕላላ ዝተኣከበ',
       paymentEntries: 'መዝገባት ክፍሊት',
       expectedTotal: 'ዝጽበ ጠቕላላ',
       collectedAmount: 'ዝተኣከበ',
@@ -2302,7 +2306,7 @@ const TI_DICT: BackendDocumentDictionary = {
     allBuildingsTitle: 'ኩሎም ህንጻታት — ዝርዝር ዕለታዊ ክምችት (Accrual) ጸብጻብ',
     reportUntil: (dateText) => `ክሳብ ${dateText} ዝተጸብጸበ ጸብጻብ ክምችት ክራይ`,
     accrualGroupLabel: 'ዝርዝር ዕለታዊ ክምችት (ብ30 መዓልቲ ወርሒ)',
-    nextInvoicesGroupLabel: 'ቀጻሊ ደረሰኛት (Next Invoices)',
+    nextInvoicesGroupLabel: 'ዘይተኸፈሉ ደረሰኛት (Unpaid Billed)',
     headers: [
       'ተ.ቁ',
       'ተኻራዪ',
@@ -2323,7 +2327,7 @@ const TI_DICT: BackendDocumentDictionary = {
     daysSuffix: (days) => `${days} መዓልቲ`,
     kpis: {
       totalAccrual: 'ጠቕላላ ክምችት',
-      nextInvoicesTotal: 'ጠቕላላ ቀጻሊ ደረሰኛት',
+      nextInvoicesTotal: 'ድምር ዘይተኸፈሉ ደረሰኛት',
       unearnedBilled: 'ዝተረፈ ዘይተኣከበ ደረሰኝ',
       monthlyRentTotal: 'ድምር ወርሓዊ ክራይ',
       serviceChargeTotal: 'ወርሓዊ ክፍሊት ኣገልግሎት',

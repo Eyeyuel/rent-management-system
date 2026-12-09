@@ -595,7 +595,25 @@ export const batchLeaseDocumentsSchema = z.object({
   leaseIds: z.array(z.string().trim().min(1)).min(1).max(100),
 });
 
+function booleanParam(defaultValue: boolean) {
+  return z.preprocess((val) => {
+    if (val === undefined || val === null || val === '') {
+      return defaultValue;
+    }
+    if (typeof val === 'boolean') {
+      return val;
+    }
+    if (typeof val === 'string') {
+      const lowered = val.trim().toLowerCase();
+      if (lowered === 'true' || lowered === '1') return true;
+      if (lowered === 'false' || lowered === '0') return false;
+    }
+    return val;
+  }, z.boolean());
+}
+
 export const reportFilterSchema = z.object({
+  allTime: booleanParam(false),
   month: z
     .string()
     .trim()
@@ -647,28 +665,13 @@ export const managementReportFilterSchema = z.object({
     .regex(/^\d{4}-\d{2}$/)
     .optional(),
   bankName: z.string().trim().optional(),
+  uncollectedStatus: z.enum(['all', 'unpaid', 'litigation']).default('all'),
+  expectedStatus: z.enum(['all', 'pending', 'collected']).default('all'),
 });
 
 export const exportManagementReportSchema = managementReportFilterSchema.extend({
   kind: managementReportKindSchema,
 });
-
-function booleanParam(defaultValue: boolean) {
-  return z.preprocess((val) => {
-    if (val === undefined || val === null || val === '') {
-      return defaultValue;
-    }
-    if (typeof val === 'boolean') {
-      return val;
-    }
-    if (typeof val === 'string') {
-      const lowered = val.trim().toLowerCase();
-      if (lowered === 'true' || lowered === '1') return true;
-      if (lowered === 'false' || lowered === '0') return false;
-    }
-    return val;
-  }, z.boolean());
-}
 
 export const detailedAccrualFilterSchema = z.object({
   asOfDate: z.preprocess(

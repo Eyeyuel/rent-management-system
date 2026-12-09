@@ -48,7 +48,7 @@ import {
 } from '@rent/shared-utils';
 import type { DetailedAccrualFilterInput } from '@rent/shared-validation';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   EmptyState,
@@ -133,6 +133,11 @@ export function DetailedAccrualReportPage() {
     useState<boolean>(false);
   const [capAccrualAtUnpaidTotal, setCapAccrualAtUnpaidTotal] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
+
+  useEffect(() => {
+    setBuildingId(activeBuildingId ?? '');
+    setFloorFilter('');
+  }, [activeBuildingId]);
 
   const [busy, setBusy] = useState<'excel' | 'word' | 'pdf' | null>(null);
   const [lastFile, setLastFile] = useState<ExportedFileNotice | null>(null);
@@ -593,7 +598,7 @@ export function DetailedAccrualReportPage() {
                   align="right"
                   sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
                 >
-                  {row.sqmPriceCents !== null ? formatMoney(row.sqmPriceCents) : '0.00'}
+                  {row.sqmPriceCents !== null ? formatMoney(row.sqmPriceCents) : '—'}
                 </TableCell>
                 <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                   {row.areaSqm !== null ? row.areaSqm.toFixed(2) : '—'}

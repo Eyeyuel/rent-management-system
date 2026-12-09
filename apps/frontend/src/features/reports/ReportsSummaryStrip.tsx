@@ -11,16 +11,33 @@ interface ReportsSummaryStripProps {
 export function ReportsSummaryStrip({ summary, formatMoney }: ReportsSummaryStripProps) {
   const { t } = useTranslation('reports');
 
+  const baseRent = summary?.totalBaseRentCents ?? 0;
+  const vat = summary?.totalVatCents ?? 0;
+  const wht = summary?.totalWithholdingCents ?? 0;
+  const utilities = summary?.totalUtilitiesCents ?? 0;
   const billed = summary?.totalBilledCents ?? 0;
   const collected = summary?.totalCollectedCents ?? 0;
   const outstanding = summary?.totalOutstandingCents ?? 0;
-  const utilities = summary?.totalUtilitiesCents ?? 0;
   const expenses = summary?.totalExpensesCents ?? 0;
   const net = summary?.netOperatingCents ?? 0;
   const rate =
     summary?.collectionRatePercent !== null && summary?.collectionRatePercent !== undefined
       ? `${summary.collectionRatePercent}%`
       : '—';
+
+  const billedCaption =
+    wht > 0
+      ? t('summary.billedBreakdownWithWht', {
+          base: formatMoney(baseRent),
+          vat: formatMoney(vat),
+          wht: formatMoney(wht),
+          util: formatMoney(utilities),
+        })
+      : t('summary.billedBreakdown', {
+          base: formatMoney(baseRent),
+          vat: formatMoney(vat),
+          util: formatMoney(utilities),
+        });
 
   return (
     <Box
@@ -38,11 +55,7 @@ export function ReportsSummaryStrip({ summary, formatMoney }: ReportsSummaryStri
         label={t('summary.totalBilled')}
         value={formatMoney(billed)}
         tone="primary"
-        caption={t('summary.taxAndUtilSub', {
-          base: formatMoney(summary?.totalBaseRentCents ?? 0),
-          vat: formatMoney(summary?.totalVatCents ?? 0),
-          util: formatMoney(utilities),
-        })}
+        caption={billedCaption}
       />
       <StatCard
         label={t('summary.collected')}
@@ -56,27 +69,24 @@ export function ReportsSummaryStrip({ summary, formatMoney }: ReportsSummaryStri
             ? 'success'
             : 'warning'
         }
-        caption={t('summary.rateAndOutstanding', {
-          rate,
+        caption={t('summary.collectedSub', {
           outstanding: formatMoney(outstanding),
+          count: summary?.invoiceCount ?? 0,
         })}
       />
       <StatCard
-        label={t('summary.utilitiesAndFees')}
-        value={formatMoney(utilities)}
-        tone="default"
-        caption={t('summary.utilityEntriesCount', {
-          count: summary?.utilityEntryCount ?? 0,
-          wht: formatMoney(summary?.totalWithholdingCents ?? 0),
+        label={t('summary.operatingExpenses')}
+        value={formatMoney(expenses)}
+        tone={expenses > 0 ? 'warning' : 'default'}
+        caption={t('summary.expenseEntriesCount', {
+          count: summary?.expenseEntryCount ?? 0,
         })}
       />
       <StatCard
-        label={t('summary.expensesAndNet')}
+        label={t('summary.netOperating')}
         value={formatMoney(net)}
         tone={net >= 0 ? 'success' : 'warning'}
-        caption={t('summary.expensesSub', {
-          expenses: formatMoney(expenses),
-        })}
+        caption={t('summary.netOperatingSub')}
       />
     </Box>
   );

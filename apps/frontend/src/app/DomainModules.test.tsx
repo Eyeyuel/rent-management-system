@@ -322,7 +322,7 @@ describe('Phase 8 Domain UI Modules', () => {
     }
   });
 
-  it('renders ReportsPage scope filters, KPI strip, Utility & Meters, and scoped Excel export', async () => {
+  it('renders ReportsPage building scope badge, 4 owner KPIs, WHT column, merged Invoices/Utilities tab, and EN/AM/TI Excel export', async () => {
     useAppStore.getState().setAuthSession('tok', {
       id: 'u1',
       username: 'admin',
@@ -355,6 +355,7 @@ describe('Phase 8 Domain UI Modules', () => {
         collectionRatePercent: 80,
         utilityEntryCount: 1,
         invoiceCount: 1,
+        expenseEntryCount: 1,
         overdueLeaseCount: 0,
       },
       filterOptions: {
@@ -495,39 +496,59 @@ describe('Phase 8 Domain UI Modules', () => {
     await waitFor(() => {
       expect(screen.getByText(/BLD-A · Bole Tower/i)).toBeInTheDocument();
     });
+    expect(screen.getByText(/Building: Bole Tower \(BLD-A\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Operating Expenses').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('1 expense entries')).toBeInTheDocument();
+    expect(screen.getByText('WHT')).toBeInTheDocument();
     expect(screen.getAllByText('80%').length).toBeGreaterThanOrEqual(2);
 
-    // Switch to Utility & Meters tab
-    await user.click(screen.getByRole('tab', { name: /Utility & Meters/i }));
+    // Switch to Invoices & Taxes -> Utilities & Services sub-view
+    await user.click(screen.getByRole('tab', { name: /Invoices & Taxes/i }));
+    await user.click(screen.getByRole('button', { name: /Utilities & Services/i }));
     await waitFor(() => {
       expect(screen.getByText(/Electricity \(1 · 50 m²\)/i)).toBeInTheDocument();
     });
     expect(screen.getAllByText(/50 m²/i).length).toBeGreaterThanOrEqual(2);
 
-    // Select Last 6M preset -> re-queries overview with wider range
-    await user.click(screen.getByRole('button', { name: 'Last 6M' }));
+    // Select All Time preset -> queries overview with allTime: true
+    await user.click(screen.getByRole('button', { name: 'All Time' }));
     await waitFor(() => {
       expect(getOverviewSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
+          allTime: true,
           buildingId: 'b1',
         }),
       );
     });
 
-    // Export Excel on active Utility & Meters tab
+    // Select Last 6M preset -> exits allTime and re-queries overview with wider range
+    await user.click(screen.getByRole('button', { name: 'Last 6M' }));
+    await waitFor(() => {
+      expect(getOverviewSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          allTime: false,
+          buildingId: 'b1',
+        }),
+      );
+    });
+
+    // Export Excel on active Utilities & Services sub-view (via EN/AM/TI menu)
     await user.click(screen.getByRole('button', { name: /Export Excel/i }));
+    await user.click(await screen.findByRole('menuitem', { name: /English/i }));
     await waitFor(() => {
       expect(exportExcelSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           kind: 'utility-usage',
           buildingId: 'b1',
         }),
+        'en',
       );
     });
     expect(await screen.findByText('utility-usage.xlsx')).toBeInTheDocument();
 
-    // Switch to Tenant Roster -> Lease Renewal History sub-view
+    // Switch to Tenant Roster -> Lease Renewal History sub-view (live snapshot chip in table toolbar)
     await user.click(screen.getByRole('tab', { name: /Tenant Roster/i }));
+    expect(screen.getByText('Live snapshot as of today')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Lease Renewal History \(1\)/i }));
     await waitFor(() => {
       expect(screen.getByText('Annual CPI adjustment')).toBeInTheDocument();

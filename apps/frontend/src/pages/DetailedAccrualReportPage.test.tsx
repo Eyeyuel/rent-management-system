@@ -87,7 +87,7 @@ describe('DetailedAccrualReportPage', () => {
     useAppStore.getState().setActiveBuildingId(null);
   });
 
-  it('renders two-tier grouped accrual & Next Invoices columns, toggles calculation options, and triggers EN/AM/TI exports', async () => {
+  it('renders two-tier grouped accrual & Unpaid Billed Invoices columns, toggles calculation options, and triggers EN/AM/TI exports', async () => {
     const fetchSpy = vi
       .spyOn(reportsService, 'getDetailedAccrual')
       .mockResolvedValue(SAMPLE_ACCRUAL_REPORT);
@@ -124,7 +124,7 @@ describe('DetailedAccrualReportPage', () => {
       expect(screen.getByText('gashaw wondmu')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Next Invoices')).toBeInTheDocument();
+    expect(screen.getByText('Unpaid Billed Invoices')).toBeInTheDocument();
     expect(screen.getByText('110-c')).toBeInTheDocument();
     expect(screen.getByText('2 days')).toBeInTheDocument();
 

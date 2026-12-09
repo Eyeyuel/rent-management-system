@@ -317,6 +317,8 @@ describe('ManagementReportPage (/report)', () => {
     // Tab 2: Rent Collected + Deposited Bank Summary
     await user.click(screen.getByRole('tab', { name: /Rent Collected/i }));
     expect(await screen.findByText('Deposited Bank Summary')).toBeInTheDocument();
+    expect(screen.getByText('Total Collected')).toBeInTheDocument();
+    expect(screen.getByText('Payment Entries')).toBeInTheDocument();
     expect(screen.getAllByText('Commercial Bank of Ethiopia').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Awash Bank').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Betelehem Tsegaye')).toBeInTheDocument();

@@ -61,6 +61,7 @@ describe('Backend i18n & Document Generators', () => {
         collectionRatePercent: 80,
         utilityEntryCount: 0,
         invoiceCount: 1,
+        expenseEntryCount: 0,
         overdueLeaseCount: 0,
       },
       filterOptions: {
