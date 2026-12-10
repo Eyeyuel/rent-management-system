@@ -435,6 +435,7 @@ export interface FinanceOverview {
   totalCollectedCents: number;
   totalOutstandingCents: number;
   totalExpensesCents: number;
+  expenseCount?: number;
   netOperatingCents: number;
   openChargeCount: number;
   scheduledFutureCents: number;
@@ -464,6 +465,8 @@ export interface RentChargeListResult extends PaginatedResult<RentChargeRecord> 
 
 export interface PaymentListSummary {
   totalNetAmountCents: number;
+  totalRentCollectedCents?: number;
+  totalDepositsHeldCents?: number;
   paymentCount: number;
   depositCount: number;
   reversalCount: number;
@@ -475,6 +478,8 @@ export interface PaymentEntryListResult extends PaginatedResult<PaymentEntryReco
 
 export interface ExpenseListSummary {
   totalActiveAmountCents: number;
+  activeCount?: number;
+  voidedCount?: number;
 }
 
 export interface ExpenseListResult extends PaginatedResult<ExpenseRecord> {

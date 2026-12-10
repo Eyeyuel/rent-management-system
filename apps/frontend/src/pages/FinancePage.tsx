@@ -1,15 +1,17 @@
 import AddIcon from '@mui/icons-material/Add';
+import ApartmentIcon from '@mui/icons-material/Apartment';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import UndoIcon from '@mui/icons-material/Undo';
+import ViewSidebarOutlinedIcon from '@mui/icons-material/ViewSidebarOutlined';
 import {
-  Alert,
   Button,
   Chip,
   IconButton,
   MenuItem,
+  Paper,
   Skeleton,
   Stack,
   Tab,
@@ -57,6 +59,7 @@ import {
   useToast,
 } from '../components/index.ts';
 import { ChargeDetailsHost } from '../features/finance/ChargeDetailsHost.tsx';
+import { DueSoonQueueDrawer } from '../features/finance/DueSoonQueueDrawer.tsx';
 import { BankIcon } from '../features/finance/BankIcon.tsx';
 import { FinanceKpiStrip } from '../features/finance/FinanceKpiStrip.tsx';
 import { PaymentDetailsHost } from '../features/finance/PaymentDetailsHost.tsx';
@@ -199,6 +202,7 @@ export function FinancePage() {
   const [expenseDialogOpen, setExpenseDialogOpen] = useState(false);
   const [reverseTarget, setReverseTarget] = useState<PaymentEntryRecord | null>(null);
   const [voidTarget, setVoidTarget] = useState<ExpenseRecord | null>(null);
+  const [dueSoonQueueOpen, setDueSoonQueueOpen] = useState(false);
 
   if (location.key !== handledLocationKey) {
     setHandledLocationKey(location.key);
@@ -215,6 +219,7 @@ export function FinancePage() {
     setPaymentPage(0);
     setExpensePage(0);
     setSelectedChargeIds(new Set());
+    setDueSoonQueueOpen(false);
   }
 
   const chargeParamsKey = `${chargeBucket}|${debouncedChargeSearch}|${chargePeriodMonth}|${chargeSort}|${chargePage}|${chargePageSize}`;
@@ -504,23 +509,24 @@ export function FinancePage() {
         header: t('finance:columns.billed'),
         cell: (i) => {
           const ch = i.row.original;
+          const metaParts: string[] = [];
+          if (ch.vatCents > 0) metaParts.push(t('finance:generate.vatLabel'));
+          if (ch.utilitiesTotalCents > 0) {
+            metaParts.push(
+              t('finance:generate.utilitiesPlusShort', {
+                amount: formatMoney(ch.utilitiesTotalCents),
+              }),
+            );
+          }
           return (
-            <Stack spacing={0.5}>
-              <span>{formatMoney(i.getValue<number>())}</span>
-              {ch.vatCents > 0 || ch.utilitiesTotalCents > 0 ? (
-                <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }} useFlexGap>
-                  {ch.vatCents > 0 ? (
-                    <Chip size="small" label={t('finance:generate.vatLabel')} variant="outlined" />
-                  ) : null}
-                  {ch.utilitiesTotalCents > 0 ? (
-                    <Chip
-                      size="small"
-                      label={`+${formatMoney(ch.utilitiesTotalCents)}`}
-                      color="info"
-                      variant="outlined"
-                    />
-                  ) : null}
-                </Stack>
+            <Stack spacing={0.2}>
+              <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 600 }}>
+                {formatMoney(i.getValue<number>())}
+              </Typography>
+              {metaParts.length > 0 ? (
+                <Typography variant="caption" color="text.secondary" className="tabular-nums">
+                  {metaParts.join(' · ')}
+                </Typography>
               ) : null}
             </Stack>
           );
@@ -862,10 +868,24 @@ export function FinancePage() {
 
   const overview = overviewQuery.data;
   const leases = leasesQuery.data?.items ?? [];
-  const buildings = buildingsQuery.data ?? [];
+  const buildings = useMemo(() => buildingsQuery.data ?? [], [buildingsQuery.data]);
+  const activeBuilding = useMemo(
+    () => buildings.find((b) => b.id === activeBuildingId) ?? null,
+    [activeBuildingId, buildings],
+  );
   const charges = useMemo(() => chargesQuery.data?.items ?? [], [chargesQuery.data?.items]);
   const chargesTotal = chargesQuery.data?.total ?? charges.length;
-  const upcomingReminders = upcomingRemindersQuery.data ?? [];
+  const upcomingReminders = useMemo(
+    () => upcomingRemindersQuery.data ?? [],
+    [upcomingRemindersQuery.data],
+  );
+  const upcomingTotalCents = useMemo(
+    () => upcomingReminders.reduce((sum, r) => sum + r.outstandingCents, 0),
+    [upcomingReminders],
+  );
+  const hasDueTodayReminder = upcomingReminders.some(
+    (r) => r.urgency === 'DUE_TODAY' || r.daysUntilDue <= 0,
+  );
   const hasUnpaidCharges =
     (overview?.openChargeCount ?? 0) + (overview?.scheduledChargeCount ?? 0) > 0 ||
     charges.some((c) => c.status === 'OPEN' && c.outstandingCents > 0);
@@ -980,6 +1000,20 @@ export function FinancePage() {
       <PageHeader
         title={t('finance:title')}
         subtitle={t('finance:subtitle')}
+        badge={
+          <Chip
+            icon={<ApartmentIcon fontSize="small" />}
+            size="small"
+            color="primary"
+            variant="outlined"
+            label={
+              activeBuilding
+                ? `${activeBuilding.name} · ${activeBuilding.code}`
+                : t('finance:allBuildingsBadge')
+            }
+            sx={{ fontWeight: 600 }}
+          />
+        }
         actions={
           <>
             <Button
@@ -1021,97 +1055,83 @@ export function FinancePage() {
       ) : null}
 
       {upcomingReminders.length > 0 ? (
-        <Alert
-          severity={upcomingReminders.some((r) => r.urgency === 'DUE_TODAY') ? 'warning' : 'info'}
+        <Paper
           variant="outlined"
-          icon={<NotificationsActiveOutlinedIcon />}
+          sx={{
+            px: 2,
+            py: 1.25,
+            borderColor: hasDueTodayReminder ? 'warning.main' : 'primary.main',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1.5,
+          }}
         >
           <Stack
-            direction={{ xs: 'column', sm: 'row' }}
+            direction="row"
             spacing={1}
-            sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, mb: 0.5 }}
+            useFlexGap
+            sx={{ alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}
           >
-            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-              {t('finance:upcomingBanner.title', { count: upcomingReminders.length })}
+            <NotificationsActiveOutlinedIcon
+              fontSize="small"
+              color={hasDueTodayReminder ? 'warning' : 'primary'}
+            />
+            <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+              {t('finance:upcomingBanner.stripTitle', { count: upcomingReminders.length })}
             </Typography>
-            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={() => {
-                  setTab('charges');
-                  setChargeBucket('due_soon');
-                  setChargePage(0);
-                }}
-              >
-                {t('finance:batch.viewAllDueSoon', { count: upcomingReminders.length })}
-              </Button>
-              <PrintLanguageMenuButton
-                mode="button"
-                size="small"
-                variant="contained"
-                disabled={batchBusy}
-                label={t('finance:batch.exportDueSoonSeparatePdfs')}
-                onSelectLanguage={(lang) =>
-                  void handlePrintBatchSeparatePdfs(
-                    upcomingReminders.map((r) => r.chargeId),
-                    lang,
-                    'Rent-Notices_Due-Soon',
-                  )
-                }
-              />
-              <PrintLanguageMenuButton
-                mode="button"
-                size="small"
-                variant="outlined"
-                disabled={batchBusy}
-                label={t('finance:batch.printDueSoonNotices')}
-                onSelectLanguage={(lang) =>
-                  void handlePrintBatchNotices(
-                    upcomingReminders.map((r) => r.chargeId),
-                    lang,
-                    'due-soon',
-                  )
-                }
-              />
-            </Stack>
+            <Typography variant="body2" color="text.secondary" className="tabular-nums">
+              {t('finance:upcomingBanner.stripMeta', {
+                amount: formatMoney(upcomingTotalCents),
+              })}
+            </Typography>
           </Stack>
-          <Typography variant="body2" sx={{ mb: 1 }}>
-            {t('finance:upcomingBanner.desc')}
-          </Typography>
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
-            {upcomingReminders.slice(0, 6).map((r) => {
-              const dual = formatDualCalendarDate(r.dueDate, dualLocale);
-              const dueLabel = dual.ec ? dual.ec : r.dueDate.slice(0, 10);
-              const dayText =
-                r.daysUntilDue <= 0
-                  ? t('dashboard:overview.notifications.dueToday')
-                  : r.daysUntilDue === 1
-                    ? t('dashboard:overview.notifications.dueInOneDay')
-                    : t('dashboard:overview.notifications.dueInDays', { days: r.daysUntilDue });
-              return (
-                <Chip
-                  key={r.id}
-                  size="small"
-                  clickable
-                  color={
-                    r.urgency === 'DUE_TODAY'
-                      ? 'error'
-                      : r.urgency === 'DUE_SOON'
-                        ? 'warning'
-                        : 'info'
-                  }
-                  variant="outlined"
-                  label={`${r.tenantName} · ${t('finance:generate.roomLabel', { roomNumber: r.roomNumber })} · ${dayText} (${dueLabel}) · ${formatMoney(r.outstandingCents)}`}
-                  onClick={() => {
-                    setConfirmedPayment(null);
-                    drawerStack.openRoot('charge', r.chargeId);
-                  }}
-                />
-              );
-            })}
+
+          <Stack
+            direction="row"
+            spacing={1}
+            useFlexGap
+            sx={{ flexWrap: 'wrap', alignItems: 'center' }}
+          >
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<ViewSidebarOutlinedIcon fontSize="small" />}
+              onClick={() => setDueSoonQueueOpen(true)}
+            >
+              {t('finance:batch.viewDueSoonQueue', { count: upcomingReminders.length })}
+            </Button>
+            <PrintLanguageMenuButton
+              mode="button"
+              size="small"
+              variant="contained"
+              disabled={batchBusy}
+              label={t('finance:batch.exportSeparatePdfs')}
+              onSelectLanguage={(lang) =>
+                void handlePrintBatchSeparatePdfs(
+                  upcomingReminders.map((r) => r.chargeId),
+                  lang,
+                  'Rent-Notices_Due-Soon',
+                )
+              }
+            />
+            <PrintLanguageMenuButton
+              mode="button"
+              size="small"
+              variant="outlined"
+              disabled={batchBusy}
+              label={t('finance:batch.printCombinedPdf')}
+              onSelectLanguage={(lang) =>
+                void handlePrintBatchNotices(
+                  upcomingReminders.map((r) => r.chargeId),
+                  lang,
+                  'due-soon',
+                )
+              }
+            />
           </Stack>
-        </Alert>
+        </Paper>
       ) : null}
 
       <Tabs value={tab} onChange={(_e, next: 'charges' | 'ledger' | 'expenses') => setTab(next)}>
@@ -1133,8 +1153,14 @@ export function FinancePage() {
               [
                 ['all', t('finance:filters.all', { count: counts.all }), 'primary'],
                 ['overdue', t('finance:filters.overdue', { count: counts.overdue }), 'error'],
-                ['due_today', t('finance:filters.dueToday', { count: counts.dueToday }), 'warning'],
-                ['due_soon', t('finance:filters.dueSoon', { count: counts.dueSoon }), 'info'],
+                [
+                  'due_soon',
+                  t('finance:filters.dueSoonWithToday', {
+                    count: counts.dueSoon,
+                    todayCount: counts.dueToday,
+                  }),
+                  'warning',
+                ],
                 ['upcoming', t('finance:filters.upcoming', { count: counts.upcoming }), 'primary'],
                 ['paid', t('finance:filters.paid', { count: counts.paid }), 'success'],
                 ['void', t('finance:filters.void', { count: counts.void }), 'default'],
@@ -1462,13 +1488,24 @@ export function FinancePage() {
             }
             summaryBar={
               paymentsQuery.data?.summary ? (
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  className="tabular-nums"
+                  sx={{ display: 'block' }}
+                >
                   {t('finance:summary.paymentsBar', {
                     count: paymentsQuery.data.total,
-                    net: formatMoney(paymentsQuery.data.summary.totalNetAmountCents),
                     payments: paymentsQuery.data.summary.paymentCount,
                     deposits: paymentsQuery.data.summary.depositCount,
                     reversals: paymentsQuery.data.summary.reversalCount,
+                    rent: formatMoney(
+                      paymentsQuery.data.summary.totalRentCollectedCents ??
+                        paymentsQuery.data.summary.totalNetAmountCents,
+                    ),
+                    depositsAmount: formatMoney(
+                      paymentsQuery.data.summary.totalDepositsHeldCents ?? 0,
+                    ),
                   })}
                 </Typography>
               ) : null
@@ -1593,9 +1630,16 @@ export function FinancePage() {
           }
           summaryBar={
             expensesQuery.data?.summary ? (
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                className="tabular-nums"
+                sx={{ display: 'block' }}
+              >
                 {t('finance:summary.expensesBar', {
                   count: expensesQuery.data.total,
+                  active: expensesQuery.data.summary.activeCount ?? expensesQuery.data.total,
+                  voided: expensesQuery.data.summary.voidedCount ?? 0,
                   total: formatMoney(expensesQuery.data.summary.totalActiveAmountCents),
                 })}
               </Typography>
@@ -1603,6 +1647,30 @@ export function FinancePage() {
           }
         />
       )}
+
+      <DueSoonQueueDrawer
+        open={dueSoonQueueOpen}
+        reminders={upcomingReminders}
+        dualLocale={dualLocale}
+        batchBusy={batchBusy}
+        formatMoney={formatMoney}
+        onClose={() => setDueSoonQueueOpen(false)}
+        onInspectCharge={(chargeId) => {
+          setConfirmedPayment(null);
+          setDueSoonQueueOpen(false);
+          drawerStack.openRoot('charge', chargeId);
+        }}
+        onPayReminder={(reminder) => {
+          setDueSoonQueueOpen(false);
+          setPaymentPreset(buildReminderPaymentPreset(reminder));
+          setPaymentDialogOpen(true);
+        }}
+        onPrintInvoice={handlePrintInvoice}
+        onPrintBatchSeparatePdfs={(chargeIds, lang) =>
+          handlePrintBatchSeparatePdfs(chargeIds, lang, 'Rent-Notices_Due-Soon')
+        }
+        onPrintBatchCombinedNotices={handlePrintBatchNotices}
+      />
 
       <RecordPaymentDialog
         open={paymentDialogOpen}

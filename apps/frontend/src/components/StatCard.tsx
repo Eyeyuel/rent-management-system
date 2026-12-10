@@ -1,4 +1,5 @@
 import { Card, CardContent, Chip, Stack, Typography } from '@mui/material';
+import type { ReactNode } from 'react';
 
 interface StatCardProps {
   label: string;
@@ -7,6 +8,7 @@ interface StatCardProps {
   caption?: string;
   chipLabel?: string;
   chipColor?: 'default' | 'success' | 'warning' | 'error';
+  headerBadge?: ReactNode;
 }
 
 const TONE_COLOR = {
@@ -24,13 +26,21 @@ export function StatCard({
   caption,
   chipLabel,
   chipColor = 'default',
+  headerBadge,
 }: StatCardProps) {
   return (
     <Card variant="outlined" sx={{ height: '100%', flexGrow: 1 }}>
-      <CardContent>
-        <Typography component="h2" variant="subtitle2" color="text.secondary" gutterBottom>
-          {label}
-        </Typography>
+      <CardContent sx={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ justifyContent: 'space-between', alignItems: 'center', minHeight: 22 }}
+        >
+          <Typography component="h2" variant="subtitle2" color="text.secondary" noWrap>
+            {label}
+          </Typography>
+          {headerBadge ?? null}
+        </Stack>
         <Stack direction="column" sx={{ justifyContent: 'space-between', flexGrow: 1, gap: 0.75 }}>
           <Stack
             direction="row"
@@ -47,7 +57,7 @@ export function StatCard({
             {chipLabel ? <Chip size="small" color={chipColor} label={chipLabel} /> : null}
           </Stack>
           {caption ? (
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+            <Typography variant="caption" className="tabular-nums" sx={{ color: 'text.secondary' }}>
               {caption}
             </Typography>
           ) : null}

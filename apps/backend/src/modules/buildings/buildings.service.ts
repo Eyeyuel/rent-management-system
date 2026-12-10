@@ -912,6 +912,7 @@ export class BuildingsService {
         totalCollectedCents,
         totalOutstandingCents,
         totalExpensesCents,
+        expenseCount: expenses.length,
         netOperatingCents: totalCollectedCents - totalExpensesCents,
         openChargeCount,
         scheduledFutureCents,

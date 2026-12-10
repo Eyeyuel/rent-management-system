@@ -1015,6 +1015,7 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
         totalCollectedCents: 0,
         totalOutstandingCents: 1_000_000,
         totalExpensesCents: 0,
+        expenseCount: 0,
         netOperatingCents: 0,
         openChargeCount: 1,
         scheduledFutureCents: 0,
@@ -1045,14 +1046,78 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
         total: 0,
         page: 1,
         pageSize: 25,
+        summary: {
+          totalNetAmountCents: 0,
+          totalRentCollectedCents: 0,
+          totalDepositsHeldCents: 0,
+          paymentCount: 0,
+          depositCount: 0,
+          reversalCount: 0,
+        },
       });
       vi.spyOn(financeService, 'listExpenses').mockResolvedValue({
         items: [],
         total: 0,
         page: 1,
         pageSize: 25,
+        summary: {
+          totalActiveAmountCents: 0,
+          activeCount: 0,
+          voidedCount: 0,
+        },
       });
-      vi.spyOn(financeService, 'listUpcomingReminders').mockResolvedValue([]);
+      vi.spyOn(financeService, 'listUpcomingReminders').mockResolvedValue([
+        {
+          id: 'rem-today',
+          leaseId: 'l-today',
+          leaseNumber: 'LSE-2026-011',
+          buildingId: 'b-1',
+          buildingName: 'Kirkos Annex',
+          roomId: 'r-202',
+          roomNumber: '202',
+          tenantId: 't-today',
+          tenantName: 'Alemayehu Law',
+          tenantPhone: '+251911000111',
+          chargeId: 'ch-due-today',
+          periodMonth: '2026-12',
+          periodStartDate: null,
+          periodEndDate: null,
+          cycleMonths: 1,
+          billingDay: 10,
+          dueDate: new Date().toISOString(),
+          expectedAmountCents: 500_000,
+          paidCents: 0,
+          outstandingCents: 500_000,
+          chargeStatus: 'OPEN',
+          daysUntilDue: 0,
+          urgency: 'DUE_TODAY',
+        },
+        {
+          id: 'rem-soon',
+          leaseId: 'l-soon',
+          leaseNumber: 'LSE-2026-012',
+          buildingId: 'b-1',
+          buildingName: 'Kirkos Annex',
+          roomId: 'r-301',
+          roomNumber: '301',
+          tenantId: 't-soon',
+          tenantName: 'Zemen Studio',
+          tenantPhone: '+251911000222',
+          chargeId: 'ch-due-soon',
+          periodMonth: '2026-12',
+          periodStartDate: null,
+          periodEndDate: null,
+          cycleMonths: 1,
+          billingDay: 15,
+          dueDate: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+          expectedAmountCents: 800_000,
+          paidCents: 0,
+          outstandingCents: 800_000,
+          chargeStatus: 'OPEN',
+          daysUntilDue: 5,
+          urgency: 'DUE_SOON',
+        },
+      ]);
       vi.spyOn(tenantsLeasesService, 'listLeases').mockResolvedValue({
         items: [],
         total: 0,
@@ -1092,7 +1157,20 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
         expect.objectContaining({ bucket: 'all', sortBy: 'priority', page: 1, pageSize: 25 }),
       );
       expect(screen.getByText('Overdue (5)')).toBeInTheDocument();
-      expect(screen.getByText('Due Soon (10d) (3)')).toBeInTheDocument();
+      expect(screen.getByText('Due Soon ≤10d (3 · incl. 1 Today)')).toBeInTheDocument();
+      expect(screen.getByText('2 invoice(s) due within 10 days')).toBeInTheDocument();
+
+      // Opening Due Soon Queue drawer lets operator filter Due Today without changing Rent Charges table filters
+      await user.click(screen.getByRole('button', { name: /View Due Soon Queue \(2\)/i }));
+      expect(await screen.findByText('Alemayehu Law')).toBeInTheDocument();
+      expect(screen.getByText('Zemen Studio')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Due Today (1)' }));
+      expect(screen.getByText('Alemayehu Law')).toBeInTheDocument();
+      expect(screen.queryByText('Zemen Studio')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /Close panel/i }));
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
       expect(
         screen.getByText(
           /1 matching invoice\(s\) · Billed: ETB 10,000\.00 · Outstanding: ETB 10,000\.00/,
@@ -1116,7 +1194,8 @@ describe('Billing, Custom Payment Cycles, Utilities & Payment Reminder Workflows
       // Selecting the invoice row and exporting separate & combined PDF notices
       await user.click(screen.getByRole('checkbox', { name: /Select row/i }));
       expect(screen.getByText('1 invoice(s) selected')).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /Separate PDFs/i }));
+      const separatePdfButtons = screen.getAllByRole('button', { name: /^Separate PDFs$/i });
+      await user.click(separatePdfButtons[separatePdfButtons.length - 1]!);
       await user.click(await screen.findByRole('menuitem', { name: /English/i }));
       await waitFor(() => {
         expect(batchItemsSpy).toHaveBeenCalledWith(['ch-overdue'], 'en');

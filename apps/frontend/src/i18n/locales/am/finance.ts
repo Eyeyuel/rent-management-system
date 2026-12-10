@@ -3,7 +3,8 @@ import type { financeEn } from '../en/finance.ts';
 
 export const financeAm: DeepWidenString<typeof financeEn> = {
   title: 'ክፍያዎች እና የፋይናንስ ሌጀር',
-  subtitle: 'በራስ-ሰር የሚዘጋጁ የውል ደረሰኞች፣ ተከታታይ የክፍያ እና የተመላሽ ሌጀር፣ የPDF ደረሰኞች እና የስራ ወጪዎች።',
+  subtitle: 'የእለት ገንዘብ ቁጥጥር: የክፍያ መርሃ ግብር፣ ሙሉ ክፍያ መሰብሰብ፣ ተከታታይ ሌጀር እና የስራ ወጪዎች።',
+  allBuildingsBadge: 'ሁሉም ህንጻዎች',
   loading: 'የፋይናንስ ሌጀር በመጫን ላይ...',
   loadError: 'የፋይናንስ መረጃ መጫን አልተቻለም',
   recordPayment: 'ክፍያ መዝግብ',
@@ -14,6 +15,7 @@ export const financeAm: DeepWidenString<typeof financeEn> = {
     overdue: 'ያለፈባቸው ({{count}})',
     dueToday: 'ዛሬ የሚከፈሉ ({{count}})',
     dueSoon: 'በ10 ቀን የሚደርሱ ({{count}})',
+    dueSoonWithToday: 'በ10 ቀን ≤ ({{count}} · ዛሬ {{todayCount}})',
     upcoming: 'የወደፊት ({{count}})',
     paid: 'የተከፈለ ({{count}})',
     void: 'የተሰረዘ ({{count}})',
@@ -69,14 +71,16 @@ export const financeAm: DeepWidenString<typeof financeEn> = {
     printCombinedReceipts: 'የተዋሃዱ ደረሰኞች (PDF)',
     clearSelection: 'ምርጫ አጽዳ',
     viewAllDueSoon: 'በቅርብ የሚደርሱትን ሁሉ እይ ({{count}})',
+    viewDueSoonQueue: 'የቅርብ ወረፋ እይ ({{count}})',
     printDueSoonNotices: 'የተዋሃደ የቅርብ ማሳሰቢያ PDF',
+    printCombinedPdf: 'የተዋሃደ PDF',
     exportDueSoonSeparatePdfs: 'የተለያዩ የቅርብ ማሳሰቢያ PDFs',
   },
   summary: {
     chargesBar: '{{count}} ተመሳሳይ ደረሰኝ(ኞች) · የተጠየቀ: {{billed}} · ቀሪ: {{outstanding}}',
     paymentsBar:
-      '{{count}} ተመሳሳይ መዝገቦች · የተጣራ ድምር: {{net}} ({{payments}} ክፍያዎች፣ {{deposits}} ተቀማጭ፣ {{reversals}} ተመላሾች)',
-    expensesBar: '{{count}} ተመሳሳይ ወጪ(ዎች) · ንቁ ድምር: {{total}}',
+      '{{count}} መዝገቦች ({{payments}} ክፍያዎች · {{deposits}} ተቀማጭ · {{reversals}} ተመላሾች) · የተሰበሰበ ኪራይ: {{rent}} · የተያዘ ተቀማጭ: {{depositsAmount}}',
+    expensesBar: '{{count}} መዝገቦች ({{active}} የጸደቁ · {{voided}} የተሰረዙ) · ንቁ ድምር: {{total}}',
   },
   columns: {
     period: 'ወር',
@@ -153,10 +157,17 @@ export const financeAm: DeepWidenString<typeof financeEn> = {
   },
   kpi: {
     totalBilled: 'ጠቅላላ የተጠየቀ',
+    allTimeBadge: 'ሁሉም ጊዜ · እስከ ዛሬ',
+    excludesFutureCaption: 'የወደፊት የታቀዱ ደረሰኞችን አይጨምርም',
     netCollected: 'የተጣራ የተሰበሰበ',
+    rateBadge: '{{rate}}% መጠን',
+    collectedCaption: 'ኪራይ + ማስተካከያ − ተመላሽ (ተቀማጭ አይጨምርም)',
     outstandingBalance: 'ያልተከፈለ ቀሪ ሂሳብ',
+    dueToTodayBadge: 'እስከ ዛሬ የሚደርስ',
     scheduledFutureCaption: 'የወደፊት የታቀደ: {{amount}} ({{count}})',
-    expensesNetOperating: 'ወጪዎች / የተጣራ የስራ ገቢ',
+    noScheduledFutureCaption: 'የወደፊት የታቀደ ደረሰኝ የለም',
+    expensesNetOperating: 'የተጣራ የስራ ገቢ',
+    operatingExpensesCaption: 'የስራ ወጪዎች: {{amount}} ({{count}})',
   },
   form: {
     lease: 'ውል',
@@ -210,7 +221,8 @@ export const financeAm: DeepWidenString<typeof financeEn> = {
     reason: 'ምክንያት',
   },
   generate: {
-    vatLabel: 'ተ.እ.ታ (15%)',
+    vatLabel: 'ተ.እ.ታ 15%',
+    utilitiesPlusShort: '+{{amount}} መገልገያ',
     roomLabel: 'ክፍል {{roomNumber}}',
   },
   invoiceDrawer: {
@@ -280,6 +292,20 @@ export const financeAm: DeepWidenString<typeof financeEn> = {
   upcomingBanner: {
     title: 'በሚቀጥሉት 10 ቀናት የሚደርሱ ክፍያዎች ({{count}})',
     desc: 'በሚቀጥሉት 10 ቀናት ውስጥ የመክፈያ ቀናቸው የሚደርስ ንቁ ውሎች እና ክፍት ደረሰኞች።',
+    stripTitle: 'በ10 ቀናት ውስጥ የሚደርሱ {{count}} ደረሰኝ(ኞች)',
+    stripMeta: '· ጠቅላላ {{amount}} (የሰንጠረዥ ማጣሪያዎን አይቀይርም)',
+  },
+  dueSoonDrawer: {
+    title: 'በቅርብ የሚደርሱ ወረፋ ({{count}} · {{amount}})',
+    subtitle: 'በሚቀጥሉት 10 ቀናት ውስጥ የሚደርሱ ያልተከፈሉ ደረሰኞች። እዚህ መክፈል ዋናውን ሰንጠረዥ ማጣሪያ አይቀይርም።',
+    filterAll: 'ሁሉም የቅርብ ({{count}})',
+    filterDueToday: 'ዛሬ የሚከፈሉ ({{count}})',
+    emptyTitle: 'በዚህ ወረፋ ውስጥ ደረሰኝ የለም',
+    emptyDesc: 'ሌሎች በቅርብ የሚደርሱ ደረሰኞችን ለማየት ወደ ሁሉም የቅርብ ይቀይሩ።',
+    payFull: 'ሙሉ ክፈል',
+    printPdf: 'PDF አትም',
+    batchSeparatePdfs: 'የተለያዩ PDFs ({{count}})',
+    batchCombinedPdf: 'የተዋሃደ PDF',
   },
   ledgerMeta: {
     chequeShort: 'ቼክ #{{value}}',

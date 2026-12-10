@@ -397,6 +397,7 @@ export class FinanceService {
       this.prisma.expense.aggregate({
         where: expenseFilter,
         _sum: { amountCents: true },
+        _count: { _all: true },
       }),
     ]);
 
@@ -425,12 +426,14 @@ export class FinanceService {
 
     const totalCollectedCents = paymentsAgg._sum.amountCents ?? 0;
     const totalExpensesCents = expensesAgg._sum.amountCents ?? 0;
+    const expenseCount = expensesAgg._count._all;
 
     return {
       totalBilledCents,
       totalCollectedCents,
       totalOutstandingCents,
       totalExpensesCents,
+      expenseCount,
       netOperatingCents: totalCollectedCents - totalExpensesCents,
       openChargeCount,
       scheduledFutureCents,
@@ -1069,16 +1072,30 @@ export class FinanceService {
       }),
       this.prisma.paymentEntry.findMany({
         where,
-        select: { entryType: true, amountCents: true },
+        select: {
+          entryType: true,
+          amountCents: true,
+          relatedEntry: { select: { entryType: true } },
+        },
       }),
     ]);
 
     let totalNetAmountCents = 0;
+    let totalRentCollectedCents = 0;
+    let totalDepositsHeldCents = 0;
     let paymentCount = 0;
     let depositCount = 0;
     let reversalCount = 0;
     for (const entry of summaryRows) {
       totalNetAmountCents += entry.amountCents;
+      const isDepositFamily =
+        entry.entryType === 'DEPOSIT' ||
+        (entry.entryType === 'REVERSAL' && entry.relatedEntry?.entryType === 'DEPOSIT');
+      if (isDepositFamily) {
+        totalDepositsHeldCents += entry.amountCents;
+      } else {
+        totalRentCollectedCents += entry.amountCents;
+      }
       if (entry.entryType === 'PAYMENT') paymentCount += 1;
       else if (entry.entryType === 'DEPOSIT') depositCount += 1;
       else if (entry.entryType === 'REVERSAL') reversalCount += 1;
@@ -1091,6 +1108,8 @@ export class FinanceService {
       pageSize: query.pageSize,
       summary: {
         totalNetAmountCents,
+        totalRentCollectedCents,
+        totalDepositsHeldCents,
         paymentCount,
         depositCount,
         reversalCount,
@@ -2128,7 +2147,7 @@ ${sections}
           : [{ expenseDate: 'desc' }, { createdAt: 'desc' }];
 
     const skip = (query.page - 1) * query.pageSize;
-    const [rows, total, activeAgg] = await Promise.all([
+    const [rows, summaryRows] = await Promise.all([
       this.prisma.expense.findMany({
         where,
         include: {
@@ -2139,15 +2158,23 @@ ${sections}
         skip,
         take: query.pageSize,
       }),
-      this.prisma.expense.count({ where }),
-      this.prisma.expense.aggregate({
-        where:
-          conditions.length > 0
-            ? { AND: [...conditions, { isVoided: false }] }
-            : { isVoided: false },
-        _sum: { amountCents: true },
+      this.prisma.expense.findMany({
+        where,
+        select: { isVoided: true, amountCents: true },
       }),
     ]);
+
+    let activeCount = 0;
+    let voidedCount = 0;
+    let totalActiveAmountCents = 0;
+    for (const row of summaryRows) {
+      if (row.isVoided) {
+        voidedCount += 1;
+      } else {
+        activeCount += 1;
+        totalActiveAmountCents += row.amountCents;
+      }
+    }
 
     return {
       items: rows.map((e) => ({
@@ -2168,11 +2195,13 @@ ${sections}
         recordedByUsername: e.recordedBy?.username ?? null,
         createdAt: e.createdAt.toISOString(),
       })),
-      total,
+      total: summaryRows.length,
       page: query.page,
       pageSize: query.pageSize,
       summary: {
-        totalActiveAmountCents: activeAgg._sum.amountCents ?? 0,
+        totalActiveAmountCents,
+        activeCount,
+        voidedCount,
       },
     };
   }

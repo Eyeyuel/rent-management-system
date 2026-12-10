@@ -1,7 +1,8 @@
 export const financeEn = {
   title: 'Payments & Financial Ledger',
   subtitle:
-    'Automatic lease invoice schedules, append-only payment & reversal ledger, PDF receipts, and operating expenses.',
+    'Daily cash control: invoice schedules, full-settlement collection, append-only ledger, and operating expenses.',
+  allBuildingsBadge: 'All Buildings',
   loading: 'Loading financial ledger...',
   loadError: 'Unable to load financial data',
   recordPayment: 'Record Payment',
@@ -12,6 +13,7 @@ export const financeEn = {
     overdue: 'Overdue ({{count}})',
     dueToday: 'Due Today ({{count}})',
     dueSoon: 'Due Soon (10d) ({{count}})',
+    dueSoonWithToday: 'Due Soon ≤10d ({{count}} · incl. {{todayCount}} Today)',
     upcoming: 'Upcoming ({{count}})',
     paid: 'Paid ({{count}})',
     void: 'Void ({{count}})',
@@ -67,14 +69,17 @@ export const financeEn = {
     printCombinedReceipts: 'Combined Receipts (PDF)',
     clearSelection: 'Clear Selection',
     viewAllDueSoon: 'View All Due Soon ({{count}})',
+    viewDueSoonQueue: 'View Due Soon Queue ({{count}})',
     printDueSoonNotices: 'Combined Due Soon PDF',
+    printCombinedPdf: 'Combined PDF',
     exportDueSoonSeparatePdfs: 'Separate Due Soon PDFs',
   },
   summary: {
     chargesBar: '{{count}} matching invoice(s) · Billed: {{billed}} · Outstanding: {{outstanding}}',
     paymentsBar:
-      '{{count}} matching entries · Net Total: {{net}} ({{payments}} payments, {{deposits}} deposits, {{reversals}} reversals)',
-    expensesBar: '{{count}} matching expense(s) · Active Total: {{total}}',
+      '{{count}} entries ({{payments}} Payments · {{deposits}} Deposits · {{reversals}} Reversals) · Rent Collected: {{rent}} · Security Deposits Held: {{depositsAmount}}',
+    expensesBar:
+      '{{count}} entries ({{active}} Posted · {{voided}} Voided) · Active Total: {{total}}',
   },
   columns: {
     period: 'Period',
@@ -152,10 +157,17 @@ export const financeEn = {
   },
   kpi: {
     totalBilled: 'Total Billed',
+    allTimeBadge: 'All-Time · To Today',
+    excludesFutureCaption: 'Excludes future scheduled invoices',
     netCollected: 'Net Collected',
+    rateBadge: '{{rate}}% Rate',
+    collectedCaption: 'Rent + adj. − reversals (excl. deposits)',
     outstandingBalance: 'Outstanding Balance',
+    dueToTodayBadge: 'Due ≤ Today',
     scheduledFutureCaption: 'Scheduled future: {{amount}} ({{count}})',
-    expensesNetOperating: 'Expenses / Net Operating',
+    noScheduledFutureCaption: 'No future scheduled invoices',
+    expensesNetOperating: 'Net Operating',
+    operatingExpensesCaption: 'Operating Expenses: {{amount}} ({{count}})',
   },
   form: {
     lease: 'Lease',
@@ -210,7 +222,8 @@ export const financeEn = {
     reason: 'Reason',
   },
   generate: {
-    vatLabel: 'VAT (15%)',
+    vatLabel: 'VAT 15%',
+    utilitiesPlusShort: '+{{amount}} Util',
     roomLabel: 'Room {{roomNumber}}',
   },
   invoiceDrawer: {
@@ -282,6 +295,21 @@ export const financeEn = {
   upcomingBanner: {
     title: 'Upcoming Tenant Payments — Next 10 Days ({{count}})',
     desc: 'Active leases and open bills with payment due dates within the next 10 days.',
+    stripTitle: '{{count}} invoice(s) due within 10 days',
+    stripMeta: '· Total {{amount}} (keeps your table filter intact)',
+  },
+  dueSoonDrawer: {
+    title: 'Due Soon Queue ({{count}} · {{amount}})',
+    subtitle:
+      'Active unpaid bills due within the next 10 days. Paying or reviewing here keeps your main table filters intact.',
+    filterAll: 'All Upcoming ({{count}})',
+    filterDueToday: 'Due Today ({{count}})',
+    emptyTitle: 'No invoices in this queue',
+    emptyDesc: 'Switch to All Upcoming to inspect the remaining due-soon bills.',
+    payFull: 'Pay Full',
+    printPdf: 'Print PDF',
+    batchSeparatePdfs: 'Separate PDFs ({{count}})',
+    batchCombinedPdf: 'Combined PDF',
   },
   ledgerMeta: {
     chequeShort: 'Chq #{{value}}',

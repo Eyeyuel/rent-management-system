@@ -157,6 +157,7 @@ describe('Phase 8 Domain UI Modules', () => {
       totalCollectedCents: 3500000,
       totalOutstandingCents: 1500000,
       totalExpensesCents: 500000,
+      expenseCount: 2,
       netOperatingCents: 3000000,
       openChargeCount: 1,
       scheduledFutureCents: 0,
@@ -202,12 +203,25 @@ describe('Phase 8 Domain UI Modules', () => {
       total: 0,
       page: 1,
       pageSize: 200,
+      summary: {
+        totalNetAmountCents: 3500000,
+        totalRentCollectedCents: 3500000,
+        totalDepositsHeldCents: 500000,
+        paymentCount: 2,
+        depositCount: 1,
+        reversalCount: 0,
+      },
     });
     vi.spyOn(financeService, 'listExpenses').mockResolvedValue({
       items: [],
       total: 0,
       page: 1,
       pageSize: 200,
+      summary: {
+        totalActiveAmountCents: 500000,
+        activeCount: 2,
+        voidedCount: 0,
+      },
     });
     vi.spyOn(tenantsLeasesService, 'listLeases').mockResolvedValue({
       items: [],
@@ -232,6 +246,9 @@ describe('Phase 8 Domain UI Modules', () => {
       expect(screen.getByText('Dawit Tesfaye')).toBeInTheDocument();
     });
     expect(screen.getByText('Unpaid')).toBeInTheDocument();
+    expect(screen.getAllByText('All-Time · To Today')).toHaveLength(2);
+    expect(screen.getByText('70% Rate')).toBeInTheDocument();
+    expect(screen.getByText(/Operating Expenses: ETB 5,000\.00 \(2\)/i)).toBeInTheDocument();
   });
 
   it('shows streamlined Admin Settings tabs including System Status', async () => {

@@ -9,6 +9,7 @@ import type {
   BatchPdfPayloadsResult,
   BuildingDashboardOverview,
   BuildingRecord,
+  ExpenseListResult,
   ExpenseRecord,
   FinanceOverview,
   GeneratedDocumentResult,
@@ -1093,6 +1094,15 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
       .expect(200);
     expect((voidExpRes.body as ExpenseRecord).isVoided).toBe(true);
 
+    const expListRes = await request(server)
+      .get(`/finance/expenses?buildingId=${building.id}`)
+      .set(API_HEADERS.appToken, appToken)
+      .set('Authorization', `Bearer ${accountantToken}`)
+      .expect(200);
+    const expList = expListRes.body as ExpenseListResult;
+    expect(expList.summary?.voidedCount).toBeGreaterThanOrEqual(1);
+    expect(expList.summary?.activeCount).toBe(expList.total - (expList.summary?.voidedCount ?? 0));
+
     // 5. Domain Reports (JSON, ExcelJS, PDF HTML, Word Agreement & Overdue Notice)
     const overviewRes = await request(server)
       .get('/reports/overview?month=2026-10')
@@ -1830,6 +1840,7 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     const finOverview = finOverviewRes.body as FinanceOverview;
     expect(finOverview.scheduledFutureCents).toBeGreaterThan(0);
     expect(finOverview.scheduledChargeCount).toBeGreaterThan(0);
+    expect(finOverview.expenseCount).toBeGreaterThanOrEqual(0);
 
     const dashboardRes = await request(server)
       .get(`/buildings/${taxBuilding.id}/dashboard`)
@@ -2082,6 +2093,10 @@ describe('Phase 8 Full Domain Modules (e2e)', () => {
     expect(cashPayments.summary).toBeDefined();
     expect(cashPayments.summary!.paymentCount).toBeGreaterThanOrEqual(1);
     expect(cashPayments.summary!.totalNetAmountCents).toBeGreaterThan(0);
+    expect(cashPayments.summary!.totalRentCollectedCents).toBe(
+      cashPayments.summary!.totalNetAmountCents,
+    );
+    expect(cashPayments.summary!.totalDepositsHeldCents).toBe(0);
 
     const batchNoticesRes = await request(server)
       .post('/finance/charges/batch-invoice-html')

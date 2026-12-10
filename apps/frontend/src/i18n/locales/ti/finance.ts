@@ -3,7 +3,8 @@ import type { financeEn } from '../en/finance.ts';
 
 export const financeTi: DeepWidenString<typeof financeEn> = {
   title: 'ክፍሊታትን ፋይናንሳዊ ሌጀርን',
-  subtitle: 'ብቐጥታ ዝዳለዉ ሰንጠረዣት ደረሰኝ ውዕል፣ ዘይስረዝ ሌጀር ክፍሊትን ምምላስን፣ ደረሰኝ PDF ከምኡውን ወጻኢታት ስራሕ።',
+  subtitle: 'ዕለታዊ ምቁጽጻር ገንዘብ: ሰንጠረዣት ደረሰኝ፣ ምሉእ ኣታዊ ክፍሊት፣ ዘይስረዝ ሌጀርን ወጻኢታት ስራሕን።',
+  allBuildingsBadge: 'ኩሎም ህንጻታት',
   loading: 'ፋይናንሳዊ ሌጀር ይጽዕን ኣሎ...',
   loadError: 'ፋይናንሳዊ ሓበሬታ ምጽዓን ኣይተኻእለን',
   recordPayment: 'ክፍሊት መዝግብ',
@@ -14,6 +15,7 @@ export const financeTi: DeepWidenString<typeof financeEn> = {
     overdue: 'ዝሓለፎም ({{count}})',
     dueToday: 'ሎሚ ዝኽፈሉ ({{count}})',
     dueSoon: 'ኣብ 10 መዓልቲ ዝበጽሑ ({{count}})',
+    dueSoonWithToday: 'ኣብ ≤10 መዓልቲ ({{count}} · ሎሚ {{todayCount}})',
     upcoming: 'ዝመጹ ({{count}})',
     paid: 'ዝተኸፈሉ ({{count}})',
     void: 'ዝተሰረዙ ({{count}})',
@@ -69,14 +71,16 @@ export const financeTi: DeepWidenString<typeof financeEn> = {
     printCombinedReceipts: 'ዝተዋሃዱ ደረሰኛት (PDF)',
     clearSelection: 'ምርጫ ኣጽሪ',
     viewAllDueSoon: 'ቀረባ ዝበጽሑ ኩሎም ርአ ({{count}})',
+    viewDueSoonQueue: 'ቀረባ ወረፋ ርአ ({{count}})',
     printDueSoonNotices: 'ዝተዋሃደ ቀረባ መዘኻኸሪ PDF',
+    printCombinedPdf: 'ዝተዋሃደ PDF',
     exportDueSoonSeparatePdfs: 'ዝተፈላለዩ ቀረባ መዘኻኸሪ PDFs',
   },
   summary: {
     chargesBar: '{{count}} ዝሰማምዑ ደረሰኝ(ታት) · ዝተሓተተ: {{billed}} · ዝተረፈ: {{outstanding}}',
     paymentsBar:
-      '{{count}} ዝሰማምዑ መዝገባት · ጽሩይ ድምር: {{net}} ({{payments}} ክፍሊታት፣ {{deposits}} መትሓዚ፣ {{reversals}} ምምላስ)',
-    expensesBar: '{{count}} ዝሰማምዑ ወጻኢ(ታት) · ንጡፍ ድምር: {{total}}',
+      '{{count}} መዝገባት ({{payments}} ክፍሊታት · {{deposits}} መትሓዚ · {{reversals}} ምምላስ) · ዝተኣከበ ክራይ: {{rent}} · ዝተዓቀበ መትሓዚ: {{depositsAmount}}',
+    expensesBar: '{{count}} መዝገባት ({{active}} ዝጸደቑ · {{voided}} ዝፈረሱ) · ንጡፍ ድምር: {{total}}',
   },
   columns: {
     period: 'ወርሒ',
@@ -153,10 +157,17 @@ export const financeTi: DeepWidenString<typeof financeEn> = {
   },
   kpi: {
     totalBilled: 'ጠቕላላ ዝተሓተተ',
+    allTimeBadge: 'ኩሉ ግዜ · ክሳብ ሎሚ',
+    excludesFutureCaption: 'ንመጻኢ ዝተመደቡ ደረሰኛት ኣይሓውስን',
     netCollected: 'ጽሩይ ዝተኣከበ',
+    rateBadge: '{{rate}}% መጠን',
+    collectedCaption: 'ክራይ + ምስትኽኻል − ምምላስ (መትሓዚ ኣይሓውስን)',
     outstandingBalance: 'ዘይተኸፍለ ዝተረፈ ሒሳብ',
+    dueToTodayBadge: 'ክሳብ ሎሚ ዝበጽሕ',
     scheduledFutureCaption: 'ንመጻኢ ዝተመደበ: {{amount}} ({{count}})',
-    expensesNetOperating: 'ወጻኢታት / ጽሩይ ስራሕ',
+    noScheduledFutureCaption: 'ንመጻኢ ዝተመደበ ደረሰኝ የለን',
+    expensesNetOperating: 'ጽሩይ ኣታዊ ስራሕ',
+    operatingExpensesCaption: 'ወጻኢታት ስራሕ: {{amount}} ({{count}})',
   },
   form: {
     lease: 'ውዕል',
@@ -209,7 +220,8 @@ export const financeTi: DeepWidenString<typeof financeEn> = {
     reason: 'ምኽንያት',
   },
   generate: {
-    vatLabel: 'ተ.እ.ታ (15%)',
+    vatLabel: 'ተ.እ.ታ 15%',
+    utilitiesPlusShort: '+{{amount}} መገልገሊ',
     roomLabel: 'ክፍሊ {{roomNumber}}',
   },
   invoiceDrawer: {
@@ -279,6 +291,20 @@ export const financeTi: DeepWidenString<typeof financeEn> = {
   upcomingBanner: {
     title: 'ኣብ ዝመጽእ 10 መዓልታት ዝበጽሑ ክፍሊታት ({{count}})',
     desc: 'ኣብ ዝመጽእ 10 መዓልታት መኽፈሊ ዕለቶም ዝበጽሕ ንጡፋት ውዕላትን ክፉታት ደረሰኛትን።',
+    stripTitle: 'ኣብ 10 መዓልታት ዝበጽሑ {{count}} ደረሰኝ(ታት)',
+    stripMeta: '· ጠቕላላ {{amount}} (መጻረዪ ሰንጠረዥ ኣይቅይርን)',
+  },
+  dueSoonDrawer: {
+    title: 'ቀረባ ዝበጽሑ ወረፋ ({{count}} · {{amount}})',
+    subtitle: 'ኣብ ዝመጽእ 10 መዓልታት ዝበጽሑ ዘይተኸፈሉ ደረሰኛት። ኣብዚ ምኽፋል መጻረዪ ዋና ሰንጠረዥ ኣይቅይርን።',
+    filterAll: 'ኩሎም ቀረባ ({{count}})',
+    filterDueToday: 'ሎሚ ዝኽፈሉ ({{count}})',
+    emptyTitle: 'ኣብዚ ወረፋ ደረሰኝ የለን',
+    emptyDesc: 'ዝተረፉ ቀረባ ደረሰኛት ንምርኣይ ናብ ኩሎም ቀረባ ቀይር።',
+    payFull: 'ምሉእ ክፈል',
+    printPdf: 'PDF ሕተም',
+    batchSeparatePdfs: 'ዝተፈላለዩ PDFs ({{count}})',
+    batchCombinedPdf: 'ዝተዋሃደ PDF',
   },
   ledgerMeta: {
     chequeShort: 'ቼክ #{{value}}',
