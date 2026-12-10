@@ -21,6 +21,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import { flexRender } from '@tanstack/react-table';
 import {
   type LegacyColumnDef,
@@ -70,6 +71,7 @@ interface DataTableProps<TData extends object> {
   onSelectionChange?: (next: Set<string>) => void;
   onRowClick?: (row: TData) => void;
   getRowAriaLabel?: (row: TData) => string;
+  getRowTone?: (row: TData) => 'default' | 'success' | 'warning' | 'error';
 }
 
 const SKELETON_ROW_KEYS = ['sk-1', 'sk-2', 'sk-3', 'sk-4', 'sk-5', 'sk-6'] as const;
@@ -117,6 +119,7 @@ export function DataTable<TData extends object>({
   onSelectionChange,
   onRowClick,
   getRowAriaLabel,
+  getRowTone,
 }: DataTableProps<TData>) {
   const { t } = useTranslation('common');
   const [globalFilter, setGlobalFilter] = useState('');
@@ -395,6 +398,7 @@ export function DataTable<TData extends object>({
                   const rowId = showSelection && getRowId ? getRowId(row.original) : null;
                   const isRowSelected = rowId !== null && Boolean(selectedIds?.has(rowId));
                   const isClickable = Boolean(onRowClick);
+                  const rowTone = getRowTone ? getRowTone(row.original) : 'default';
                   return (
                     <TableRow
                       key={row.id}
@@ -424,8 +428,11 @@ export function DataTable<TData extends object>({
                             }
                           : undefined
                       }
-                      sx={
-                        isClickable
+                      sx={(theme) => ({
+                        ...(rowTone !== 'default'
+                          ? { bgcolor: alpha(theme.palette[rowTone].main, 0.06) }
+                          : {}),
+                        ...(isClickable
                           ? {
                               cursor: 'pointer',
                               '&:focus-visible': {
@@ -434,8 +441,8 @@ export function DataTable<TData extends object>({
                                 outlineOffset: -2,
                               },
                             }
-                          : undefined
-                      }
+                          : {}),
+                      })}
                     >
                       {showSelection && rowId !== null ? (
                         <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>

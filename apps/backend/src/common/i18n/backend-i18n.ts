@@ -1025,9 +1025,9 @@ const EN_DICT: BackendDocumentDictionary = {
     collectionWindowLabel: 'Collection Period',
     targetMonthLabel: 'Target Month',
     daysValue: (days) => `${days} days`,
-    uncollectedTitle: 'Uncollected / Accrual Arrears Report',
+    uncollectedTitle: 'Uncollected / Accrual Report',
     uncollectedSubtitle: (asOfDate) =>
-      `Accrual report as of ${asOfDate} — normal unpaid arrears vs. accounts under litigation`,
+      `Accrual report as of ${asOfDate} — standard unpaid balances vs. accounts under litigation`,
     uncollectedHeaders: [
       'No.',
       'Tenant',
@@ -1049,7 +1049,7 @@ const EN_DICT: BackendDocumentDictionary = {
       'Litigation Cases',
       'Unpaid',
       'Under Litigation',
-      'Total Arrears',
+      'Total Uncollected',
     ],
     collectedTitle: 'Rent Collected & Guarantee Report',
     collectedSubtitle: (fromDate, toDate) =>
@@ -1109,7 +1109,7 @@ const EN_DICT: BackendDocumentDictionary = {
       'Collection Rate %',
     ],
     kpis: {
-      unpaid: 'Unpaid Arrears',
+      unpaid: 'Standard Unpaid',
       underLitigation: 'Under Litigation',
       totalArrears: 'Total Uncollected',
       overdueCases: 'Overdue Tenants',
@@ -1127,7 +1127,7 @@ const EN_DICT: BackendDocumentDictionary = {
   detailedAccrual: {
     allBuildingsTitle: 'All Buildings — Detailed Accrual Statement',
     reportUntil: (dateText) => `Accrual Report Until ${dateText}`,
-    accrualGroupLabel: 'Accrued Arrears Breakdown (30-Day Basis)',
+    accrualGroupLabel: 'Overdue Accrual Breakdown (30-Day Basis)',
     nextInvoicesGroupLabel: 'Unpaid Billed Invoices',
     headers: [
       'No.',

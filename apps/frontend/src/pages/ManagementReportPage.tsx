@@ -1,7 +1,11 @@
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
+import LayersOutlinedIcon from '@mui/icons-material/LayersOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
+import UnfoldLessIcon from '@mui/icons-material/UnfoldLess';
+import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
 import {
+  Button,
   Chip,
   Grid,
   MenuItem,
@@ -28,6 +32,7 @@ import {
   ErrorState,
   PageHeader,
   PrintLanguageMenuButton,
+  StatCard,
   useToast,
 } from '../components/index.ts';
 import { BankIcon } from '../features/finance/BankIcon.tsx';
@@ -38,6 +43,10 @@ import {
   type PaymentDialogPreset,
   buildChargePaymentPreset,
 } from '../features/finance/payment-preset.ts';
+import { CollapsibleBuildingSection } from '../features/reports/CollapsibleBuildingSection.tsx';
+import { CollectedChannelStrip } from '../features/reports/CollectedChannelStrip.tsx';
+import { ExpectedProgressStrip } from '../features/reports/ExpectedProgressStrip.tsx';
+import { PortfolioShareStrip } from '../features/reports/PortfolioShareStrip.tsx';
 import {
   buildExpectedColumns,
   buildRentCollectedColumns,
@@ -66,47 +75,6 @@ function shiftMonthIso(monthIso: string, deltaMonths: number): string {
   const [yRaw, mRaw] = monthIso.split('-');
   const dt = new Date(Date.UTC(Number(yRaw), Number(mRaw) - 1 + deltaMonths, 1));
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
-}
-
-interface KpiBox {
-  label: string;
-  value: string;
-  sublabel?: string;
-  color?: 'default' | 'primary' | 'success' | 'warning' | 'error';
-}
-
-function ManagementKpiStrip({ cards }: { cards: KpiBox[] }) {
-  return (
-    <Grid container spacing={2}>
-      {cards.map((card) => (
-        <Grid key={card.label} size={{ xs: 12, sm: 6, lg: 3 }}>
-          <Paper variant="outlined" sx={{ p: 2, height: '100%' }}>
-            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-              {card.label}
-            </Typography>
-            <Typography
-              variant="h5"
-              color={
-                card.color === 'default' || !card.color ? 'text.primary' : `${card.color}.main`
-              }
-              sx={{ fontWeight: 700, mt: 0.5, fontVariantNumeric: 'tabular-nums' }}
-            >
-              {card.value}
-            </Typography>
-            {card.sublabel ? (
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ display: 'block', mt: 0.25 }}
-              >
-                {card.sublabel}
-              </Typography>
-            ) : null}
-          </Paper>
-        </Grid>
-      ))}
-    </Grid>
-  );
 }
 
 export function ManagementReportPage() {
@@ -267,11 +235,156 @@ export function ManagementReportPage() {
     return Array.from(names);
   }, [data?.collected.bankBreakdown]);
 
+  const scopeBadgeLabel = useMemo(() => {
+    if (!data) return null;
+    if (buildingId) {
+      const selected = data.availableBuildings.find((b) => b.id === buildingId);
+      if (selected) return `${selected.name} · ${selected.code}`;
+    }
+    return t('reports:management.scopeBadgeAll', { count: data.availableBuildings.length });
+  }, [buildingId, data, t]);
+
+  const uncollectedCounts = useMemo(() => {
+    if (data?.uncollected.statusCounts) return data.uncollected.statusCounts;
+    const allRows = (data?.uncollected.buildings ?? []).flatMap((b) => b.rows);
+    const litigation = data?.uncollected.litigationCount ?? 0;
+    const total = data?.uncollected.overdueTenantCount ?? allRows.length;
+    return {
+      all: total,
+      unpaid: Math.max(0, total - litigation),
+      litigation,
+    };
+  }, [data]);
+
+  const expectedCounts = useMemo(() => {
+    if (data?.expected.statusCounts) return data.expected.statusCounts;
+    const total = data?.expected.totalCount ?? 0;
+    const collected = data?.expected.collectedCount ?? 0;
+    return {
+      all: total,
+      pending: Math.max(0, total - collected),
+      collected,
+    };
+  }, [data]);
+
+  const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
+
+  const isBuildingExpanded = useCallback(
+    (tabKind: ManagementReportKind, bldId: string, index: number, totalCount: number) => {
+      const override = expandedOverrides[`${tabKind}:${bldId}`];
+      if (override !== undefined) return override;
+      return totalCount <= 4 || index < 2;
+    },
+    [expandedOverrides],
+  );
+
+  const toggleBuildingExpanded = useCallback(
+    (tabKind: ManagementReportKind, bldId: string, index: number, totalCount: number) => {
+      const key = `${tabKind}:${bldId}`;
+      setExpandedOverrides((prev) => {
+        const current = prev[key] ?? (totalCount <= 4 || index < 2);
+        return { ...prev, [key]: !current };
+      });
+    },
+    [],
+  );
+
+  const setAllBuildingsExpanded = useCallback(
+    (tabKind: ManagementReportKind, bldIds: string[], expanded: boolean) => {
+      setExpandedOverrides((prev) => {
+        const next = { ...prev };
+        for (const id of bldIds) {
+          next[`${tabKind}:${id}`] = expanded;
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const scrollToBuilding = useCallback((targetBuildingId: string) => {
+    setExpandedOverrides((prev) => ({
+      ...prev,
+      [`uncollected-accrual:${targetBuildingId}`]: true,
+    }));
+    if (typeof document === 'undefined') return;
+    const el = document.querySelector(`[data-building-id="${targetBuildingId}"]`);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, []);
+
+  const visibleUncollectedGroups = useMemo(
+    () =>
+      (data?.uncollected.buildings ?? [])
+        .map((group) => ({
+          group,
+          filteredRows: group.rows.filter((r) =>
+            uncollectedFilter === 'unpaid'
+              ? !r.isUnderLitigation
+              : uncollectedFilter === 'litigation'
+                ? r.isUnderLitigation
+                : true,
+          ),
+        }))
+        .filter((item) => item.filteredRows.length > 0),
+    [data?.uncollected.buildings, uncollectedFilter],
+  );
+
+  const visibleCollectedGroups = useMemo(
+    () => data?.collected.buildings ?? [],
+    [data?.collected.buildings],
+  );
+
+  const collectedSummaryMeta = useMemo(() => {
+    let rentEntryCount = 0;
+    let depositEntryCount = 0;
+    for (const group of data?.collected.buildings ?? []) {
+      for (const row of group.rows) {
+        if (row.rentCollectedCents > 0) rentEntryCount += 1;
+        if (row.guaranteeCents > 0) depositEntryCount += 1;
+      }
+    }
+    const selectedBld = buildingId
+      ? data?.availableBuildings.find((b) => b.id === buildingId)?.name
+      : undefined;
+    const scopeName = selectedBld ?? t('reports:management.filters.allBuildings');
+    return { rentEntryCount, depositEntryCount, scopeName };
+  }, [buildingId, data, t]);
+
+  const visibleExpectedGroups = useMemo(
+    () =>
+      (data?.expected.buildings ?? [])
+        .map((group) => ({
+          group,
+          filteredRows: group.rows.filter((r) =>
+            expectedFilter === 'pending'
+              ? r.remainingUncollectedCents > 0
+              : expectedFilter === 'collected'
+                ? r.remainingUncollectedCents === 0 && r.collectedCents > 0
+                : true,
+          ),
+        }))
+        .filter((item) => item.filteredRows.length > 0),
+    [data?.expected.buildings, expectedFilter],
+  );
+
   return (
     <Stack spacing={3}>
       <PageHeader
         title={t('reports:management.title')}
         subtitle={t('reports:management.subtitle')}
+        badge={
+          scopeBadgeLabel ? (
+            <Chip
+              size="small"
+              icon={<LayersOutlinedIcon />}
+              color="primary"
+              variant="outlined"
+              label={scopeBadgeLabel}
+            />
+          ) : null
+        }
         actions={
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
             <PrintLanguageMenuButton
@@ -313,142 +426,160 @@ export function ManagementReportPage() {
         onChange={(_e, next: ManagementReportKind) => setKind(next)}
         variant="scrollable"
         scrollButtons="auto"
+        sx={{ borderBottom: 1, borderColor: 'divider' }}
       >
         <Tab value="uncollected-accrual" label={t('reports:management.tabs.uncollected')} />
         <Tab value="rent-collected" label={t('reports:management.tabs.collected')} />
         <Tab value="expected-vs-collected" label={t('reports:management.tabs.expected')} />
       </Tabs>
 
-      <Paper variant="outlined" sx={{ p: 2 }}>
-        <Stack spacing={1.5}>
-          <Grid container spacing={2} sx={{ alignItems: 'center' }}>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-              <TextField
-                select
-                fullWidth
-                size="small"
-                label={t('reports:management.filters.building')}
-                value={buildingId}
-                onChange={(e) => setBuildingId(e.target.value)}
-              >
-                <MenuItem value="">{t('reports:management.filters.allBuildings')}</MenuItem>
-                {(data?.availableBuildings ?? []).map((b) => (
-                  <MenuItem key={b.id} value={b.id}>
-                    {b.name} ({b.code})
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
+      {/* Compact Single-Row Filter Bar */}
+      <Paper variant="outlined" sx={{ p: 1.5 }}>
+        <Stack
+          direction="row"
+          spacing={1.5}
+          sx={{
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+          }}
+          useFlexGap
+        >
+          <Stack
+            direction="row"
+            spacing={1.5}
+            sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+            useFlexGap
+          >
+            <TextField
+              select
+              size="small"
+              label={t('reports:management.filters.building')}
+              value={buildingId}
+              onChange={(e) => setBuildingId(e.target.value)}
+              sx={{ minWidth: 210 }}
+            >
+              <MenuItem value="">{t('reports:management.filters.allBuildings')}</MenuItem>
+              {(data?.availableBuildings ?? []).map((b) => (
+                <MenuItem key={b.id} value={b.id}>
+                  {b.name} ({b.code})
+                </MenuItem>
+              ))}
+            </TextField>
 
             {kind === 'uncollected-accrual' ? (
-              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  type="date"
-                  label={t('reports:management.filters.asOfDate')}
-                  value={asOfDate}
-                  onChange={(e) => {
-                    if (e.target.value) setAsOfDate(e.target.value);
-                  }}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                />
-              </Grid>
+              <TextField
+                size="small"
+                type="date"
+                label={t('reports:management.filters.asOfDate')}
+                value={asOfDate}
+                onChange={(e) => {
+                  if (e.target.value) setAsOfDate(e.target.value);
+                }}
+                slotProps={{ inputLabel: { shrink: true } }}
+                sx={{ minWidth: 165 }}
+              />
             ) : null}
 
             {kind === 'rent-collected' ? (
               <>
-                <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    type="date"
-                    label={t('reports:management.filters.fromDate')}
-                    value={fromDate}
-                    onChange={(e) => {
-                      if (e.target.value) setFromDate(e.target.value);
-                    }}
-                    slotProps={{ inputLabel: { shrink: true } }}
-                  />
-                </Grid>
-                <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    type="date"
-                    label={t('reports:management.filters.toDate')}
-                    value={toDate}
-                    onChange={(e) => {
-                      if (e.target.value) setToDate(e.target.value);
-                    }}
-                    slotProps={{ inputLabel: { shrink: true } }}
-                  />
-                </Grid>
-                <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                  <TextField
-                    select
-                    fullWidth
-                    size="small"
-                    label={t('reports:management.filters.bank')}
-                    value={bankName}
-                    onChange={(e) => setBankName(e.target.value)}
-                  >
-                    <MenuItem value="">{t('reports:management.filters.allBanks')}</MenuItem>
-                    {bankOptions.map((name) => (
-                      <MenuItem key={name} value={name}>
-                        {name}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                </Grid>
+                <TextField
+                  size="small"
+                  type="date"
+                  label={t('reports:management.filters.fromDate')}
+                  value={fromDate}
+                  onChange={(e) => {
+                    if (e.target.value) setFromDate(e.target.value);
+                  }}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  sx={{ minWidth: 160 }}
+                />
+                <TextField
+                  size="small"
+                  type="date"
+                  label={t('reports:management.filters.toDate')}
+                  value={toDate}
+                  onChange={(e) => {
+                    if (e.target.value) setToDate(e.target.value);
+                  }}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  sx={{ minWidth: 160 }}
+                />
+                <TextField
+                  select
+                  size="small"
+                  label={t('reports:management.filters.bank')}
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  sx={{ minWidth: 195 }}
+                >
+                  <MenuItem value="">{t('reports:management.filters.allBanks')}</MenuItem>
+                  {bankOptions.map((name) => (
+                    <MenuItem key={name} value={name}>
+                      {name}
+                    </MenuItem>
+                  ))}
+                </TextField>
               </>
             ) : null}
 
             {kind === 'expected-vs-collected' ? (
-              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  type="month"
-                  label={t('reports:management.filters.targetMonth')}
-                  value={expectedMonth}
-                  onChange={(e) => {
-                    if (e.target.value) setExpectedMonth(e.target.value);
-                  }}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                />
-              </Grid>
+              <TextField
+                size="small"
+                type="month"
+                label={t('reports:management.filters.targetMonth')}
+                value={expectedMonth}
+                onChange={(e) => {
+                  if (e.target.value) setExpectedMonth(e.target.value);
+                }}
+                slotProps={{ inputLabel: { shrink: true } }}
+                sx={{ minWidth: 170 }}
+              />
             ) : null}
-          </Grid>
+          </Stack>
 
           {kind === 'uncollected-accrual' ? (
-            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+            <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }} useFlexGap>
               {(
                 [
-                  ['all', t('reports:management.filters.statusAll')],
-                  ['unpaid', t('reports:management.filters.statusUnpaid')],
-                  ['litigation', t('reports:management.filters.statusLitigation')],
+                  ['all', t('reports:management.filters.statusAll'), uncollectedCounts.all],
+                  [
+                    'unpaid',
+                    t('reports:management.filters.statusUnpaid'),
+                    uncollectedCounts.unpaid,
+                  ],
+                  [
+                    'litigation',
+                    t('reports:management.filters.statusLitigation'),
+                    uncollectedCounts.litigation,
+                  ],
                 ] as const
-              ).map(([key, label]) => (
+              ).map(([key, label, count]) => (
                 <Chip
                   key={key}
                   size="small"
                   clickable
                   color={uncollectedFilter === key ? 'primary' : 'default'}
                   variant={uncollectedFilter === key ? 'filled' : 'outlined'}
-                  label={label}
+                  label={t('reports:management.filters.chipWithCount', { label, count })}
                   onClick={() => setUncollectedFilter(key)}
+                  className="tabular-nums"
                 />
               ))}
             </Stack>
           ) : null}
 
           {kind === 'rent-collected' ? (
-            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+            <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }} useFlexGap>
               <Chip
                 size="small"
                 clickable
-                variant="outlined"
+                color={
+                  fromDate === `${currentMonth}-01` && toDate === todayIso ? 'primary' : 'default'
+                }
+                variant={
+                  fromDate === `${currentMonth}-01` && toDate === todayIso ? 'filled' : 'outlined'
+                }
                 label={t('reports:management.filters.thisMonth')}
                 onClick={() => {
                   setFromDate(`${currentMonth}-01`);
@@ -458,7 +589,16 @@ export function ManagementReportPage() {
               <Chip
                 size="small"
                 clickable
-                variant="outlined"
+                color={
+                  fromDate === addUtcDaysIso(todayIso, -15) && toDate === todayIso
+                    ? 'primary'
+                    : 'default'
+                }
+                variant={
+                  fromDate === addUtcDaysIso(todayIso, -15) && toDate === todayIso
+                    ? 'filled'
+                    : 'outlined'
+                }
                 label={t('reports:management.filters.last15Days')}
                 onClick={() => {
                   setFromDate(addUtcDaysIso(todayIso, -15));
@@ -468,7 +608,16 @@ export function ManagementReportPage() {
               <Chip
                 size="small"
                 clickable
-                variant="outlined"
+                color={
+                  fromDate === addUtcDaysIso(todayIso, -30) && toDate === todayIso
+                    ? 'primary'
+                    : 'default'
+                }
+                variant={
+                  fromDate === addUtcDaysIso(todayIso, -30) && toDate === todayIso
+                    ? 'filled'
+                    : 'outlined'
+                }
                 label={t('reports:management.filters.last30Days')}
                 onClick={() => {
                   setFromDate(addUtcDaysIso(todayIso, -30));
@@ -479,7 +628,7 @@ export function ManagementReportPage() {
           ) : null}
 
           {kind === 'expected-vs-collected' ? (
-            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+            <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }} useFlexGap>
               <Chip
                 size="small"
                 clickable
@@ -503,19 +652,28 @@ export function ManagementReportPage() {
               />
               {(
                 [
-                  ['all', t('reports:management.filters.statusAll')],
-                  ['pending', t('reports:management.filters.statusPending')],
-                  ['collected', t('reports:management.filters.statusCollected')],
+                  ['all', t('reports:management.filters.statusAll'), expectedCounts.all],
+                  [
+                    'pending',
+                    t('reports:management.filters.statusPending'),
+                    expectedCounts.pending,
+                  ],
+                  [
+                    'collected',
+                    t('reports:management.filters.statusCollected'),
+                    expectedCounts.collected,
+                  ],
                 ] as const
-              ).map(([key, label]) => (
+              ).map(([key, label, count]) => (
                 <Chip
                   key={key}
                   size="small"
                   clickable
                   color={expectedFilter === key ? 'primary' : 'default'}
                   variant={expectedFilter === key ? 'filled' : 'outlined'}
-                  label={label}
+                  label={t('reports:management.filters.chipWithCount', { label, count })}
                   onClick={() => setExpectedFilter(key)}
+                  className="tabular-nums"
                 />
               ))}
             </Stack>
@@ -533,134 +691,224 @@ export function ManagementReportPage() {
         />
       ) : null}
 
+      {/* TAB 1: UNCOLLECTED / ACCRUAL */}
       {data && kind === 'uncollected-accrual' ? (
         <Stack spacing={2.5}>
-          <ManagementKpiStrip
-            cards={[
-              {
-                label: t('reports:management.kpis.unpaid'),
-                value: formatMoney(data.uncollected.totalUnpaidCents),
-                color: 'warning',
-              },
-              {
-                label: t('reports:management.kpis.underLitigation'),
-                value: formatMoney(data.uncollected.totalUnderLitigationCents),
-                sublabel: t('reports:management.kpis.litigationCount', {
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.unpaid')}
+                value={formatMoney(data.uncollected.totalUnpaidCents)}
+                tone={data.uncollected.totalUnpaidCents > 0 ? 'warning' : 'default'}
+                caption={t('reports:management.kpis.nonLitigationLeases', {
+                  count: uncollectedCounts.unpaid,
+                })}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.underLitigation')}
+                value={formatMoney(data.uncollected.totalUnderLitigationCents)}
+                tone={data.uncollected.totalUnderLitigationCents > 0 ? 'error' : 'default'}
+                caption={t('reports:management.kpis.litigationCount', {
                   count: data.uncollected.litigationCount,
-                }),
-                color: 'error',
-              },
-              {
-                label: t('reports:management.kpis.totalUncollected'),
-                value: formatMoney(data.uncollected.grandTotalCents),
-                color: 'primary',
-              },
-              {
-                label: t('reports:management.kpis.overdueTenants'),
-                value: String(data.uncollected.overdueTenantCount),
-              },
-            ]}
+                })}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.totalUncollected')}
+                value={formatMoney(data.uncollected.grandTotalCents)}
+                tone="primary"
+                caption={t('reports:management.kpis.dueUpToAsOf', { date: data.asOfDate })}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.overdueTenants')}
+                value={String(data.uncollected.overdueTenantCount)}
+                caption={t('reports:management.kpis.acrossBuildings', {
+                  count: data.uncollected.buildings.length,
+                })}
+              />
+            </Grid>
+          </Grid>
+
+          <PortfolioShareStrip
+            buildings={data.uncollected.buildings}
+            grandTotalCents={data.uncollected.grandTotalCents}
+            formatMoney={formatMoney}
+            onSelectBuilding={data.uncollected.buildings.length > 1 ? scrollToBuilding : undefined}
           />
 
-          {data.uncollected.buildings.length === 0 ? (
+          {visibleUncollectedGroups.length >= 2 ? (
+            <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+              <Button
+                size="small"
+                variant="text"
+                startIcon={<UnfoldMoreIcon fontSize="small" />}
+                onClick={() =>
+                  setAllBuildingsExpanded(
+                    'uncollected-accrual',
+                    visibleUncollectedGroups.map((v) => v.group.buildingId),
+                    true,
+                  )
+                }
+              >
+                {t('reports:management.buildingSummary.expandAll')}
+              </Button>
+              <Button
+                size="small"
+                variant="text"
+                startIcon={<UnfoldLessIcon fontSize="small" />}
+                onClick={() =>
+                  setAllBuildingsExpanded(
+                    'uncollected-accrual',
+                    visibleUncollectedGroups.map((v) => v.group.buildingId),
+                    false,
+                  )
+                }
+              >
+                {t('reports:management.buildingSummary.collapseAll')}
+              </Button>
+            </Stack>
+          ) : null}
+
+          {visibleUncollectedGroups.length === 0 ? (
             <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
               <Typography variant="body2" color="text.secondary">
                 {t('reports:management.empty.uncollected')}
               </Typography>
             </Paper>
           ) : (
-            data.uncollected.buildings.map((group) => {
-              const filteredRows = group.rows.filter((r) =>
-                uncollectedFilter === 'unpaid'
-                  ? !r.isUnderLitigation
-                  : uncollectedFilter === 'litigation'
-                    ? r.isUnderLitigation
-                    : true,
-              );
-              if (filteredRows.length === 0) return null;
-              return (
-                <Paper key={group.buildingId} variant="outlined" sx={{ p: 2 }}>
-                  <Stack
-                    direction="row"
-                    spacing={1.5}
-                    sx={{
-                      mb: 1.5,
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                    }}
-                    useFlexGap
-                  >
-                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                      <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                        {group.buildingName}
+            visibleUncollectedGroups.map(({ group, filteredRows }, idx) => (
+              <CollapsibleBuildingSection
+                key={group.buildingId}
+                buildingId={group.buildingId}
+                buildingName={group.buildingName}
+                buildingCode={group.buildingCode}
+                expanded={isBuildingExpanded(
+                  'uncollected-accrual',
+                  group.buildingId,
+                  idx,
+                  visibleUncollectedGroups.length,
+                )}
+                onToggle={() =>
+                  toggleBuildingExpanded(
+                    'uncollected-accrual',
+                    group.buildingId,
+                    idx,
+                    visibleUncollectedGroups.length,
+                  )
+                }
+                countLabel={t('reports:management.buildingSummary.tenantsCount', {
+                  count: filteredRows.length,
+                })}
+                headerRight={
+                  <>
+                    <Typography variant="body2" color="text.secondary" className="tabular-nums">
+                      {t('reports:management.buildingSummary.unpaidLabel')}:{' '}
+                      <Typography
+                        component="strong"
+                        variant="body2"
+                        color="warning.main"
+                        sx={{ fontWeight: 700 }}
+                      >
+                        {formatMoney(group.unpaidCents)}
                       </Typography>
-                      <Chip size="small" label={group.buildingCode} variant="outlined" />
-                      <Chip
-                        size="small"
-                        label={t('reports:management.buildingSummary.tenantsCount', {
-                          count: filteredRows.length,
-                        })}
-                        variant="outlined"
-                      />
-                    </Stack>
-                    <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
-                      <Chip
-                        size="small"
-                        color="warning"
-                        variant="outlined"
-                        label={`${t('reports:management.columns.unpaid')}: ${formatMoney(group.unpaidCents)}`}
-                      />
-                      <Chip
-                        size="small"
-                        color="error"
-                        variant="outlined"
-                        label={`${t('reports:management.columns.underLitigation')}: ${formatMoney(group.underLitigationCents)}`}
-                      />
-                      <Chip
-                        size="small"
-                        color="primary"
-                        label={`${t('reports:management.columns.total')}: ${formatMoney(group.totalCents)}`}
-                      />
-                    </Stack>
-                  </Stack>
-                  <DataTable
-                    data={filteredRows}
-                    columns={uncollectedColumns}
-                    loading={reportQuery.isLoading}
-                    fetching={reportQuery.isFetching}
-                  />
-                </Paper>
-              );
-            })
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" className="tabular-nums">
+                      {t('reports:management.buildingSummary.litigationLabel')}:{' '}
+                      <Typography
+                        component="strong"
+                        variant="body2"
+                        color={group.underLitigationCents > 0 ? 'error.main' : 'text.secondary'}
+                        sx={{ fontWeight: 700 }}
+                      >
+                        {formatMoney(group.underLitigationCents)}
+                      </Typography>
+                    </Typography>
+                    <Chip
+                      size="small"
+                      color="primary"
+                      variant="outlined"
+                      label={t('reports:management.buildingSummary.totalLabel', {
+                        amount: formatMoney(group.totalCents),
+                      })}
+                      className="tabular-nums"
+                    />
+                  </>
+                }
+              >
+                <DataTable
+                  data={filteredRows}
+                  columns={uncollectedColumns}
+                  loading={reportQuery.isLoading}
+                  fetching={reportQuery.isFetching}
+                  onRowClick={(row) => {
+                    setConfirmedPayment(null);
+                    drawerStack.openRoot('lease', row.leaseId);
+                  }}
+                  getRowAriaLabel={(row) => row.leaseNumber}
+                />
+              </CollapsibleBuildingSection>
+            ))
           )}
         </Stack>
       ) : null}
 
+      {/* TAB 2: RENT COLLECTED */}
       {data && kind === 'rent-collected' ? (
         <Stack spacing={2.5}>
-          <ManagementKpiStrip
-            cards={[
-              {
-                label: t('reports:management.kpis.rentCollected'),
-                value: formatMoney(data.collected.totalRentCollectedCents),
-                color: 'success',
-              },
-              {
-                label: t('reports:management.kpis.guaranteeDeposit'),
-                value: formatMoney(data.collected.totalGuaranteeCents),
-                color: 'primary',
-              },
-              {
-                label: t('reports:management.kpis.totalCollected'),
-                value: formatMoney(data.collected.grandTotalCents),
-                color: 'success',
-              },
-              {
-                label: t('reports:management.kpis.entriesCount'),
-                value: String(data.collected.entryCount),
-              },
-            ]}
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.rentCollected')}
+                value={formatMoney(data.collected.totalRentCollectedCents)}
+                tone="success"
+                caption={t('reports:management.kpis.rentEntriesCount', {
+                  count: collectedSummaryMeta.rentEntryCount,
+                })}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.guaranteeDeposit')}
+                value={formatMoney(data.collected.totalGuaranteeCents)}
+                tone="default"
+                caption={t('reports:management.kpis.depositEntriesCount', {
+                  count: collectedSummaryMeta.depositEntryCount,
+                })}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.totalCollected')}
+                value={formatMoney(data.collected.grandTotalCents)}
+                tone="primary"
+                caption={t('reports:management.kpis.dateWindowCaption', {
+                  from: data.collectedFromDate,
+                  to: data.collectedToDate,
+                })}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.entriesCount')}
+                value={String(data.collected.entryCount)}
+                caption={t('reports:management.kpis.buildingScopeActive', {
+                  name: collectedSummaryMeta.scopeName,
+                })}
+              />
+            </Grid>
+          </Grid>
+
+          <CollectedChannelStrip
+            bankBreakdown={data.collected.bankBreakdown}
+            rentCollectedCents={data.collected.totalRentCollectedCents}
+            guaranteeCents={data.collected.totalGuaranteeCents}
+            grandTotalCents={data.collected.grandTotalCents}
+            formatMoney={formatMoney}
           />
 
           {data.collected.bankBreakdown.length > 0 ? (
@@ -682,7 +930,7 @@ export function ManagementReportPage() {
                   );
                   return (
                     <Grid key={b.bankName} size={{ xs: 12, sm: 6, md: 4, lg: 3 }}>
-                      <Paper variant="outlined" sx={{ p: 1.5, bgcolor: 'background.default' }}>
+                      <Paper variant="outlined" sx={{ p: 1.75, bgcolor: 'background.default' }}>
                         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 0.75 }}>
                           {!isMethod ? <BankIcon bankName={b.bankName} size={22} /> : null}
                           <Typography variant="subtitle2" sx={{ fontWeight: 600 }} noWrap>
@@ -691,13 +939,19 @@ export function ManagementReportPage() {
                               : b.bankName}
                           </Typography>
                         </Stack>
-                        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                        <Typography
+                          variant="h6"
+                          color="primary.main"
+                          sx={{ fontWeight: 700 }}
+                          className="tabular-nums"
+                        >
                           {formatMoney(b.totalCents)}
                         </Typography>
                         <Typography
                           variant="caption"
                           color="text.secondary"
-                          sx={{ display: 'block' }}
+                          sx={{ display: 'block', mt: 0.25 }}
+                          className="tabular-nums"
                         >
                           {t('reports:management.bankSummary.entries', { count: b.paymentCount })} ·{' '}
                           {t('reports:management.bankSummary.rentLabel', {
@@ -705,7 +959,12 @@ export function ManagementReportPage() {
                           })}
                         </Typography>
                         {b.guaranteeCents > 0 ? (
-                          <Typography variant="caption" color="info.main" sx={{ display: 'block' }}>
+                          <Typography
+                            variant="caption"
+                            color="info.main"
+                            sx={{ display: 'block', fontWeight: 600 }}
+                            className="tabular-nums"
+                          >
                             {t('reports:management.bankSummary.guaranteeLabel', {
                               amount: formatMoney(b.guaranteeCents),
                             })}
@@ -719,186 +978,329 @@ export function ManagementReportPage() {
             </Paper>
           ) : null}
 
-          {data.collected.buildings.length === 0 ? (
+          {visibleCollectedGroups.length >= 2 ? (
+            <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+              <Button
+                size="small"
+                variant="text"
+                startIcon={<UnfoldMoreIcon fontSize="small" />}
+                onClick={() =>
+                  setAllBuildingsExpanded(
+                    'rent-collected',
+                    visibleCollectedGroups.map((g) => g.buildingId),
+                    true,
+                  )
+                }
+              >
+                {t('reports:management.buildingSummary.expandAll')}
+              </Button>
+              <Button
+                size="small"
+                variant="text"
+                startIcon={<UnfoldLessIcon fontSize="small" />}
+                onClick={() =>
+                  setAllBuildingsExpanded(
+                    'rent-collected',
+                    visibleCollectedGroups.map((g) => g.buildingId),
+                    false,
+                  )
+                }
+              >
+                {t('reports:management.buildingSummary.collapseAll')}
+              </Button>
+            </Stack>
+          ) : null}
+
+          {visibleCollectedGroups.length === 0 ? (
             <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
               <Typography variant="body2" color="text.secondary">
                 {t('reports:management.empty.collected')}
               </Typography>
             </Paper>
           ) : (
-            data.collected.buildings.map((group) => (
-              <Paper key={group.buildingId} variant="outlined" sx={{ p: 2 }}>
-                <Stack
-                  direction="row"
-                  spacing={1.5}
-                  sx={{
-                    mb: 1.5,
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                  }}
-                  useFlexGap
-                >
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                    <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                      {group.buildingName}
+            visibleCollectedGroups.map((group, idx) => (
+              <CollapsibleBuildingSection
+                key={group.buildingId}
+                buildingId={group.buildingId}
+                buildingName={group.buildingName}
+                buildingCode={group.buildingCode}
+                expanded={isBuildingExpanded(
+                  'rent-collected',
+                  group.buildingId,
+                  idx,
+                  visibleCollectedGroups.length,
+                )}
+                onToggle={() =>
+                  toggleBuildingExpanded(
+                    'rent-collected',
+                    group.buildingId,
+                    idx,
+                    visibleCollectedGroups.length,
+                  )
+                }
+                countLabel={t('reports:management.buildingSummary.entriesCount', {
+                  count: group.entryCount,
+                })}
+                headerRight={
+                  <>
+                    <Typography variant="body2" color="text.secondary" className="tabular-nums">
+                      {t('reports:management.columns.rentCollected')}:{' '}
+                      <Typography
+                        component="strong"
+                        variant="body2"
+                        color="success.main"
+                        sx={{ fontWeight: 700 }}
+                      >
+                        {formatMoney(group.rentCollectedCents)}
+                      </Typography>
                     </Typography>
-                    <Chip size="small" label={group.buildingCode} variant="outlined" />
-                    <Chip
-                      size="small"
-                      label={t('reports:management.buildingSummary.entriesCount', {
-                        count: group.entryCount,
-                      })}
-                      variant="outlined"
-                    />
-                  </Stack>
-                  <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
-                    <Chip
-                      size="small"
-                      color="success"
-                      variant="outlined"
-                      label={`${t('reports:management.columns.rentCollected')}: ${formatMoney(group.rentCollectedCents)}`}
-                    />
                     {group.guaranteeCents > 0 ? (
-                      <Chip
-                        size="small"
-                        color="info"
-                        variant="outlined"
-                        label={`${t('reports:management.columns.guaranteeDeposit')}: ${formatMoney(group.guaranteeCents)}`}
-                      />
+                      <Typography variant="body2" color="text.secondary" className="tabular-nums">
+                        {t('reports:management.columns.guaranteeDeposit')}:{' '}
+                        <Typography
+                          component="strong"
+                          variant="body2"
+                          color="info.main"
+                          sx={{ fontWeight: 700 }}
+                        >
+                          {formatMoney(group.guaranteeCents)}
+                        </Typography>
+                      </Typography>
                     ) : null}
                     <Chip
                       size="small"
                       color="primary"
-                      label={`${t('reports:management.columns.total')}: ${formatMoney(group.totalCents)}`}
+                      variant="outlined"
+                      label={t('reports:management.buildingSummary.totalLabel', {
+                        amount: formatMoney(group.totalCents),
+                      })}
+                      className="tabular-nums"
                     />
-                  </Stack>
-                </Stack>
+                  </>
+                }
+              >
                 <DataTable
                   data={group.rows}
                   columns={collectedColumns}
                   loading={reportQuery.isLoading}
                   fetching={reportQuery.isFetching}
+                  toolbarExtra={
+                    <Typography variant="caption" color="text.secondary">
+                      {t('reports:management.hints.collectedRow')}
+                    </Typography>
+                  }
                   onRowClick={(row) => {
                     setConfirmedPayment(null);
                     drawerStack.openRoot('payment', row.paymentId);
                   }}
                   getRowAriaLabel={(row) => row.entryNumber}
                 />
-              </Paper>
+              </CollapsibleBuildingSection>
             ))
           )}
         </Stack>
       ) : null}
 
+      {/* TAB 3: EXPECTED VS. COLLECTED */}
       {data && kind === 'expected-vs-collected' ? (
         <Stack spacing={2.5}>
-          <ManagementKpiStrip
-            cards={[
-              {
-                label: t('reports:management.kpis.expectedTotal'),
-                value: formatMoney(data.expected.totalExpectedCents),
-                color: 'primary',
-              },
-              {
-                label: t('reports:management.kpis.collectedAmount'),
-                value: formatMoney(data.expected.totalCollectedCents),
-                sublabel: t('reports:management.kpis.settledFraction', {
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.expectedTotal')}
+                value={formatMoney(data.expected.totalExpectedCents)}
+                tone="default"
+                caption={t('reports:management.kpis.dueInTargetMonth', {
+                  month: data.expectedMonth,
+                })}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.collectedAmount')}
+                value={formatMoney(data.expected.totalCollectedCents)}
+                tone="success"
+                caption={t('reports:management.kpis.settledFraction', {
                   collected: data.expected.collectedCount,
                   total: data.expected.totalCount,
-                }),
-                color: 'success',
-              },
-              {
-                label: t('reports:management.kpis.remainingBalance'),
-                value: formatMoney(data.expected.totalRemainingCents),
-                color: data.expected.totalRemainingCents > 0 ? 'warning' : 'success',
-              },
-              {
-                label: t('reports:management.kpis.collectionRate'),
-                value:
+                })}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.remainingBalance')}
+                value={formatMoney(data.expected.totalRemainingCents)}
+                tone={data.expected.totalRemainingCents > 0 ? 'warning' : 'success'}
+                caption={t('reports:management.kpis.awaitingPaymentCount', {
+                  count: expectedCounts.pending,
+                })}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+              <StatCard
+                label={t('reports:management.kpis.collectionRate')}
+                value={
                   data.expected.collectionRatePercent !== null
                     ? `${data.expected.collectionRatePercent}%`
-                    : '—',
-                color: 'primary',
-              },
-            ]}
+                    : '—'
+                }
+                tone="primary"
+                caption={t('reports:management.kpis.monthlyTargetHint')}
+              />
+            </Grid>
+          </Grid>
+
+          <ExpectedProgressStrip
+            buildings={visibleExpectedGroups.map((v) => v.group)}
+            totalExpectedCents={data.expected.totalExpectedCents}
+            totalCollectedCents={data.expected.totalCollectedCents}
+            totalRemainingCents={data.expected.totalRemainingCents}
+            collectionRatePercent={data.expected.collectionRatePercent}
+            formatMoney={formatMoney}
+            onExpandAll={() =>
+              setAllBuildingsExpanded(
+                'expected-vs-collected',
+                visibleExpectedGroups.map((v) => v.group.buildingId),
+                true,
+              )
+            }
+            onCollapseAll={() =>
+              setAllBuildingsExpanded(
+                'expected-vs-collected',
+                visibleExpectedGroups.map((v) => v.group.buildingId),
+                false,
+              )
+            }
           />
 
-          {data.expected.buildings.length === 0 ? (
+          {data.expected.totalExpectedCents <= 0 && visibleExpectedGroups.length >= 2 ? (
+            <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+              <Button
+                size="small"
+                variant="text"
+                startIcon={<UnfoldMoreIcon fontSize="small" />}
+                onClick={() =>
+                  setAllBuildingsExpanded(
+                    'expected-vs-collected',
+                    visibleExpectedGroups.map((v) => v.group.buildingId),
+                    true,
+                  )
+                }
+              >
+                {t('reports:management.buildingSummary.expandAll')}
+              </Button>
+              <Button
+                size="small"
+                variant="text"
+                startIcon={<UnfoldLessIcon fontSize="small" />}
+                onClick={() =>
+                  setAllBuildingsExpanded(
+                    'expected-vs-collected',
+                    visibleExpectedGroups.map((v) => v.group.buildingId),
+                    false,
+                  )
+                }
+              >
+                {t('reports:management.buildingSummary.collapseAll')}
+              </Button>
+            </Stack>
+          ) : null}
+
+          {visibleExpectedGroups.length === 0 ? (
             <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
               <Typography variant="body2" color="text.secondary">
                 {t('reports:management.empty.expected')}
               </Typography>
             </Paper>
           ) : (
-            data.expected.buildings.map((group) => {
-              const filteredRows = group.rows.filter((r) =>
-                expectedFilter === 'pending'
-                  ? r.remainingUncollectedCents > 0
-                  : expectedFilter === 'collected'
-                    ? r.remainingUncollectedCents === 0 && r.collectedCents > 0
-                    : true,
-              );
-              if (filteredRows.length === 0) return null;
-              return (
-                <Paper key={group.buildingId} variant="outlined" sx={{ p: 2 }}>
-                  <Stack
-                    direction="row"
-                    spacing={1.5}
-                    sx={{
-                      mb: 1.5,
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                    }}
-                    useFlexGap
-                  >
-                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                      <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                        {group.buildingName}
+            visibleExpectedGroups.map(({ group, filteredRows }, idx) => (
+              <CollapsibleBuildingSection
+                key={group.buildingId}
+                buildingId={group.buildingId}
+                buildingName={group.buildingName}
+                buildingCode={group.buildingCode}
+                expanded={isBuildingExpanded(
+                  'expected-vs-collected',
+                  group.buildingId,
+                  idx,
+                  visibleExpectedGroups.length,
+                )}
+                onToggle={() =>
+                  toggleBuildingExpanded(
+                    'expected-vs-collected',
+                    group.buildingId,
+                    idx,
+                    visibleExpectedGroups.length,
+                  )
+                }
+                countLabel={t('reports:management.buildingSummary.tenantsCount', {
+                  count: filteredRows.length,
+                })}
+                headerRight={
+                  <>
+                    <Typography variant="body2" color="text.secondary" className="tabular-nums">
+                      {t('reports:management.columns.expectedTotal')}:{' '}
+                      <Typography component="strong" variant="body2" sx={{ fontWeight: 700 }}>
+                        {formatMoney(group.expectedTotalCents)}
                       </Typography>
-                      <Chip size="small" label={group.buildingCode} variant="outlined" />
-                      {group.collectionRatePercent !== null ? (
-                        <Chip
-                          size="small"
-                          color="primary"
-                          variant="outlined"
-                          label={t('reports:management.buildingSummary.collectionRate', {
-                            rate: group.collectionRatePercent,
-                          })}
-                        />
-                      ) : null}
-                    </Stack>
-                    <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" className="tabular-nums">
+                      {t('reports:management.columns.collected')}:{' '}
+                      <Typography
+                        component="strong"
+                        variant="body2"
+                        color="success.main"
+                        sx={{ fontWeight: 700 }}
+                      >
+                        {formatMoney(group.collectedCents)}
+                      </Typography>
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" className="tabular-nums">
+                      {t('reports:management.columns.remaining')}:{' '}
+                      <Typography
+                        component="strong"
+                        variant="body2"
+                        color={
+                          group.remainingUncollectedCents > 0 ? 'warning.main' : 'text.secondary'
+                        }
+                        sx={{ fontWeight: 700 }}
+                      >
+                        {formatMoney(group.remainingUncollectedCents)}
+                      </Typography>
+                    </Typography>
+                    {group.collectionRatePercent !== null ? (
                       <Chip
                         size="small"
                         color="primary"
                         variant="outlined"
-                        label={`${t('reports:management.columns.expectedTotal')}: ${formatMoney(group.expectedTotalCents)}`}
+                        label={t('reports:management.buildingSummary.collectionRate', {
+                          rate: group.collectionRatePercent,
+                        })}
+                        className="tabular-nums"
                       />
-                      <Chip
-                        size="small"
-                        color="success"
-                        variant="outlined"
-                        label={`${t('reports:management.columns.collected')}: ${formatMoney(group.collectedCents)}`}
-                      />
-                      <Chip
-                        size="small"
-                        color="warning"
-                        label={`${t('reports:management.columns.remaining')}: ${formatMoney(group.remainingUncollectedCents)}`}
-                      />
-                    </Stack>
-                  </Stack>
-                  <DataTable
-                    data={filteredRows}
-                    columns={expectedColumns}
-                    loading={reportQuery.isLoading}
-                    fetching={reportQuery.isFetching}
-                  />
-                </Paper>
-              );
-            })
+                    ) : null}
+                  </>
+                }
+              >
+                <DataTable
+                  data={filteredRows}
+                  columns={expectedColumns}
+                  loading={reportQuery.isLoading}
+                  fetching={reportQuery.isFetching}
+                  toolbarExtra={
+                    <Typography variant="caption" color="text.secondary">
+                      {t('reports:management.hints.expectedRow')}
+                    </Typography>
+                  }
+                  getRowTone={(row) => (row.status === 'PAID' ? 'success' : 'default')}
+                  onRowClick={(row) => {
+                    setConfirmedPayment(null);
+                    drawerStack.openRoot('charge', row.chargeId);
+                  }}
+                  getRowAriaLabel={(row) => row.leaseNumber}
+                />
+              </CollapsibleBuildingSection>
+            ))
           )}
         </Stack>
       ) : null}

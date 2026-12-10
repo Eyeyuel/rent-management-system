@@ -177,6 +177,7 @@ export class ManagementReportService {
 
     // 1. Uncollected / Accrual grouped by building
     const uncollectedMap = new Map<string, UncollectedBuildingGroup>();
+    const uncollectedStatusCounts = { all: 0, unpaid: 0, litigation: 0 };
     for (const lease of leasesWithDueCharges) {
       const unpaidCharges = lease.charges
         .map((ch) => {
@@ -187,6 +188,13 @@ export class ManagementReportService {
         .filter((ch) => ch.outstandingCents > 0);
 
       if (unpaidCharges.length === 0) continue;
+      uncollectedStatusCounts.all += 1;
+      if (lease.isUnderLitigation) {
+        uncollectedStatusCounts.litigation += 1;
+      } else {
+        uncollectedStatusCounts.unpaid += 1;
+      }
+
       if (uncollectedStatus === 'unpaid' && lease.isUnderLitigation) continue;
       if (uncollectedStatus === 'litigation' && !lease.isUnderLitigation) continue;
 
@@ -349,6 +357,7 @@ export class ManagementReportService {
 
     // 3. Expected vs Collected for expectedMonth
     const expectedMap = new Map<string, ExpectedBuildingGroup>();
+    const expectedStatusCounts = { all: 0, pending: 0, collected: 0 };
     for (const charge of expectedCharges) {
       const bld = charge.lease.room.building;
       const netPaidCents = Math.max(
@@ -358,6 +367,13 @@ export class ManagementReportService {
       const expectedTotalCents = charge.amountCents;
       const collectedCents = Math.min(expectedTotalCents, netPaidCents);
       const remainingUncollectedCents = Math.max(0, expectedTotalCents - collectedCents);
+
+      expectedStatusCounts.all += 1;
+      if (remainingUncollectedCents > 0) {
+        expectedStatusCounts.pending += 1;
+      } else if (collectedCents > 0) {
+        expectedStatusCounts.collected += 1;
+      }
 
       if (expectedStatus === 'pending' && remainingUncollectedCents <= 0) continue;
       if (
@@ -490,6 +506,7 @@ export class ManagementReportService {
         grandTotalCents: grandTotalUncollected,
         overdueTenantCount,
         litigationCount,
+        statusCounts: uncollectedStatusCounts,
       },
       collected: {
         buildings: collectedBuildings,
@@ -510,6 +527,7 @@ export class ManagementReportService {
             : null,
         totalCount: totalExpectedCount,
         collectedCount: totalCollectedCount,
+        statusCounts: expectedStatusCounts,
       },
     };
   }

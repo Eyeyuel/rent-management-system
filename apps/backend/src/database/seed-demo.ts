@@ -733,7 +733,7 @@ export async function seedDemoDatabase(options: SeedDemoOptions = {}): Promise<S
         data: {
           isUnderLitigation: true,
           litigationSince: daysBefore(now, 30, 10),
-          litigationNotes: 'Escalated to legal counsel after extended arrears.',
+          litigationNotes: 'Escalated to legal counsel after extended overdue rent.',
         },
       });
     }

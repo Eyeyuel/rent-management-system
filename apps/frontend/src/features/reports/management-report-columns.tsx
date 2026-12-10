@@ -1,4 +1,4 @@
-import { Box, Button, Chip, Stack, Typography } from '@mui/material';
+import { Button, Chip, Stack, Typography } from '@mui/material';
 import type {
   AppLanguage,
   ExpectedVsCollectedRow,
@@ -26,6 +26,7 @@ function formatIsoRange(start: string | null, end: string | null): string {
   return `${start.slice(0, 10)} → ${end.slice(0, 10)}`;
 }
 
+/** Tab 1: Compact 7-column layout fitting cleanly without horizontal scroll. */
 export function buildUncollectedColumns({
   t,
   formatMoney,
@@ -35,20 +36,35 @@ export function buildUncollectedColumns({
     {
       id: 'rowNum',
       header: t('reports:management.columns.no'),
-      cell: (i) => i.row.index + 1,
+      cell: (i) => (
+        <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+          {i.row.index + 1}
+        </Typography>
+      ),
     },
     {
       accessorKey: 'tenantName',
-      header: t('reports:management.columns.tenant'),
+      header: t('reports:management.columns.tenantAndUnit'),
       cell: (i) => {
         const row = i.row.original;
+        const unitParts: string[] = [
+          t('reports:management.columns.roomSummary', { room: row.roomNumber }),
+        ];
+        if (row.areaSqm !== null) unitParts.push(`${row.areaSqm} m²`);
+        if (row.unitPricePerSqmWithVatCents !== null) {
+          unitParts.push(`${formatMoney(row.unitPricePerSqmWithVatCents)}/m²`);
+        }
+
         return (
           <Stack spacing={0.25}>
             <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
               <Button
                 size="small"
                 variant="text"
-                onClick={() => onOpenLease(row.leaseId)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenLease(row.leaseId);
+                }}
                 sx={{ p: 0, minWidth: 0, fontWeight: 600, justifyContent: 'flex-start' }}
               >
                 {row.tenantName}
@@ -67,51 +83,56 @@ export function buildUncollectedColumns({
                 {row.tenantBrandName}
               </Typography>
             ) : null}
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ fontFamily: 'monospace' }}
+              className="tabular-nums"
+            >
+              {unitParts.join(' · ')}
+            </Typography>
           </Stack>
         );
       },
     },
-    { accessorKey: 'roomNumber', header: t('reports:management.columns.room') },
-    {
-      accessorKey: 'areaSqm',
-      header: t('reports:management.columns.areaSqm'),
-      cell: (i) => {
-        const v = i.getValue<number | null>();
-        return v !== null ? v : '—';
-      },
-    },
-    {
-      accessorKey: 'unitPricePerSqmWithVatCents',
-      header: t('reports:management.columns.unitPriceWithVat'),
-      cell: (i) => {
-        const v = i.getValue<number | null>();
-        return v !== null ? formatMoney(v) : '—';
-      },
-    },
-    { accessorKey: 'overdueMonths', header: t('reports:management.columns.months') },
     {
       accessorKey: 'monthlyRentBeforeVatCents',
-      header: t('reports:management.columns.monthlyBeforeVat'),
-      cell: (i) => formatMoney(i.getValue<number>()),
-    },
-    {
-      accessorKey: 'monthlyRentWithVatCents',
-      header: t('reports:management.columns.monthlyWithVat'),
-      cell: (i) => formatMoney(i.getValue<number>()),
+      header: t('reports:management.columns.rentMoCombined'),
+      cell: (i) => {
+        const row = i.row.original;
+        return (
+          <Stack spacing={0.25} className="tabular-nums">
+            <Typography variant="body2">{formatMoney(row.monthlyRentBeforeVatCents)}</Typography>
+            <Typography variant="caption" color="text.secondary">
+              {t('reports:management.columns.inclVatPrefix', {
+                amount: formatMoney(row.monthlyRentWithVatCents),
+              })}
+            </Typography>
+          </Stack>
+        );
+      },
     },
     {
       accessorKey: 'daysOverdue',
-      header: t('reports:management.columns.daysOverdue'),
+      header: t('reports:management.columns.monthsAndOverdue'),
       cell: (i) => {
-        const days = i.getValue<number>();
         const row = i.row.original;
+        const days = row.daysOverdue;
         return (
-          <Chip
-            size="small"
-            color={row.isUnderLitigation || days > 90 ? 'error' : days > 30 ? 'warning' : 'default'}
-            variant="outlined"
-            label={t('reports:management.daysText', { count: days })}
-          />
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <Typography variant="body2" className="tabular-nums">
+              {t('reports:management.columns.monthsShort', { count: row.overdueMonths })}
+            </Typography>
+            <Chip
+              size="small"
+              color={
+                row.isUnderLitigation || days > 90 ? 'error' : days > 30 ? 'warning' : 'default'
+              }
+              variant="outlined"
+              label={t('reports:management.columns.daysShort', { count: days })}
+              className="tabular-nums"
+            />
+          </Stack>
         );
       },
     },
@@ -120,28 +141,39 @@ export function buildUncollectedColumns({
       header: t('reports:management.columns.unpaid'),
       cell: (i) => {
         const v = i.getValue<number>();
-        return v > 0 ? formatMoney(v) : '—';
+        return (
+          <Typography variant="body2" className="tabular-nums">
+            {v > 0 ? formatMoney(v) : '—'}
+          </Typography>
+        );
       },
     },
     {
       accessorKey: 'underLitigationCents',
-      header: t('reports:management.columns.underLitigation'),
+      header: t('reports:management.columns.litigationShort'),
       cell: (i) => {
         const v = i.getValue<number>();
         return v > 0 ? (
-          <Typography variant="body2" color="error.main" sx={{ fontWeight: 700 }}>
+          <Typography
+            variant="body2"
+            color="error.main"
+            sx={{ fontWeight: 700 }}
+            className="tabular-nums"
+          >
             {formatMoney(v)}
           </Typography>
         ) : (
-          '—'
+          <Typography variant="body2" color="text.secondary">
+            —
+          </Typography>
         );
       },
     },
     {
       accessorKey: 'totalCents',
-      header: t('reports:management.columns.total'),
+      header: t('reports:management.columns.totalDue'),
       cell: (i) => (
-        <Typography variant="body2" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+        <Typography variant="body2" sx={{ fontWeight: 700 }} className="tabular-nums">
           {formatMoney(i.getValue<number>())}
         </Typography>
       ),
@@ -149,6 +181,7 @@ export function buildUncollectedColumns({
   ];
 }
 
+/** Tab 2: Compact 6-column layout with Type badge fitting cleanly without horizontal scroll. */
 export function buildRentCollectedColumns({
   t,
   formatMoney,
@@ -157,13 +190,8 @@ export function buildRentCollectedColumns({
 }: ManagementColumnContext): Array<DataTableColumn<RentCollectedRow, unknown>> {
   return [
     {
-      id: 'rowNum',
-      header: t('reports:management.columns.no'),
-      cell: (i) => i.row.index + 1,
-    },
-    {
       accessorKey: 'tenantName',
-      header: t('reports:management.columns.tenant'),
+      header: t('reports:management.columns.tenantAndUnit'),
       cell: (i) => {
         const row = i.row.original;
         return (
@@ -176,11 +204,13 @@ export function buildRentCollectedColumns({
                 {row.tenantBrandName}
               </Typography>
             ) : null}
+            <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+              {t('reports:management.columns.roomSummary', { room: row.roomNumber })}
+            </Typography>
           </Stack>
         );
       },
     },
-    { accessorKey: 'roomNumber', header: t('reports:management.columns.room') },
     {
       accessorKey: 'leaseNumber',
       header: t('reports:management.columns.leaseNumber'),
@@ -190,8 +220,18 @@ export function buildRentCollectedColumns({
           <Button
             size="small"
             variant="text"
-            onClick={() => onOpenLease(row.leaseId)}
-            sx={{ px: 0.5, minWidth: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenLease(row.leaseId);
+            }}
+            sx={{
+              p: 0,
+              minWidth: 0,
+              fontWeight: 600,
+              fontSize: '0.8rem',
+              fontFamily: 'monospace',
+            }}
+            className="tabular-nums"
           >
             {row.leaseNumber}
           </Button>
@@ -199,79 +239,102 @@ export function buildRentCollectedColumns({
       },
     },
     {
-      accessorKey: 'rentCollectedCents',
-      header: t('reports:management.columns.rentCollected'),
-      cell: (i) => {
-        const v = i.getValue<number>();
-        return v > 0 ? formatMoney(v) : '—';
-      },
-    },
-    {
-      accessorKey: 'guaranteeCents',
-      header: t('reports:management.columns.guaranteeDeposit'),
-      cell: (i) => {
-        const v = i.getValue<number>();
-        return v > 0 ? (
-          <Typography variant="body2" color="info.main" sx={{ fontWeight: 600 }}>
-            {formatMoney(v)}
-          </Typography>
-        ) : (
-          '—'
-        );
-      },
-    },
-    {
-      accessorKey: 'totalCents',
-      header: t('reports:management.columns.total'),
-      cell: (i) => (
-        <Typography variant="body2" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-          {formatMoney(i.getValue<number>())}
-        </Typography>
-      ),
-    },
-    {
       accessorKey: 'paidAt',
       header: t('reports:management.columns.paidAt'),
       cell: (i) => {
         const dual = formatDualCalendarDate(i.getValue<string>(), dualLocale);
         return (
-          <Box>
+          <Stack spacing={0.25} className="tabular-nums">
             <Typography variant="body2">{dual.gc}</Typography>
             {dual.ec ? (
               <Typography variant="caption" color="text.secondary">
                 {dual.ec}
               </Typography>
             ) : null}
-          </Box>
+          </Stack>
         );
       },
     },
     {
-      accessorKey: 'bankOrMethodLabel',
-      header: t('reports:management.columns.bank'),
+      id: 'bankAndRef',
+      header: t('reports:management.columns.bankAndRef'),
       cell: (i) => {
         const row = i.row.original;
-        const displayLabel = row.bankName
+        const bankLabel = row.bankName
           ? row.bankName
           : t(`common:status.${row.paymentMethod}`, { defaultValue: row.paymentMethod });
         return (
-          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-            {row.bankName ? <BankIcon bankName={row.bankName} size={20} /> : null}
-            <Typography variant="body2" noWrap>
-              {displayLabel}
+          <Stack spacing={0.25}>
+            <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+              {row.bankName ? <BankIcon bankName={row.bankName} size={16} /> : null}
+              <Typography variant="body2" noWrap>
+                {bankLabel}
+              </Typography>
+            </Stack>
+            <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+              {row.referenceNumber ?? row.entryNumber}
             </Typography>
           </Stack>
         );
       },
     },
     {
-      id: 'reference',
-      header: t('reports:management.columns.reference'),
-      cell: (i) => i.row.original.referenceNumber ?? i.row.original.entryNumber,
+      id: 'paymentType',
+      header: t('reports:management.columns.paymentType'),
+      cell: (i) => {
+        const row = i.row.original;
+        const isDeposit = row.guaranteeCents > 0 && row.rentCollectedCents === 0;
+        return (
+          <Chip
+            size="small"
+            variant="outlined"
+            color={isDeposit ? 'secondary' : 'success'}
+            label={
+              isDeposit
+                ? t('reports:management.columns.typeGuaranteeDeposit')
+                : t('reports:management.columns.typeRentPayment')
+            }
+          />
+        );
+      },
+    },
+    {
+      accessorKey: 'totalCents',
+      header: t('reports:management.columns.amountCol'),
+      align: 'right',
+      cell: (i) => {
+        const row = i.row.original;
+        const isDeposit = row.guaranteeCents > 0 && row.rentCollectedCents === 0;
+        if (isDeposit) {
+          return (
+            <Typography
+              variant="body2"
+              color="info.main"
+              sx={{ fontWeight: 700 }}
+              className="tabular-nums"
+            >
+              {t('reports:management.columns.plusGuarantee', {
+                amount: formatMoney(row.guaranteeCents),
+              })}
+            </Typography>
+          );
+        }
+        return (
+          <Typography
+            variant="body2"
+            color="success.main"
+            sx={{ fontWeight: 700 }}
+            className="tabular-nums"
+          >
+            {formatMoney(row.totalCents)}
+          </Typography>
+        );
+      },
     },
   ];
 }
 
+/** Tab 3: Compact 7-column layout fitting cleanly without horizontal scroll. */
 export function buildExpectedColumns({
   t,
   formatMoney,
@@ -282,19 +345,30 @@ export function buildExpectedColumns({
     {
       id: 'rowNum',
       header: t('reports:management.columns.no'),
-      cell: (i) => i.row.index + 1,
+      cell: (i) => (
+        <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+          {i.row.index + 1}
+        </Typography>
+      ),
     },
     {
       accessorKey: 'tenantName',
-      header: t('reports:management.columns.tenant'),
+      header: t('reports:management.columns.tenantAndUnit'),
       cell: (i) => {
         const row = i.row.original;
+        const unitParts: string[] = [
+          t('reports:management.columns.roomSummary', { room: row.roomNumber }),
+        ];
+        if (row.areaSqm !== null) unitParts.push(`${row.areaSqm} m²`);
         return (
           <Stack spacing={0.25}>
             <Button
               size="small"
               variant="text"
-              onClick={() => onOpenLease(row.leaseId)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenLease(row.leaseId);
+              }}
               sx={{ p: 0, minWidth: 0, fontWeight: 600, justifyContent: 'flex-start' }}
             >
               {row.tenantName}
@@ -304,61 +378,86 @@ export function buildExpectedColumns({
                 {row.tenantBrandName}
               </Typography>
             ) : null}
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ fontFamily: 'monospace' }}
+              className="tabular-nums"
+            >
+              {unitParts.join(' · ')}
+            </Typography>
           </Stack>
         );
       },
     },
-    { accessorKey: 'roomNumber', header: t('reports:management.columns.room') },
     {
-      accessorKey: 'areaSqm',
-      header: t('reports:management.columns.areaSqm'),
+      id: 'contractAndLastPaid',
+      header: t('reports:management.columns.contractAndLastPaid'),
       cell: (i) => {
-        const v = i.getValue<number | null>();
-        return v !== null ? v : '—';
+        const row = i.row.original;
+        const contractRange = formatIsoRange(row.contractStartDate, row.contractEndDate);
+        const lastPaidRange = formatIsoRange(row.lastPaymentStartDate, row.lastPaymentEndDate);
+        return (
+          <Stack spacing={0.25} className="tabular-nums">
+            <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.78rem' }}>
+              {contractRange}
+            </Typography>
+            <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <Typography
+                variant="caption"
+                component="span"
+                color="text.secondary"
+                sx={{ fontFamily: 'monospace' }}
+              >
+                {lastPaidRange}
+              </Typography>
+              <Typography variant="caption" component="span" color="text.secondary">
+                · {t('reports:management.columns.monthsShort', { count: row.cycleMonths })}
+              </Typography>
+            </Stack>
+          </Stack>
+        );
       },
     },
     {
-      id: 'contractPeriod',
-      header: t('reports:management.columns.contractPeriod'),
-      cell: (i) => formatIsoRange(i.row.original.contractStartDate, i.row.original.contractEndDate),
-    },
-    {
-      id: 'lastPaymentDuration',
-      header: t('reports:management.columns.lastPaymentDuration'),
-      cell: (i) =>
-        formatIsoRange(i.row.original.lastPaymentStartDate, i.row.original.lastPaymentEndDate),
-    },
-    { accessorKey: 'cycleMonths', header: t('reports:management.columns.months') },
-    {
       accessorKey: 'monthlyRentBeforeVatCents',
       header: t('reports:management.columns.monthlyBeforeVat'),
-      cell: (i) => formatMoney(i.getValue<number>()),
-    },
-    {
-      accessorKey: 'expectedTotalCents',
-      header: t('reports:management.columns.expectedTotal'),
       cell: (i) => (
-        <Button
-          size="small"
-          variant="text"
-          onClick={() => onOpenCharge(i.row.original.chargeId)}
-          sx={{ p: 0, minWidth: 0, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
-        >
+        <Typography variant="body2" className="tabular-nums">
           {formatMoney(i.getValue<number>())}
-        </Button>
+        </Typography>
       ),
     },
     {
-      accessorKey: 'collectedCents',
-      header: t('reports:management.columns.collected'),
+      accessorKey: 'expectedTotalCents',
+      header: t('reports:management.columns.expectedAndCollected'),
       cell: (i) => {
-        const v = i.getValue<number>();
-        return v > 0 ? (
-          <Typography variant="body2" color="success.main" sx={{ fontWeight: 700 }}>
-            {formatMoney(v)}
-          </Typography>
-        ) : (
-          '—'
+        const row = i.row.original;
+        return (
+          <Stack spacing={0.25} className="tabular-nums">
+            <Button
+              size="small"
+              variant="text"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenCharge(row.chargeId);
+              }}
+              sx={{ p: 0, minWidth: 0, fontWeight: 700, justifyContent: 'flex-start' }}
+            >
+              {formatMoney(row.expectedTotalCents)}
+            </Button>
+            <Typography
+              variant="caption"
+              color={row.collectedCents > 0 ? 'success.main' : 'text.secondary'}
+              sx={{ fontWeight: row.collectedCents > 0 ? 600 : 400 }}
+            >
+              {row.collectedCents > 0
+                ? t('reports:management.columns.collectedPrefix', {
+                    amount: formatMoney(row.collectedCents),
+                  })
+                : '—'}
+            </Typography>
+          </Stack>
         );
       },
     },
@@ -368,23 +467,37 @@ export function buildExpectedColumns({
       cell: (i) => {
         const v = i.getValue<number>();
         return v > 0 ? (
-          <Typography variant="body2" color="warning.main" sx={{ fontWeight: 700 }}>
+          <Typography
+            variant="body2"
+            color="warning.main"
+            sx={{ fontWeight: 700 }}
+            className="tabular-nums"
+          >
             {formatMoney(v)}
           </Typography>
         ) : (
-          formatMoney(0)
+          <Typography variant="body2" color="text.secondary" className="tabular-nums">
+            {formatMoney(0)}
+          </Typography>
         );
       },
     },
     {
-      id: 'referenceNumber',
-      header: t('reports:management.columns.reference'),
-      cell: (i) => i.row.original.referenceNumber ?? '—',
-    },
-    {
       accessorKey: 'status',
-      header: t('reports:management.columns.status'),
-      cell: (i) => <StatusChip status={i.getValue<ExpectedVsCollectedRow['status']>()} />,
+      header: t('reports:management.columns.statusAndRef'),
+      cell: (i) => {
+        const row = i.row.original;
+        return (
+          <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+            <StatusChip status={row.status} />
+            {row.referenceNumber ? (
+              <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                {row.referenceNumber}
+              </Typography>
+            ) : null}
+          </Stack>
+        );
+      },
     },
   ];
 }

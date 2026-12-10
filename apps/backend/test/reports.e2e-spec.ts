@@ -493,6 +493,11 @@ describe('Document Generation Reports (e2e)', () => {
     expect(litMgmt.uncollected.totalUnpaidCents).toBe(0);
     expect(litMgmt.uncollected.overdueTenantCount).toBe(litMgmt.uncollected.litigationCount);
     expect(litMgmt.uncollected.totalUnderLitigationCents).toBe(litMgmt.uncollected.grandTotalCents);
+    expect(litMgmt.uncollected.statusCounts).toBeDefined();
+    expect(litMgmt.uncollected.statusCounts!.litigation).toBe(litMgmt.uncollected.litigationCount);
+    expect(litMgmt.uncollected.statusCounts!.all).toBeGreaterThanOrEqual(
+      litMgmt.uncollected.statusCounts!.litigation,
+    );
 
     const collectedExpectedRes = await request(server)
       .get('/reports/management?expectedMonth=2026-10&expectedStatus=collected')
@@ -503,6 +508,10 @@ describe('Document Generation Reports (e2e)', () => {
     expect(collectedExpected.expected.totalRemainingCents).toBe(0);
     expect(collectedExpected.expected.totalCollectedCents).toBe(
       collectedExpected.expected.totalExpectedCents,
+    );
+    expect(collectedExpected.expected.statusCounts).toBeDefined();
+    expect(collectedExpected.expected.statusCounts!.collected).toBe(
+      collectedExpected.expected.collectedCount,
     );
 
     // Excel multi-tab export with dynamic =SUM(...) formulas

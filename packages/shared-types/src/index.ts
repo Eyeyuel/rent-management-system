@@ -1130,6 +1130,18 @@ export interface ExpectedBuildingGroup {
   collectedCount: number;
 }
 
+export interface UncollectedStatusCounts {
+  all: number;
+  unpaid: number;
+  litigation: number;
+}
+
+export interface ExpectedStatusCounts {
+  all: number;
+  pending: number;
+  collected: number;
+}
+
 export interface ManagementReportsOverview {
   generatedAt: string;
   asOfDate: string;
@@ -1145,6 +1157,7 @@ export interface ManagementReportsOverview {
     grandTotalCents: number;
     overdueTenantCount: number;
     litigationCount: number;
+    statusCounts?: UncollectedStatusCounts;
   };
   collected: {
     buildings: RentCollectedBuildingGroup[];
@@ -1162,6 +1175,7 @@ export interface ManagementReportsOverview {
     collectionRatePercent: number | null;
     totalCount: number;
     collectedCount: number;
+    statusCounts?: ExpectedStatusCounts;
   };
 }
 

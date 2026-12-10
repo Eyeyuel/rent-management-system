@@ -81,6 +81,7 @@ const SAMPLE_MANAGEMENT_REPORT: ManagementReportsOverview = {
     grandTotalCents: 91_882_684,
     overdueTenantCount: 2,
     litigationCount: 1,
+    statusCounts: { all: 2, unpaid: 1, litigation: 1 },
   },
   collected: {
     buildings: [
@@ -225,6 +226,7 @@ const SAMPLE_MANAGEMENT_REPORT: ManagementReportsOverview = {
     collectionRatePercent: 37,
     totalCount: 2,
     collectedCount: 1,
+    statusCounts: { all: 2, pending: 1, collected: 1 },
   },
 };
 
@@ -293,9 +295,22 @@ describe('ManagementReportPage (/report)', () => {
       </AppProviders>,
     );
 
-    // Tab 1: Uncollected / Accrual
+    // Tab 1: Uncollected / Accrual (1 building -> PortfolioShareStrip intentionally hidden)
     expect(await screen.findByText('ETT Transport')).toBeInTheDocument();
     expect(screen.getByText('Cenet Software')).toBeInTheDocument();
+    expect(screen.getByText('Independent Scope · 2 Buildings')).toBeInTheDocument();
+    expect(screen.queryByText(/Portfolio Uncollected Share/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All (2)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unpaid Only (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Under Litigation (1)' })).toBeInTheDocument();
+
+    // Collapsible building toggle
+    const toggleBtn = screen.getByRole('button', { name: /Toggle Nega City Mall/i });
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    await user.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
 
     // Export Excel in English
     await user.click(screen.getByRole('button', { name: /Export Excel/i }));
@@ -314,14 +329,16 @@ describe('ManagementReportPage (/report)', () => {
     });
     expect(await screen.findByText(/Saved in: \/home\/admin\/Documents/i)).toBeInTheDocument();
 
-    // Tab 2: Rent Collected + Deposited Bank Summary
+    // Tab 2: Rent Collected + Channel Split + Deposited Bank Summary
     await user.click(screen.getByRole('tab', { name: /Rent Collected/i }));
     expect(await screen.findByText('Deposited Bank Summary')).toBeInTheDocument();
+    expect(screen.getByText(/Channel & Bank Split/i)).toBeInTheDocument();
     expect(screen.getByText('Total Collected')).toBeInTheDocument();
     expect(screen.getByText('Payment Entries')).toBeInTheDocument();
     expect(screen.getAllByText('Commercial Bank of Ethiopia').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Awash Bank').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Betelehem Tsegaye')).toBeInTheDocument();
+    expect(screen.getAllByText('Rent Payment').length).toBeGreaterThanOrEqual(1);
 
     // Export Word in Amharic
     await user.click(screen.getByRole('button', { name: /Export Word/i }));
@@ -333,11 +350,13 @@ describe('ManagementReportPage (/report)', () => {
       );
     });
 
-    // Tab 3: Expected vs. Collected
+    // Tab 3: Expected vs. Collected + Progress Strip
     await user.click(screen.getByRole('tab', { name: /Expected vs\. Collected/i }));
     expect(await screen.findByText('Ibex Printing')).toBeInTheDocument();
     expect(screen.getByText('2026-06-01 → 2026-11-30')).toBeInTheDocument();
     expect(screen.getByText('37%')).toBeInTheDocument();
+    expect(screen.getByText(/Portfolio Collection Progress · 37% Settled/i)).toBeInTheDocument();
+    expect(screen.getByText('Monthly target: 100%')).toBeInTheDocument();
 
     // Export PDF in Tigrinya
     await user.click(screen.getByRole('button', { name: /Print PDF/i }));
@@ -348,5 +367,105 @@ describe('ManagementReportPage (/report)', () => {
         'ti',
       );
     });
+  });
+
+  it('groups >5 buildings into Top 5 + Other in Portfolio Uncollected Share and supports Expand/Collapse All', async () => {
+    const manyBuildings = Array.from({ length: 7 }, (_, idx) => ({
+      id: `b-${idx + 1}`,
+      code: `BLD-${idx + 1}`,
+      name: `Tower ${idx + 1}`,
+    }));
+    const uncollectedGroups = manyBuildings.map((b, idx) => {
+      const amount = (7 - idx) * 100_000;
+      return {
+        buildingId: b.id,
+        buildingName: b.name,
+        buildingCode: b.code,
+        unpaidCents: amount,
+        underLitigationCents: 0,
+        totalCents: amount,
+        tenantCount: 1,
+        litigationCount: 0,
+        rows: [
+          {
+            leaseId: `lease-${idx + 1}`,
+            leaseNumber: `LSE-2026-00${idx + 1}`,
+            buildingId: b.id,
+            buildingName: b.name,
+            roomNumber: `${idx + 1}01`,
+            tenantName: `Tenant ${idx + 1}`,
+            tenantBrandName: null,
+            areaSqm: 50,
+            unitPricePerSqmWithVatCents: 2_300,
+            overdueMonths: 1,
+            monthlyRentBeforeVatCents: amount,
+            monthlyRentWithVatCents: amount,
+            daysOverdue: 10 + idx,
+            isUnderLitigation: false,
+            litigationSince: null,
+            litigationNotes: null,
+            unpaidCents: amount,
+            underLitigationCents: 0,
+            totalCents: amount,
+          },
+        ],
+      };
+    });
+
+    const multiReport: ManagementReportsOverview = {
+      ...SAMPLE_MANAGEMENT_REPORT,
+      availableBuildings: manyBuildings,
+      uncollected: {
+        buildings: uncollectedGroups,
+        totalUnpaidCents: 2_800_000,
+        totalUnderLitigationCents: 0,
+        grandTotalCents: 2_800_000,
+        overdueTenantCount: 7,
+        litigationCount: 0,
+        statusCounts: { all: 7, unpaid: 7, litigation: 0 },
+      },
+    };
+
+    vi.spyOn(reportsService, 'getManagementReports').mockResolvedValue(multiReport);
+    const user = userEvent.setup();
+    render(
+      <AppProviders
+        queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ManagementReportPage />
+      </AppProviders>,
+    );
+
+    expect(await screen.findByText(/Portfolio Uncollected Share/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tower 1 ·/)).toBeInTheDocument();
+    expect(screen.getByText(/Tower 5 ·/)).toBeInTheDocument();
+    expect(screen.queryByText(/Tower 6 ·/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Other \(2 buildings\)/i)).toBeInTheDocument();
+
+    // >4 buildings: first 2 expanded by default, 3rd+ collapsed
+    expect(screen.getByRole('button', { name: 'Toggle Tower 1' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Toggle Tower 2' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Toggle Tower 3' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+
+    await user.click(screen.getByRole('button', { name: /Expand All/i }));
+    expect(screen.getByRole('button', { name: 'Toggle Tower 3' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+
+    await user.click(screen.getByRole('button', { name: /Collapse All/i }));
+    expect(screen.getByRole('button', { name: 'Toggle Tower 1' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
   });
 });
